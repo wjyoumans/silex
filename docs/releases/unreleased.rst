@@ -132,6 +132,26 @@ Added
 
 Changed
 -------
+- A ``grh`` class/unit transaction on a maximal order of degree two or
+  three first runs on a smaller factor base: the GRH bound raised to PARI's
+  ``nthideal`` of the degree and to the proven generation requirement, with
+  no minimum number of prime ideals, as PARI 2.17.3 ``Buchall_param`` sizes
+  its base.  The attempt may use at most as many relations as the
+  minimum-size base has prime ideals; if it does not publish, the
+  transaction runs on the minimum-size base exactly as before and reports
+  only that run.  See :doc:`../reference/algorithms_and_sources`.  On 68
+  ``grh`` rows (44 of degree one to three, plus controls) every published
+  class group, unit rank, regulator, certification and generation record is
+  the same as at commit ff3206f0; generators and unit representatives were
+  not compared.  32 rows publish on the smaller base.  Callgrind Ir of the
+  transaction against ff3206f0 (busy machine; no wall timing): the geometric
+  mean over the 44 small rows is 0.486, for example 0.120 on
+  ``imaginary_quadratic_34_grh``; the 34 rows that do not try the smaller
+  base are within 0.07%.  Two rows are slower because the attempt fails and the
+  transaction falls back: ``simplest_cubic_a12`` (``x^3 - 12x^2 - 15x - 1``)
+  by 31.8% and ``random_d3_h16_s48`` (``x^3 - 11x^2 - 5x + 16``) by 18.1%.
+  Inputs whose ``max_relations`` or candidate caps made such a ``grh`` run
+  fail can now succeed when the smaller-base attempt completes within them.
 - The exact count of reduced forms of a fundamental imaginary quadratic
   discriminant (the ``proven`` route for ``|D| < 2^54`` and the ``grh`` route
   below ``2^34``) keeps the square roots of ``D`` modulo each prime power

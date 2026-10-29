@@ -2557,6 +2557,36 @@ non-decreasing in the cutoff, this leaves the minimum unchanged.  A ``grh``
 request on a non-monic presentation still fails closed today, because prime
 decomposition, and so the factor base, also needs a monic integral defining
 polynomial.
+
+On a maximal order of degree two or three, a ``grh`` transaction first runs
+on a smaller factor base, sized as PARI 2.17.3
+``src/basemath/buch2.c:Buchall_param`` (lines 3810-3823) sizes its own: with
+the default Bach constant ``LIMC`` is the GRH bound ``LIMC2``, raised to
+``nthideal(N)`` for the degree ``N`` (lines 603-637), with no minimum number
+of prime ideals.  ``nthideal`` scans the rational primes that are not inert
+and updates a list of ``N`` norms in place, one residue-degree group at a
+time; the update overwrites entries, so the result is not in general the
+norm of the ``N``-th smallest non-inert prime ideal (for ``x^3 - 2`` it is
+17, where that norm is 5).  Silex computes it with the routine its
+``proven`` factor-base plan uses, which reproduces that update.  Silex adds
+one floor: the bound is at least the proven generation requirement, so the
+generation record is the one the minimum-size base would give, and the
+smaller base is not tried when that requirement cannot be computed.  The
+smaller base is tried only when its bound, the largest of the GRH bound, the
+requirement and ``nthideal(N)``, is below the minimum-size bound above (the
+GRH bound doubled until the base has more than 20 prime ideals); it
+contains every prime ideal of norm at most that bound.  The attempt may use
+at most as many relations as the minimum-size base has prime ideals, or the
+requested ``max_relations`` if that is smaller.  If the attempt does not
+publish, for any reason, it is discarded and the transaction runs on the
+minimum-size base exactly as it would without the attempt; only that run's
+outcome is reported.  PARI instead enlarges ``LIMC`` and retries; the
+fallback to the minimum-size base is Silex's.  The analytic index-one
+validation that accepts a ``grh`` result is the same on both bases.  On the
+measured degree-one to degree-three rows the published class group, unit
+rank, regulator, certification and generation records are the same as
+with the minimum-size base alone; class-group generators and unit
+representatives come from a different base and were not compared.
 In degree three and higher and for real quadratic fields, factor-base
 generation may rest on GRH.  The grh base contains every prime ideal of norm
 at most its build bound, inert primes and both primes of a split pair
