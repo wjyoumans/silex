@@ -765,6 +765,14 @@ bool build_random_base_indices(std::vector<slong>& out,
 
 class RandomIdealSearchEnvironment {
 public:
+    // Products of the walk with a base ideal take that prime's two-element
+    // form from `forms` (multiply_by_factor_base_prime, entry = factor-base
+    // index) when it is set.  The forms outlive reset and clear; they belong
+    // to the caller, which keeps them for the order of every later reset.
+    void use_prime_forms(std::vector<RandomProductPrimeForm>* forms) noexcept {
+        prime_forms_ = forms;
+    }
+
     bool reset(const Order& order,
                const FactorBase& factor_base,
                const std::vector<slong>& indices,
@@ -1102,10 +1110,20 @@ private:
             index >= static_cast<slong>(base_.size())) {
             return false;
         }
+        const std::size_t i = static_cast<std::size_t>(index);
         Ideal product(*order_);
-        if (!product.is_defined() ||
-            !product.multiply(random_ideal_,
-                              base_[static_cast<std::size_t>(index)])) {
+        if (!product.is_defined()) {
+            return false;
+        }
+        // The same ideal and stored state as product.multiply(random_ideal_,
+        // base_[i]); see multiply_by_factor_base_prime.
+        if (prime_forms_ != nullptr && i < base_indices_.size()) {
+            if (!multiply_by_factor_base_prime(product, random_ideal_,
+                                               base_[i], base_indices_[i],
+                                               *prime_forms_)) {
+                return false;
+            }
+        } else if (!product.multiply(random_ideal_, base_[i])) {
             return false;
         }
         random_ideal_.swap(product);
@@ -1210,6 +1228,7 @@ private:
     flint::Fmpz lower_bound_;
     flint::Fmpz upper_bound_;
     ulong random_state_ = 0;
+    std::vector<RandomProductPrimeForm>* prime_forms_ = nullptr;
 };
 
 bool build_random_factor_base_product(
@@ -1271,7 +1290,9 @@ bool factor_base_prime_power_ideal(Ideal& out,
                                    Ideal& factor,
                                    Ideal& product,
                                    slong index,
-                                   slong exponent) noexcept {
+                                   slong exponent,
+                                   std::vector<RandomProductPrimeForm>*
+                                           prime_forms = nullptr) noexcept {
     if (index < 0 || index >= base.length() || exponent < 0) {
         return false;
     }
@@ -1283,7 +1304,11 @@ bool factor_base_prime_power_ideal(Ideal& out,
         return false;
     }
     for (slong i = 1; i < exponent; ++i) {
-        if (!product.multiply(out, factor)) {
+        // The same ideal and stored state as product.multiply(out, factor).
+        if (!(prime_forms != nullptr
+                      ? multiply_by_factor_base_prime(product, out, factor,
+                                                      index, *prime_forms)
+                      : product.multiply(out, factor))) {
             return false;
         }
         out.swap(product);
@@ -1327,7 +1352,8 @@ bool collect_pivot_lll_ideal(
         bool& goal_reached,
         bool& partial_throttle_exit,
         IdealLatticeRoundedEmbeddingCache* lll_cache = nullptr,
-        SmallLllTorsionOrbit* torsion_orbit = nullptr) noexcept {
+        SmallLllTorsionOrbit* torsion_orbit = nullptr,
+        std::vector<RandomProductPrimeForm>* prime_forms = nullptr) noexcept {
     const DiagnosticsContext* diagnostics = context.diagnostics();
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                         "class_group.pivot_lll_ideal");
@@ -1384,14 +1410,23 @@ bool collect_pivot_lll_ideal(
                 "class_group.pivot_lll_ideal.pivot_power");
         if (!factor_base_prime_power_ideal(
                     pivot_power, base, prime, pivot_factor, pivot_product,
-                    pivot_index, rand_exp)) {
+                    pivot_index, rand_exp, prime_forms)) {
             return false;
         }
     }
     {
         SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                             "class_group.pivot_lll_ideal.multiply");
-        if (!search_ideal.multiply(search_random_ideal, pivot_power)) {
+        // With rand_exp = 1 the pivot power is the pivot prime itself, whose
+        // two-element form the product takes from prime_forms: the same
+        // ideal and stored state as search_ideal.multiply (see
+        // multiply_by_factor_base_prime).
+        if (!(prime_forms != nullptr && rand_exp == 1
+                      ? multiply_by_factor_base_prime(
+                                search_ideal, search_random_ideal,
+                                pivot_power, pivot_index, *prime_forms)
+                      : search_ideal.multiply(search_random_ideal,
+                                              pivot_power))) {
             return false;
         }
     }
@@ -1680,6 +1715,13 @@ bool ClassGroupContext::run_lll_relation_route_(
             }
 
             RandomIdealSearchEnvironment random_env;
+            if (!route_storage.lll_prime_forms_order.has_same_data(order)) {
+                route_storage.lll_prime_forms.clear();
+                // A copy shares the order's data, so has_same_data holds
+                // exactly for this order.
+                route_storage.lll_prime_forms_order = order;
+            }
+            random_env.use_prime_forms(&route_storage.lll_prime_forms);
             {
                 SILEX_PROFILE_SCOPE(
                         active_diagnostics, DiagnosticsModule::class_group,
@@ -1788,7 +1830,8 @@ bool ClassGroupContext::run_lll_relation_route_(
                               source_loop_target_units, options,
                               candidates_tried, accepted_relations,
                               goal_reached, partial_throttle_exit,
-                              &lll_cache, &torsion_orbit)) {
+                              &lll_cache, &torsion_orbit,
+                              &route_storage.lll_prime_forms)) {
                         search_ok = false;
                         break;
                       }

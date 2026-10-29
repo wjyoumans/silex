@@ -2354,6 +2354,44 @@ bool IdealAccess::multiply_two_generator_form(
     return out.multiply(left, right);
 }
 
+// Ideal::multiply(left, right) on a maximal order, for a right factor
+// whose two-element search (ideal_two_generator_form) was run and exhausted.
+// The generic branch of try_ideal_product_hnf would repeat that search when
+// it extracts from right, and Ideal::multiply then takes the HNF from
+// basis_product_hnf and stores it with set_hnf_direct; this takes that HNF
+// directly and stores it the same way.  Whichever factor try_ideal_product_hnf
+// would search, the HNF of an ideal is unique, so the stored ideal and its
+// cached state (no norm, no principal generator) are those Ideal::multiply
+// would store.  The routes of Ideal::multiply that search nothing (O
+// factors, scalar factors, a known principal generator), nonmaximal orders
+// and any failure go to Ideal::multiply itself.
+bool IdealAccess::multiply_after_exhausted_search(
+        Ideal& out,
+        const Ideal& left,
+        const Ideal& right) noexcept {
+    if (out.is_defined() && left.is_defined() && right.is_defined() &&
+        out.parent_.has_same_data(left.parent_) &&
+        left.parent_.has_same_data(right.parent_) && left.has_hnf_ &&
+        right.has_hnf_ && out.parent_.is_maximal() && !left.is_one() &&
+        !right.is_one() && left.known_principal_generator() == nullptr &&
+        right.known_principal_generator() == nullptr) {
+        const slong n = out.parent_.degree();
+        flint::FmpzMat h(n, n), k(n, n), hnf(n, n);
+        if (left.get_hnf(flint::FmpzMatRef(h)) &&
+            right.get_hnf(flint::FmpzMatRef(k)) &&
+            !scalar_hnf(flint::FmpzMatConstRef(h)) &&
+            !scalar_hnf(flint::FmpzMatConstRef(k)) &&
+            basis_product_hnf(flint::FmpzMatRef(hnf), left, right)) {
+            Ideal candidate(out.parent_);
+            if (candidate.set_hnf_direct(flint::FmpzMatConstRef(hnf))) {
+                out.swap(candidate);
+                return true;
+            }
+        }
+    }
+    return out.multiply(left, right);
+}
+
 bool IdealAccess::multiply_by_element(
         Ideal& out,
         const Ideal& ideal,

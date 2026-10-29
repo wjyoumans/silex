@@ -6,6 +6,7 @@
 #include "class_group/class_group_internal.hpp"
 #include "class_group/lll_relation_search_internal.hpp"
 #include "class_group/relation_search_internal.hpp"
+#include "ideal/ideal_access_internal.hpp"
 #include "ideal/two_generator_internal.hpp"
 #include "test_support.hpp"
 
@@ -420,6 +421,110 @@ int test_factor_base_prime_form_product_matches_ideal_multiply() {
     return 0;
 }
 
+// The LLL relation search multiplies by base primes above 2 of
+// Q(sqrt(-23), sqrt(-31), sqrt(-47)), where 2 splits completely (each
+// radicand is 1 mod 8) and the two-element search is exhausted on some of
+// the eight primes of norm 2.  For those multiply_by_factor_base_prime records
+// the exhausted search and takes the basis-product route Ideal::multiply
+// falls back to, without searching again.  Its products must be the HNFs
+// Ideal::multiply gives, on first use and on reuse, for inputs including O,
+// the primes, products of two primes above 2, a square and a prime above 3.
+// multiply_integral_ideal_after_exhausted_search is also compared with
+// Ideal::multiply directly on every pair, and so on its O, scalar and
+// two-element routes as well.
+int test_exhausted_prime_form_product_matches_ideal_multiply() {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_zero(polynomial);
+    const slong coefficients[] = {38188288, 1822160, -1462612, -62792, 24143,
+                                  602, -220, -2, 1};
+    for (slong e = 0; e < 9; ++e) {
+        sflint::fmpq_poly_set_coeff_si(polynomial, e, coefficients[e]);
+    }
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    silex::Order equation_order = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation_order) && order.is_maximal());
+    const slong n = order.degree();
+    assert(n == 8);
+
+    std::vector<silex::Ideal> prime_ideals;
+    for (slong p : {WORD(2), WORD(3), WORD(5)}) {
+        sflint::Fmpz rational_prime;
+        set_si(rational_prime, p);
+        silex::PrimeIdealList factors;
+        assert(silex::decompose_prime(
+                factors, order, sflint::FmpzConstRef(rational_prime)));
+        if (p == 2) assert(factors.size() == 8);
+        for (slong i = 0; i < factors.size(); ++i) {
+            assert(factors.at(i) != nullptr);
+            prime_ideals.emplace_back(order);
+            assert(factors.at(i)->get_ideal(prime_ideals.back()));
+            if (p != 2) break;
+        }
+    }
+
+    std::vector<silex::Ideal> inputs;
+    inputs.emplace_back(order);
+    assert(inputs.back().one());
+    for (const silex::Ideal& prime_ideal : prime_ideals) {
+        inputs.emplace_back(order);
+        assert(inputs.back().set(prime_ideal));
+    }
+    inputs.emplace_back(order);
+    assert(inputs.back().multiply(prime_ideals.at(0), prime_ideals.at(1)));
+    inputs.emplace_back(order);
+    assert(inputs.back().multiply(prime_ideals.at(2), prime_ideals.at(2)));
+    inputs.emplace_back(order);
+    assert(inputs.back().multiply(prime_ideals.at(3), prime_ideals.at(8)));
+    {
+        // 3 O, a scalar ideal.
+        sflint::FmpzMat h(n, n);
+        ::fmpz_mat_one(h.raw());
+        ::fmpz_mat_scalar_mul_si(h.raw(), h.raw(), 3);
+        inputs.emplace_back(order);
+        assert(inputs.back().set_hnf(sflint::FmpzMatConstRef(h)));
+    }
+
+    std::vector<silex::detail::RandomProductPrimeForm> forms;
+    slong exhausted = 0;
+    for (std::size_t i = 0; i < prime_ideals.size(); ++i) {
+        // Twice: the first pass builds forms[i], the second reuses it.
+        for (int pass = 0; pass < 2; ++pass) {
+            for (const silex::Ideal& input : inputs) {
+                silex::Ideal expected(order);
+                silex::Ideal actual(order);
+                assert(expected.multiply(input, prime_ideals.at(i)));
+                assert(silex::detail::relation_search::
+                               multiply_by_factor_base_prime(
+                                       actual, input, prime_ideals.at(i),
+                                       static_cast<slong>(i), forms));
+                assert(actual.equal(expected));
+                assert(ideal_hnf_equal(actual, expected));
+            }
+        }
+        assert(forms.size() == i + 1);
+        assert(!(forms.at(i).has_form && forms.at(i).search_exhausted));
+        if (forms.at(i).search_exhausted) ++exhausted;
+    }
+    // Some prime above 2 has an exhausted search.
+    assert(exhausted > 0);
+
+    for (const silex::Ideal& left : inputs) {
+        for (const silex::Ideal& right : inputs) {
+            silex::Ideal expected(order);
+            silex::Ideal actual(order);
+            assert(expected.multiply(left, right));
+            assert(silex::detail::
+                           multiply_integral_ideal_after_exhausted_search(
+                                   actual, left, right));
+            assert(actual.equal(expected));
+            assert(ideal_hnf_equal(actual, expected));
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -429,5 +534,6 @@ int main() {
     assert(test_exhaustion_is_named_and_transactional() == 0);
     assert(test_random_product_row_is_exact() == 0);
     assert(test_factor_base_prime_form_product_matches_ideal_multiply() == 0);
+    assert(test_exhausted_prime_form_product_matches_ideal_multiply() == 0);
     return 0;
 }

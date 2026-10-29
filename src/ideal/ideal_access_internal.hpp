@@ -76,6 +76,10 @@ public:
     static bool multiply_two_generator_form(
             Ideal& out, const Ideal& left, const Ideal& right,
             const IdealTwoGeneratorForm& right_form) noexcept;
+    // Implementation of detail::multiply_integral_ideal_after_exhausted_search,
+    // defined in ideal.cpp.
+    static bool multiply_after_exhausted_search(
+            Ideal& out, const Ideal& left, const Ideal& right) noexcept;
 
     // Stores `hnf` as the ideal's basis matrix without normalizing it or
     // checking that its row span is an ideal; only the n x n shape is
@@ -174,6 +178,20 @@ inline bool multiply_integral_ideal_by_two_generator_form(
         const IdealTwoGeneratorForm& right_form) noexcept {
     return IdealAccess::multiply_two_generator_form(out, left, right,
                                                     right_form);
+}
+
+// out = left * right, the ideal and the object state Ideal::multiply gives,
+// for a right factor whose two-element search (ideal_two_generator_form) is
+// known to be exhausted: the HNF is taken from the basis products, the
+// route Ideal::multiply falls back to after that search fails, without
+// repeating the search.  Every route of Ideal::multiply that searches
+// nothing, and every failure, is Ideal::multiply itself.  See the definition
+// in ideal.cpp.
+inline bool multiply_integral_ideal_after_exhausted_search(
+        Ideal& out,
+        const Ideal& left,
+        const Ideal& right) noexcept {
+    return IdealAccess::multiply_after_exhausted_search(out, left, right);
 }
 
 inline bool multiply_integral_ideal_by_element(

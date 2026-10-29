@@ -280,10 +280,13 @@ struct RelationAdmissionCache {
 // random-product relation search (multiply_by_factor_base_prime) and reused
 // by every later product with P.  `key` is the HNF of the ideal it was built
 // for; has_form is false when ideal_two_generator_form found none (the
-// products then use Ideal::multiply).
+// products then use Ideal::multiply, or, when search_exhausted says the
+// search ran and found no form, the basis-product route Ideal::multiply
+// falls back to after that search).
 struct RandomProductPrimeForm {
     flint::FmpzMat key{0, 0};
     bool has_form = false;
+    bool search_exhausted = false;
     IdealTwoGeneratorForm form;
 };
 
@@ -574,6 +577,16 @@ struct ClassGroupContextStorage {
     // check runs once per order and not once per relation-route slice.
     relation_search::IdealLatticeRoundedEmbeddingCache
             lll_rounded_embedding_cache;
+    // Two-element forms of the factor-base primes the LLL relation route
+    // multiplies by (the random-walk base ideals and the pivot primes),
+    // entry i for factor-base index i, found once and kept across the
+    // route's slices, random-walk resets and pivot calls
+    // (multiply_by_factor_base_prime rebuilds an entry whose key is not the
+    // prime now at i).  lll_prime_forms_order is the order they were built
+    // in; run_lll_relation_route_ drops the forms when it is called with
+    // another order.
+    Order lll_prime_forms_order;
+    std::vector<RandomProductPrimeForm> lll_prime_forms;
     // Row capture of the small-LLL torsion-orbit skip.  While armed (non-null)
     // the first generator relation that factors over the base copies its
     // exponent row here and disarms the capture; the candidate loop arms it
@@ -777,6 +790,8 @@ struct ClassGroupContextStorage {
         native_post_finite_reduced_lattices.clear();
         lll_rounded_embedding_cache =
                 relation_search::IdealLatticeRoundedEmbeddingCache();
+        lll_prime_forms_order.clear();
+        lll_prime_forms.clear();
         generator_relation_row_capture = nullptr;
         generator_relation_row_captured = false;
         finish_state.reset();

@@ -41,14 +41,26 @@ bool multiply_by_factor_base_prime(
         fmpz_mat_ncols(entry.key.raw()) != n ||
         fmpz_mat_equal(entry.key.raw(), hnf.raw()) == 0) {
         RandomProductPrimeForm rebuilt;
-        rebuilt.has_form =
-                detail::ideal_two_generator_form(rebuilt.form, prime_ideal);
+        TwoGeneratorSearchReport report;
+        rebuilt.has_form = detail::ideal_two_generator_form(
+                rebuilt.form, prime_ideal, TwoGeneratorSearchOptions{},
+                &report);
+        // The search ran (some trial was made) and found no form: the
+        // generic branch of Ideal::multiply would repeat it when it searches
+        // P, then take the basis products.
+        rebuilt.search_exhausted =
+                !rebuilt.has_form &&
+                (report.basis_trials > 0 || report.random_trials > 0);
         rebuilt.key.swap(hnf);
         entry = std::move(rebuilt);
     }
     if (entry.has_form) {
         return detail::multiply_integral_ideal_by_two_generator_form(
                 out, input, prime_ideal, entry.form);
+    }
+    if (entry.search_exhausted) {
+        return detail::multiply_integral_ideal_after_exhausted_search(
+                out, input, prime_ideal);
     }
     return out.multiply(input, prime_ideal);
 }

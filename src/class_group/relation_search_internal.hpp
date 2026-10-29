@@ -169,8 +169,12 @@ ulong next_relation_random_exponent(ulong& state) noexcept;
 // two-element form of P that Ideal::multiply would search for is found once
 // and kept in forms[index], which is rebuilt when its key is not
 // prime_ideal's HNF; detail::multiply_integral_ideal_by_two_generator_form
-// then forms the product.  A prime without a form (a scalar ideal, or an
-// exhausted search) uses out.multiply.
+// then forms the product.  A prime whose search ran and was exhausted
+// (forms[index].search_exhausted) takes the basis-product HNF that
+// out.multiply falls back to after that search
+// (detail::multiply_integral_ideal_after_exhausted_search), without
+// repeating it; any other prime without a form (a scalar ideal) uses
+// out.multiply.
 bool multiply_by_factor_base_prime(
         Ideal& out,
         const Ideal& input,
