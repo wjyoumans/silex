@@ -240,6 +240,29 @@ bool build_norm_prefilter(NormPrefilter& out,
                           flint::FmpzConstRef factor_base_bound,
                           bool allow_large_prime) noexcept;
 
+// Smoothness screen on the norm held in prefilter.norm_scratch: accepts
+// unless the norm is a nonzero integer with a prime factor outside the
+// factor base (one large prime is allowed when allow_large_prime is set).
+bool norm_prefilter_accepts_current_norm(
+        bool& accepts,
+        NormPrefilter& prefilter,
+        const DiagnosticsContext* diagnostics) noexcept;
+
+// The factor-base strip loop of the screen, on a remainder n >= 1: divide n
+// by g = gcd(product, n), then repeatedly by g = gcd(g, n), until g = 1.
+// The fmpz form updates remainder in place (gcd is scratch) and finishes
+// on words once remainder is a small fmpz; the word form reduces product
+// mod n first, since gcd(product, n) = gcd(product mod n, n), and returns
+// the final remainder.  On words each round divides by gcd, gcd^2, gcd^4,
+// ... while they divide and then by the same powers descending, which
+// removes the same primes.  Both leave the value of the loop above: n with
+// every prime of product removed.
+void strip_factor_base_primes(flint::FmpzRef remainder,
+                              flint::FmpzRef gcd,
+                              flint::FmpzConstRef product) noexcept;
+ulong strip_factor_base_primes_word(ulong remainder,
+                                    flint::FmpzConstRef product) noexcept;
+
 bool reduced_basis_first_row_is_scalar_rational(
         bool& scalar,
         const Order& order,

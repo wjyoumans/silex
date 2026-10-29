@@ -657,6 +657,18 @@ if(SILEX_BUILD_TESTS)
         COMMAND t-silex-split-prime-resultant)
     list(APPEND SILEX_TEST_NAMES silex-split-prime-resultant)
 
+    add_executable(t-silex-norm-prefilter
+        test/t-norm-prefilter.cpp)
+    target_link_libraries(t-silex-norm-prefilter
+        PRIVATE Silex::silex)
+    target_include_directories(
+        t-silex-norm-prefilter PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    silex_apply_target_warnings(t-silex-norm-prefilter)
+    add_test(NAME silex-norm-prefilter
+        COMMAND t-silex-norm-prefilter)
+    list(APPEND SILEX_TEST_NAMES silex-norm-prefilter)
+
     add_executable(t-silex-finite-quadratic-form-enumeration
         test/t-finite-quadratic-form-enumeration.cpp)
     target_link_libraries(t-silex-finite-quadratic-form-enumeration

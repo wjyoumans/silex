@@ -1209,6 +1209,76 @@ bool build_norm_prefilter(NormPrefilter& out,
     return true;
 }
 
+namespace {
+
+// The strip loop on words, for gcd > 0 dividing remainder > 0: divide out
+// every prime of gcd and return what is left.  Each round divides by gcd,
+// gcd^2, gcd^4, ... while they divide, then by the same powers in
+// descending order while they divide, so a prime of gcd with exponent e
+// goes in about log2(e) divisions instead of e.  Every division is exact
+// and by a power of gcd, and gcd = gcd(gcd, remainder) keeps every prime
+// of gcd that still divides remainder, so the result is the one the
+// divide-by-gcd loop gives: remainder with the primes of gcd removed.
+ulong strip_factor_base_gcd_word(ulong remainder, ulong gcd) noexcept {
+    constexpr ulong half_word = UWORD(1) << (FLINT_BITS / 2);
+    while (gcd != 1) {
+        // powers[j] = gcd^(2^j); powers[0..count) were divided out.
+        ulong powers[FLINT_BITS / 2];
+        int count = 0;
+        ulong power = gcd;
+        while (remainder % power == 0) {
+            remainder /= power;
+            powers[count++] = power;
+            // power^2 > remainder when power >= 2^(FLINT_BITS / 2), and
+            // power >= 2 squares at most FLINT_BITS / 2 times below 2^64.
+            if (power >= half_word || power * power > remainder) {
+                break;
+            }
+            power *= power;
+        }
+        for (int j = count - 1; j >= 0; --j) {
+            if (remainder % powers[j] == 0) {
+                remainder /= powers[j];
+            }
+        }
+        if (remainder == 1) {
+            return 1;
+        }
+        gcd = n_gcd(gcd, remainder);
+    }
+    return remainder;
+}
+
+}  // namespace
+
+void strip_factor_base_primes(flint::FmpzRef remainder,
+                              flint::FmpzRef gcd,
+                              flint::FmpzConstRef product) noexcept {
+    fmpz_gcd(gcd.raw(), product.raw(), remainder.raw());
+    while (!fmpz_is_one(gcd.raw())) {
+        fmpz_divexact(remainder.raw(), remainder.raw(), gcd.raw());
+        fmpz_gcd(gcd.raw(), gcd.raw(), remainder.raw());
+        // Once the remainder is a small fmpz (below 2^(FLINT_BITS - 2)),
+        // so is gcd, which divides it: finish the strip on words.
+        if (!COEFF_IS_MPZ(*remainder.raw())) {
+            fmpz_set_ui(remainder.raw(),
+                        strip_factor_base_gcd_word(
+                                fmpz_get_ui(remainder.raw()),
+                                fmpz_get_ui(gcd.raw())));
+            return;
+        }
+    }
+}
+
+ulong strip_factor_base_primes_word(ulong remainder,
+                                    flint::FmpzConstRef product) noexcept {
+    // gcd(product, n) = gcd(product mod n, n), and n_gcd(0, n) = n.  The
+    // loop then runs on the same integers as the fmpz form.
+    return strip_factor_base_gcd_word(
+            remainder,
+            n_gcd(fmpz_fdiv_ui(product.raw(), remainder), remainder));
+}
+
 bool norm_prefilter_accepts_current_norm(
         bool& accepts,
         NormPrefilter& prefilter,
@@ -1231,17 +1301,21 @@ bool norm_prefilter_accepts_current_norm(
         SILEX_PROFILE_SCOPE(
                 diagnostics, DiagnosticsModule::class_group,
                 "class_group.coordinate_candidate_prefilter.factor_base_gcd");
-        flint::fmpz_gcd(flint::FmpzRef(prefilter.norm_gcd),
-                        flint::FmpzConstRef(prefilter.rational_prime_product),
-                        flint::FmpzConstRef(prefilter.norm_remainder));
-        while (!flint::fmpz_is_one(flint::FmpzConstRef(prefilter.norm_gcd))) {
-            flint::fmpz_divexact(
+        // Norms below 2^(FLINT_BITS - 1) take the word form; larger ones
+        // keep the fmpz form.  Both leave the same remainder.
+        if (fmpz_bits(prefilter.norm_remainder.raw()) < FLINT_BITS) {
+            const ulong remainder = strip_factor_base_primes_word(
+                    fmpz_get_ui(prefilter.norm_remainder.raw()),
+                    flint::FmpzConstRef(prefilter.rational_prime_product));
+            if (remainder == 1) {
+                return true;
+            }
+            fmpz_set_ui(prefilter.norm_remainder.raw(), remainder);
+        } else {
+            strip_factor_base_primes(
                     flint::FmpzRef(prefilter.norm_remainder),
-                    flint::FmpzConstRef(prefilter.norm_remainder),
-                    flint::FmpzConstRef(prefilter.norm_gcd));
-            flint::fmpz_gcd(flint::FmpzRef(prefilter.norm_gcd),
-                            flint::FmpzConstRef(prefilter.norm_gcd),
-                            flint::FmpzConstRef(prefilter.norm_remainder));
+                    flint::FmpzRef(prefilter.norm_gcd),
+                    flint::FmpzConstRef(prefilter.rational_prime_product));
         }
     }
 
