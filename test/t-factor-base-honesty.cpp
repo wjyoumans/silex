@@ -2790,6 +2790,53 @@ int test_lll_relation_slice_cap_refusal_is_noted() {
     return invalid_refused && capped_refused ? 0 : 1;
 }
 
+// The LLL route keys its cached per-prime two-element forms only by the
+// prime's HNF, so it must drop them when it runs for another order.
+int test_lll_prime_forms_dropped_on_order_change() {
+    using Access = silex::detail::ClassGroupRelationSearchAccess;
+    FieldSetup setup = imaginary_quadratic_fixture(21);
+    FieldSetup other = imaginary_quadratic_fixture(21);
+    sflint::Fmpz bound;
+    sflint::fmpz_set_ui(sflint::FmpzRef(bound), 2);
+    silex::ClassGroupContext context(setup.maximal_order);
+    if (!context.is_defined() ||
+        !context.build_factor_base(sflint::FmpzConstRef(bound)) ||
+        context.factor_base() == nullptr ||
+        setup.maximal_order.has_same_data(other.maximal_order)) {
+        return 1;
+    }
+    silex::Relation relation(*context.factor_base());
+    silex::Element two(setup.field);
+    if (!two.set_si(2) || !relation.set_generator(two) ||
+        !context.append_relation(relation) ||
+        !context.publish_presentation()) {
+        return 1;
+    }
+    silex::detail::ClassGroupRelationOptions options =
+            silex::detail::class_group_relation_options(
+                    setup.maximal_order, silex::ClassGroupComputeOptions{});
+    options.requested_certification = silex::CertificationMode::proven;
+
+    // Run the route once: the cache is then tied to this order.
+    (void)Access::extend_lll_relation_slice(
+            context, setup.maximal_order, sflint::FmpzConstRef(bound), options);
+    if (!Access::lll_prime_forms_built_for(context, setup.maximal_order)) {
+        return 1;
+    }
+    // Pretend the cache was built for another order, then run again.
+    Access::set_lll_prime_forms_order(context, other.maximal_order);
+    if (Access::lll_prime_forms_built_for(context, setup.maximal_order)) {
+        return 1;
+    }
+    (void)Access::extend_lll_relation_slice(
+            context, setup.maximal_order, sflint::FmpzConstRef(bound), options);
+    return Access::lll_prime_forms_built_for(context, setup.maximal_order) &&
+                   !Access::lll_prime_forms_built_for(context,
+                                                      other.maximal_order)
+            ? 0
+            : 1;
+}
+
 // Escalation runs only where an unwitnessed prime is final: a caller with a
 // factor-base restart or a fallback route keeps the stage-0 caps of the
 // reference be_honest.
@@ -4462,6 +4509,7 @@ int main() {
                    test_failure_detail_json() != 0 ||
                    test_budget_failure_reason_and_detail_json() != 0 ||
                    test_lll_relation_slice_cap_refusal_is_noted() != 0 ||
+                   test_lll_prime_forms_dropped_on_order_change() != 0 ||
                    test_direct_witness_search_keeps_lattice_fallbacks() != 0 ||
                    test_honesty_quadratic_kronecker_matches_decomposition() !=
                            0 ||

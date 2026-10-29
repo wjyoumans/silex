@@ -277,8 +277,8 @@ struct RelationAdmissionCache {
 };
 
 // The two-element form of one factor-base prime P, found once for the
-// random-product relation search (multiply_by_factor_base_prime) and reused
-// by every later product with P.  `key` is the HNF of the ideal it was built
+// relation searches (random-product and LLL; multiply_by_factor_base_prime)
+// and reused by every later product with P.  `key` is the HNF of the ideal it was built
 // for; has_form is false when ideal_two_generator_form found none (the
 // products then use Ideal::multiply, or, when search_exhausted says the
 // search ran and found no form, the basis-product route Ideal::multiply
@@ -1040,6 +1040,30 @@ public:
             const ClassGroupRelationOptions& options) noexcept {
         return context.extend_lll_relation_slice_(
                 order, factor_base_bound, options);
+    }
+
+    // White-box hooks for the per-prime two-element forms the LLL route
+    // caches: how many entries the context holds, whether they were built
+    // for `order`, and a way to record a different order for them.
+    static std::size_t lll_prime_form_count(
+            const ClassGroupContext& context) noexcept {
+        return context.private_storage_ == nullptr
+                ? 0
+                : context.private_storage_->lll_prime_forms.size();
+    }
+
+    static bool lll_prime_forms_built_for(const ClassGroupContext& context,
+                                          const Order& order) noexcept {
+        return context.private_storage_ != nullptr &&
+               context.private_storage_->lll_prime_forms_order
+                       .has_same_data(order);
+    }
+
+    static void set_lll_prime_forms_order(ClassGroupContext& context,
+                                          const Order& order) noexcept {
+        if (context.private_storage_ != nullptr) {
+            context.private_storage_->lll_prime_forms_order = order;
+        }
     }
 
     static bool sync_row_module_checkpoint(
