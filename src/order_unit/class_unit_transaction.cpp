@@ -44,52 +44,6 @@ bool build_checked_norm_bounded_base(
     return true;
 }
 
-// Number of prime ideals in `base` that are not inert (residue degree below
-// the degree n), and in `nth_norm`, when `base` has at least n of them, the
-// n-th smallest of their norms (the reference's nthideal, buch2.c
-// 2.17.3:604-637, skips the inert primes the same way).
-bool non_inert_prime_norms(slong& count,
-                           flint::Fmpz& nth_norm,
-                           const FactorBase& base,
-                           slong degree) noexcept {
-    count = 0;
-    if (degree < 1 || degree > kGrhSmallFieldMaxDegree) {
-        return false;
-    }
-    flint::Fmpz smallest[kGrhSmallFieldMaxDegree];
-    flint::Fmpz norm;
-    for (slong i = 0; i < base.length(); ++i) {
-        const PrimeIdeal* prime = base.prime_at(i);
-        if (prime == nullptr || !prime->norm(flint::FmpzRef(norm))) {
-            return false;
-        }
-        if (prime->residue_degree() >= degree) {
-            continue;
-        }
-        const slong kept = count < degree ? count : degree;
-        ++count;
-        if (kept == degree &&
-            flint::fmpz_cmp(flint::FmpzConstRef(norm),
-                            flint::FmpzConstRef(smallest[degree - 1])) >= 0) {
-            continue;
-        }
-        slong j = kept < degree ? kept : degree - 1;
-        while (j > 0 && flint::fmpz_cmp(flint::FmpzConstRef(norm),
-                                        flint::FmpzConstRef(
-                                                smallest[j - 1])) < 0) {
-            smallest[j].swap(smallest[j - 1]);
-            --j;
-        }
-        flint::fmpz_set(flint::FmpzRef(smallest[j]),
-                        flint::FmpzConstRef(norm));
-    }
-    if (count >= degree) {
-        flint::fmpz_set(flint::FmpzRef(nth_norm),
-                        flint::FmpzConstRef(smallest[degree - 1]));
-    }
-    return true;
-}
-
 // Fills `small_field` for a degree 2 or 3 order once grh_factor_base_bound
 // has found the minimum-size bound `minimum_bound` and its base
 // `minimum_base`; see GrhSmallFieldBase.  `grh_bound_base`, when defined, is
@@ -116,13 +70,27 @@ bool select_small_field_base(
         // minimum-size base, whose generation record is today's.
         return true;
     }
-    const slong degree = order.degree();
     flint::Fmpz target;
     flint::fmpz_set(flint::FmpzRef(target), grh_bound);
     if (flint::fmpz_cmp(flint::FmpzConstRef(small_field.requirement),
                         flint::FmpzConstRef(target)) > 0) {
         flint::fmpz_set(flint::FmpzRef(target),
                         flint::FmpzConstRef(small_field.requirement));
+    }
+    if (flint::fmpz_cmp(flint::FmpzConstRef(target), minimum_bound) >= 0) {
+        return true;
+    }
+    // The reference raises the GRH bound to nthideal(n), n the degree
+    // (Buchall_param, buch2.c 2.17.3:3823); the requirement floor is
+    // Silex's.
+    flint::Fmpz nth_ideal;
+    if (!relation_search::nth_ideal_bound(nth_ideal, order, diagnostics)) {
+        return false;
+    }
+    if (flint::fmpz_cmp(flint::FmpzConstRef(nth_ideal),
+                        flint::FmpzConstRef(target)) > 0) {
+        flint::fmpz_set(flint::FmpzRef(target),
+                        flint::FmpzConstRef(nth_ideal));
     }
     if (flint::fmpz_cmp(flint::FmpzConstRef(target), minimum_bound) >= 0) {
         return true;
@@ -135,31 +103,6 @@ bool select_small_field_base(
                        base, order, flint::FmpzConstRef(target),
                        decompositions, diagnostics)) {
         return false;
-    }
-    slong count = 0;
-    flint::Fmpz nth_norm;
-    if (!non_inert_prime_norms(count, nth_norm, base, degree)) {
-        return false;
-    }
-    if (count < degree) {
-        // Raise the bound to the norm of the degree-th non-inert prime
-        // ideal, read from the minimum-size base (which holds every prime
-        // ideal of norm at most minimum_bound).
-        if (!non_inert_prime_norms(count, nth_norm, minimum_base, degree)) {
-            return false;
-        }
-        if (count < degree ||
-            flint::fmpz_cmp(flint::FmpzConstRef(nth_norm), minimum_bound) >=
-                    0) {
-            return true;
-        }
-        flint::fmpz_set(flint::FmpzRef(target),
-                        flint::FmpzConstRef(nth_norm));
-        if (!build_checked_norm_bounded_base(
-                    base, order, flint::FmpzConstRef(target), decompositions,
-                    diagnostics)) {
-            return false;
-        }
     }
     flint::fmpz_set(flint::FmpzRef(small_field.bound),
                     flint::FmpzConstRef(target));

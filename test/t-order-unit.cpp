@@ -16122,7 +16122,7 @@ void grh_bounds(const std::vector<slong>& coefficients,
 // A grh transaction on a field of degree 2 or 3 first tries the
 // small-field base (GrhSmallFieldBase, the reference's Buchall_param size
 // rule, buch2.c 2.17.3:3810-3823).  x^3 - 4x + 1: the GRH bound 9 already
-// covers the generation requirement 3 and three non-inert prime ideals, so
+// covers the generation requirement 3 and the reference's nthideal(3), so
 // the base has the three prime ideals of norm at most 9, against 31 at the
 // minimum-size bound 144; the transaction publishes on it (h = 1, unit rank
 // 2) with the generation record of the minimum-size base (verified to the
@@ -16249,6 +16249,45 @@ int test_grh_small_field_base_floored_at_generation_requirement() {
         assert(sflint::fmpz_cmp(sflint::FmpzConstRef(small_field.bound),
                                 sflint::FmpzConstRef(minimum_bound)) < 0);
     }
+    return 0;
+}
+
+// The small-field bound is raised to the reference's nthideal(n) (buch2.c
+// 2.17.3:603-637, applied at :3823), whose grouped in-place update is not
+// the norm of the n-th smallest non-inert prime ideal.  x^3 - 2: 2 and 3
+// are totally ramified, 5, 11 and 17 have a degree 1 and a degree 2 prime
+// ideal, and 7, 13 and 19 are inert.  The three smallest non-inert norms
+// are 2, 3, 5, but the update gives [2], [3, 3], [5, 25, 25] (inserting 25
+// then 5), [11, 11, 25], [17, 17, 17], and stops at 19 > 17.  So the base
+// is built at 17 (five prime ideals), not at the GRH bound 7, and the
+// transaction publishes h = 1 on it, as the proven plan's nth-ideal bound
+// gives.
+int test_grh_small_field_base_raised_to_reference_nth_ideal() {
+    const std::vector<slong> cubic = {-2, 0, 0, 1};
+    sflint::Fmpz minimum_bound;
+    sflint::Fmpz grh_bound;
+    silex::detail::GrhSmallFieldBase small_field;
+    grh_bounds(cubic, minimum_bound, grh_bound, small_field);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(grh_bound), 7));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 112));
+    assert(small_field.selected && small_field.have_requirement);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(small_field.requirement), 3));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 17));
+    assert(small_field.base.length() == 5);
+
+    const TransactionRun run = run_transaction(
+            cubic, silex::CertificationMode::grh, 5000, 500);
+    assert(run.ok && run.audit.final_result_published);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    run.audit.policy.selected_factor_base_bound),
+            17));
+    assert(sflint::fmpz_is_one(sflint::FmpzConstRef(run.class_order)));
+    assert(run.free_rank == 1);
+    assert(run.generation_status == silex::ProofState::verified);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
+                                 3));
     return 0;
 }
 
@@ -17329,6 +17368,7 @@ int main() {
     test_grh_small_field_base_used_on_degree_three();
     test_grh_small_field_fallback_keeps_results();
     test_grh_small_field_base_floored_at_generation_requirement();
+    test_grh_small_field_base_raised_to_reference_nth_ideal();
     test_relation_refill_target_rule();
     test_grh_relation_refill_grows_on_repeated_validation();
     test_grh_saturation_square_tests_keep_degree_ten_lift_limit();

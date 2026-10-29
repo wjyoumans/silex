@@ -74,6 +74,14 @@ bool quadratic_nth_suitable_ideal_bound(
 bool quadratic_working_bound_floor(slong& out,
                                    flint::FmpzConstRef discriminant) noexcept;
 
+// The reference's nthideal(N) for `order` of degree N (buch2.c
+// 2.17.3:603-637), with its grouped in-place update, which is not in
+// general the norm of the N-th smallest non-inert prime ideal; 1 when
+// N = 1.  The proven factor-base plan uses the same computation.
+bool nth_ideal_bound(flint::Fmpz& out,
+                     const Order& order,
+                     const DiagnosticsContext* diagnostics = nullptr) noexcept;
+
 }  // namespace relation_search
 
 // Test-only override for the structure-certificate switch of

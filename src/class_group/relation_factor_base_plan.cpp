@@ -250,6 +250,20 @@ bool append_next_prime_degree_cache(
     return true;
 }
 
+// Records the index of the equation order in a maximal `order`, which lets
+// prime_degree_groups factor the defining polynomial directly at the primes
+// not dividing it.  Left zero (every prime decomposed) when unavailable.
+void set_prime_degree_cache_index(PrimeDegreeCache& cache,
+                                  const Order& order) noexcept {
+    if (order.is_maximal() && order.parent() != nullptr) {
+        Order equation = Order::equation_order(*order.parent());
+        if (equation.is_defined()) {
+            (void) order_index(flint::FmpzRef(cache.equation_order_index),
+                               equation, order);
+        }
+    }
+}
+
 bool extend_prime_degree_cache(PrimeDegreeCache& cache,
                                const Order& order,
                                slong bound,
@@ -758,14 +772,7 @@ bool build_relation_factor_base_plan(
             log_discriminant * log_discriminant;
 
     PrimeDegreeCache prime_cache;
-    if (order.is_maximal()) {
-        Order equation = Order::equation_order(*order.parent());
-        if (equation.is_defined()) {
-            (void) order_index(
-                    flint::FmpzRef(prime_cache.equation_order_index),
-                    equation, order);
-        }
-    }
+    set_prime_degree_cache_index(prime_cache, order);
     flint::Fmpz analytic_bound;
     {
         SILEX_PROFILE_SCOPE(
@@ -1135,6 +1142,19 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
     }
     assert(quadratic_plan_has_generation_route(plan, order));
     return true;
+}
+
+// The reference's nthideal (buch2.c 2.17.3:603-637) for `order`, on a
+// prime cache of its own; see nth_ideal_lower_bound.
+bool nth_ideal_bound(flint::Fmpz& out,
+                     const Order& order,
+                     const DiagnosticsContext* diagnostics) noexcept {
+    if (order.parent() == nullptr || order.degree() <= 0) {
+        return false;
+    }
+    PrimeDegreeCache prime_cache;
+    set_prime_degree_cache_index(prime_cache, order);
+    return nth_ideal_lower_bound(out, order, prime_cache, diagnostics);
 }
 
 }  // namespace relation_search

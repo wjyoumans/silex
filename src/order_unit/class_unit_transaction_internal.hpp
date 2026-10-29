@@ -273,7 +273,7 @@ inline constexpr slong kGrhSmallFieldMaxDegree = 3;
 // The factor base of the first attempt of a grh class/unit transaction on a
 // field of degree 2 or 3: the reference's factor-base size rule
 // (Buchall_param, buch2.c 2.17.3:3810-3823: the GRH bound LIMC2, raised to
-// the norm of the degree-th prime ideal, nthideal at :604), with no minimum
+// nthideal of the degree, :603-637), with no minimum
 // ideal count, floored at the proven generation requirement so that the
 // generation record matches the base built under the minimum-size rule.
 // `bound` is
@@ -281,9 +281,11 @@ inline constexpr slong kGrhSmallFieldMaxDegree = 3;
 // where B_grh is the GRH generation bound, B_min the bound
 // grh_factor_base_bound selects (B_grh doubled until the base has more than
 // 20 prime ideals), R the proven generation requirement
-// (proven_generation_requirement), and N_n the norm of the n-th smallest
-// prime ideal that is not inert, n the degree (the quantity nthideal
-// computes).  The attempt is selected only when `bound` < B_min.
+// (proven_generation_requirement), and N_n the reference's nthideal(n), n
+// the degree (relation_search::nth_ideal_bound, the computation the proven
+// factor-base plan uses; its grouped update over the non-inert primes is not
+// in general the norm of the n-th smallest non-inert prime ideal).  The
+// attempt is selected only when `bound` < B_min.
 //
 // `base` is FactorBase::build_prime_ideal_norm_bounded(bound), every prime
 // ideal in it checked to have positive residue degree.
