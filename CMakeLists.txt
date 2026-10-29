@@ -231,6 +231,7 @@ add_library(silex
     src/number_field/number_field.cpp
     src/signature/signature.cpp
     src/ideal/ideal.cpp
+    src/ideal/ideal_extension.cpp
     src/ideal_factorization/ideal_factorization.cpp
     src/order/conductor.cpp
     src/order/order.cpp
@@ -632,6 +633,14 @@ if(SILEX_BUILD_TESTS)
     add_test(NAME silex-saturation-nonunit-small-bound
         COMMAND t-silex-saturation-nonunit-small-bound)
     list(APPEND SILEX_TEST_NAMES silex-saturation-nonunit-small-bound)
+
+    add_executable(t-silex-ideal-extension test/t-ideal-extension.cpp)
+    target_link_libraries(t-silex-ideal-extension PRIVATE Silex::silex)
+    target_include_directories(t-silex-ideal-extension PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    silex_apply_target_warnings(t-silex-ideal-extension)
+    add_test(NAME silex-ideal-extension COMMAND t-silex-ideal-extension)
+    list(APPEND SILEX_TEST_NAMES silex-ideal-extension)
 
     add_executable(t-silex-ideal-minkowski-embedding
         test/t-ideal-minkowski-embedding.cpp)
