@@ -1089,6 +1089,27 @@ bool try_certify_candidate_with_zeta(ClassGroupContext& class_group,
             // the fail-closed producer below.
         }
 
+        // In degree > 2 the BF certify step below cannot succeed unless the
+        // units are already proven (a GRH-conditional hR is checked only
+        // against proven units, record_analytic_class_unit_regulator_) and
+        // the promotion to `proven` has an unconditional basis: complete
+        // relation saturation (which requires the verified saturation
+        // status) or an unconditional analytic record (degree <= 2 only).
+        // When neither can hold, the step fails and its transaction rolls
+        // back every certification field, so skip the audit it would read;
+        // this changes no published field, check or label.
+        if (class_group.analytic_class_regulator_certification() !=
+                    CertificationMode::proven &&
+            (units.certification_status() != CertificationMode::proven ||
+             class_group.relation_saturation_status() !=
+                     ProofState::verified)) {
+            SILEX_PROFILE_EVENT(
+                    diagnostics, DiagnosticsModule::unit_group,
+                    "unit_group.validation_zeta_bf_audit."
+                    "skipped_certify_cannot_succeed");
+            return false;
+        }
+
         bool has_bf_audit = false;
         {
             SILEX_PROFILE_SCOPE(

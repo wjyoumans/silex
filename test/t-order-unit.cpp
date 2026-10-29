@@ -16043,12 +16043,19 @@ struct TransactionRun {
     std::vector<slong> invariants;
     silex::ProofState generation_status = silex::ProofState::not_checked;
     sflint::Fmpz generation_bound;
+    silex::CertificationMode class_group_certification =
+            silex::CertificationMode::unknown;
+    silex::ProofState analytic_class_regulator_status =
+            silex::ProofState::not_checked;
+    silex::ProofState zeta_bf_proof_status = silex::ProofState::not_checked;
+    bool has_zeta_bf_proof_record = false;
 };
 
 TransactionRun run_transaction(
         const std::vector<slong>& coefficients, silex::CertificationMode mode,
         slong max_candidates, slong max_relations,
-        const silex::DiagnosticsContext* diagnostics = nullptr) {
+        const silex::DiagnosticsContext* diagnostics = nullptr,
+        ulong zeta_bf_max_cutoff = 0) {
     sflint::FmpzPoly polynomial;
     slong degree = 0;
     for (const slong coefficient : coefficients) {
@@ -16064,6 +16071,7 @@ TransactionRun run_transaction(
     options.max_relations = max_relations;
     options.requested_certification = mode;
     options.diagnostics = diagnostics;
+    options.zeta_bf_max_cutoff = zeta_bf_max_cutoff;
     sflint::Fmpz bound;
     assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
                                                 order));
@@ -16093,6 +16101,12 @@ TransactionRun run_transaction(
         run.generation_status = class_group.factor_base_generation_status();
         assert(class_group.factor_base_generation_bound(
                 sflint::FmpzRef(run.generation_bound)));
+        run.class_group_certification = class_group.certification_status();
+        run.analytic_class_regulator_status =
+                class_group.analytic_class_regulator_status();
+        run.zeta_bf_proof_status = class_group.zeta_bf_proof_status();
+        run.has_zeta_bf_proof_record =
+                class_group.zeta_bf_proof_record().has_value();
     }
     return run;
 }
@@ -16438,6 +16452,76 @@ int test_grh_unit_stage_seeds_embedding_context_from_order() {
     assert(counter.count == 2);
 #else
     assert(counter.count == 0);
+#endif
+    return 0;
+}
+
+struct ZetaBfAuditSkipEvents {
+    slong skipped = 0;
+    slong audits = 0;
+    slong certify_attempts = 0;
+};
+
+void zeta_bf_audit_skip_callback(void* user,
+                                 silex::DiagnosticsModule,
+                                 silex::ProfileEvent event,
+                                 const char*,
+                                 const char* label) noexcept {
+    ZetaBfAuditSkipEvents* events = static_cast<ZetaBfAuditSkipEvents*>(user);
+    if (label == nullptr) {
+        return;
+    }
+    if (event == silex::ProfileEvent::event &&
+        std::strcmp(label,
+                    "unit_group.validation_zeta_bf_audit."
+                    "skipped_certify_cannot_succeed") == 0) {
+        ++events->skipped;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label, "unit_group.validation_zeta_bf_audit") == 0) {
+        ++events->audits;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label, "unit_group.validation_zeta_bf_certify") == 0) {
+        ++events->certify_attempts;
+    }
+}
+
+// A proven class/unit compute of degree > 2 skips the Belabas-Friedman audit
+// in the zeta certify step while the units are unproven or relation
+// saturation is unverified: that certify step could only fail and roll back.
+// x^3 - 10x^2 - 13x - 1 (corpus row simplest_cubic_a10, rank 2) reaches the
+// step twice before saturation is proven (with the class-unit instance
+// driver's BF cutoff of 20000); the published result is proven
+// through generation, proven units and saturation, and its analytic and BF
+// records stay not_checked.
+int test_proven_skips_bf_audit_when_certify_cannot_succeed() {
+    const std::vector<slong> cubic = {-1, -13, -10, 1};
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    ZetaBfAuditSkipEvents events;
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(silex::DiagnosticsModule::unit_group),
+            zeta_bf_audit_skip_callback, &events);
+    const TransactionRun run =
+            run_transaction(cubic, silex::CertificationMode::proven, 5000,
+                            500, &diagnostics, 20000);
+    assert(run.ok && run.audit.final_result_published);
+    assert(run.class_group_certification == silex::CertificationMode::proven);
+    assert(run.relation_saturation_status == silex::ProofState::verified);
+    assert(run.free_rank == 2);
+    assert(run.analytic_class_regulator_status ==
+           silex::ProofState::not_checked);
+    assert(run.zeta_bf_proof_status == silex::ProofState::not_checked);
+    assert(!run.has_zeta_bf_proof_record);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    assert(events.skipped >= 1);
+    assert(events.audits == 0);
+    assert(events.certify_attempts == 0);
+#else
+    assert(events.skipped == 0 && events.audits == 0 &&
+           events.certify_attempts == 0);
 #endif
     return 0;
 }
@@ -17372,6 +17456,7 @@ int test_grh_saturation_square_tests_keep_degree_ten_lift_limit() {
 int main() {
     test_grh_validation_skips_unit_rebuild_from_unchanged_class_context();
     test_grh_unit_stage_seeds_embedding_context_from_order();
+    test_proven_skips_bf_audit_when_certify_cannot_succeed();
     test_grh_validation_defers_bounded_saturation_to_extension();
     test_grh_validation_runs_deferred_saturation_before_acceptance();
     test_grh_runs_deferred_saturation_when_extension_appends_nothing();
