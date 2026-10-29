@@ -1,4 +1,5 @@
 #include "class_unit_transaction_internal.hpp"
+#include "compute_internal.hpp"
 
 #include "../class_group/relation_search_driver_internal.hpp"
 #include "../class_group/relation_factor_base_plan_internal.hpp"
@@ -275,7 +276,8 @@ bool grh_factor_base_bound(
     // rational primes an earlier probe reached are reused, not recomputed.
     detail::PrimeDecompositionCache decompositions;
     const bool small_field_wanted = small_field != nullptr &&
-            order.degree() >= 2 && order.degree() <= kGrhSmallFieldMaxDegree;
+            order.degree() >= 2 && order.degree() <= kGrhSmallFieldMaxDegree &&
+            !ComputeTestSeams::grh_small_field_disabled();
     // The base at the undoubled GRH bound, kept for the small-field base
     // when that base is below the minimum size.
     FactorBase grh_bound_base;

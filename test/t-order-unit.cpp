@@ -16415,8 +16415,10 @@ int test_grh_validation_skips_unit_rebuild_from_unchanged_class_context() {
 
 // The unit stage of a grh relation compute seeds its embedding context with
 // the roots the order's Minkowski context already isolated for the relation
-// search instead of isolating them again; the one unit stage of this
-// compute records unit_group.embedding_context_seeded once.
+// search instead of isolating them again; each unit stage records
+// unit_group.embedding_context_seeded once.  This compute (simplest_cubic_a12)
+// has two: the grh small-field attempt reaches its unit stage, does not
+// publish, and the rerun on the minimum-size base runs its own.
 int test_grh_unit_stage_seeds_embedding_context_from_order() {
     const std::vector<slong> cubic = {-1, -15, -12, 1};
     silex::DiagnosticsContext diagnostics;
@@ -16432,7 +16434,7 @@ int test_grh_unit_stage_seeds_embedding_context_from_order() {
     assert(run.ok && run.audit.final_result_published);
     assert(run.free_rank == 2);
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
-    assert(counter.count == 1);
+    assert(counter.count == 2);
 #else
     assert(counter.count == 0);
 #endif
@@ -16568,7 +16570,9 @@ int test_grh_validation_runs_deferred_saturation_before_acceptance() {
 // extension slice appends nothing.  The seam makes the first continuation
 // of the simplest cubic x^3 - 3x - 1 (corpus row simplest_cubic_a0, h = 1)
 // skip its extension; the pending pass runs at once, and its relation lets
-// the run succeed (see
+// the run succeed.  The run is on the minimum-size base: on its small-field
+// base (bound 17) this field needs no continuation, so the seam disables
+// that attempt (see
 // test_grh_continuation_without_relation_progress_fails_closed).
 int test_grh_runs_deferred_saturation_when_extension_appends_nothing() {
     const std::vector<slong> simplest = {-1, -3, 0, 1};
@@ -16581,11 +16585,13 @@ int test_grh_runs_deferred_saturation_when_extension_appends_nothing() {
                     silex::diagnostics_module_bit(
                             silex::DiagnosticsModule::class_group),
             deferred_saturation_callback, &events);
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
     silex::detail::TestHookAccess::set_continuation_appends_nothing(true);
     const TransactionRun run = run_transaction(
             simplest, silex::CertificationMode::grh, 5000, 500,
             &diagnostics);
     silex::detail::TestHookAccess::set_continuation_appends_nothing(false);
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
     assert(run.ok && run.audit.final_result_published);
     assert(run.audit.class_group_certification ==
            silex::CertificationMode::grh);
@@ -16660,6 +16666,8 @@ void relation_refill_callback(void* user,
 // single repeat and keeps 2 relations, the third is the second consecutive
 // repeat and grows to 4 (2, 2, then 4 relations).  The result is the same
 // class group.  Only builds with profiling enabled see the refill events.
+// The run is on the minimum-size base (bound 72); the seam disables the
+// small-field attempt, whose bound 9 base takes a different path.
 int test_grh_relation_refill_grows_on_repeated_validation() {
     sflint::FmpzPoly polynomial;
     sflint::fmpz_poly_set_coeff_si(polynomial, 0, 34);
@@ -16690,9 +16698,12 @@ int test_grh_relation_refill_grows_on_repeated_validation() {
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
     silex::detail::ClassUnitTransactionReport audit;
-    assert(silex::detail::compute_class_unit_transaction(
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
+    const bool computed = silex::detail::compute_class_unit_transaction(
             units, class_group, order, sflint::FmpzConstRef(bound), options,
-            128, audit));
+            128, audit);
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
+    assert(computed);
     assert(audit.final_result_published);
     sflint::Fmpz class_order;
     assert(class_group.order(sflint::FmpzRef(class_order)));

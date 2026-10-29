@@ -296,6 +296,14 @@ public:
                 on, std::memory_order_relaxed);
     }
 
+    // While on, grh transactions do not try the small-field base of degree
+    // two and three fields and run on the minimum-size base alone, so a test
+    // written against that base keeps reaching it.
+    static void set_grh_small_field_disabled(bool on) noexcept {
+        ComputeTestSeams::grh_small_field_disabled_.store(
+                on, std::memory_order_relaxed);
+    }
+
     // Calls of word_quotient_log_resolve that took the shared walk and the
     // baby-step giant-step route since the process started.  Read-only; a
     // test compares the counts before and after a call.
