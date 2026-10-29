@@ -10569,7 +10569,9 @@ bool ClassGroupContext::mark_factor_base_generation_check_(
 }
 
 bool ClassGroupContext::record_factor_base_generation_(
-        flint::FmpzConstRef build_bound) noexcept {
+        flint::FmpzConstRef build_bound,
+        const detail::ClassUnitTransactionContext*
+                requirement_run_context) noexcept {
     flint::fmpz_set(flint::FmpzRef(factor_base_build_bound_), build_bound);
     flint::fmpz_zero(flint::FmpzRef(factor_base_generation_bound_));
     factor_base_generation_status_ = ProofState::unavailable;
@@ -10590,7 +10592,10 @@ bool ClassGroupContext::record_factor_base_generation_(
     // when that is smaller, otherwise factor_base_class_group_bound.  It
     // depends only on the order, so a class/unit transaction evaluates it
     // for each new order and later builds of the same order reuse the most
-    // recent value.
+    // recent value.  `requirement_run_context`, when given, is the
+    // transaction of a caller building on a fresh candidate that has none
+    // attached (build_search_factor_base_); only its kept requirement is
+    // read, nothing is written to it.
     flint::Fmpz required;
     detail::GenerationDifferentRoute route =
             detail::GenerationDifferentRoute::none;
@@ -10598,12 +10603,25 @@ bool ClassGroupContext::record_factor_base_generation_(
             class_unit_transaction_context_ != nullptr
                     ? &class_unit_transaction_context_->generation_requirement
                     : nullptr;
+    const detail::TransactionGenerationRequirement* read_only_kept =
+            kept == nullptr && requirement_run_context != nullptr
+                    ? &requirement_run_context->generation_requirement
+                    : nullptr;
     bool have_requirement = false;
     if (parent_.is_defined()) {
         if (kept != nullptr && kept->order.has_same_data(parent_)) {
             flint::fmpz_set(flint::FmpzRef(required),
                             flint::FmpzConstRef(kept->bound));
             route = kept->route;
+            have_requirement = true;
+            SILEX_LOG(diagnostics_, DiagnosticsModule::class_group,
+                      LogLevel::detail,
+                      "reusing the transaction generation requirement");
+        } else if (read_only_kept != nullptr &&
+                   read_only_kept->order.has_same_data(parent_)) {
+            flint::fmpz_set(flint::FmpzRef(required),
+                            flint::FmpzConstRef(read_only_kept->bound));
+            route = read_only_kept->route;
             have_requirement = true;
             SILEX_LOG(diagnostics_, DiagnosticsModule::class_group,
                       LogLevel::detail,
@@ -11840,9 +11858,10 @@ bool ClassGroupContext::build_relation_factor_base_(
 //
 // size_limit_run_context, when not null, is the class/unit transaction of a
 // caller building on a fresh candidate that has none attached.  It is used
-// only by the relation module size check, so a refused base names the
-// reason factor_base_size_limit_exceeded in that run; the new base is not
-// attached to it.
+// by the relation module size check, so a refused base names the reason
+// factor_base_size_limit_exceeded in that run, and read for the generation
+// requirement it keeps (record_factor_base_generation_); the new base is
+// not attached to it.
 bool ClassGroupContext::build_search_factor_base_(
         flint::FmpzConstRef bound,
         bool incomplete,
@@ -11889,7 +11908,8 @@ bool ClassGroupContext::build_search_factor_base_(
 
     candidate.has_base_ = true;
     candidate.class_unit_transaction_context_ = class_unit_transaction_context_;
-    if (!candidate.record_factor_base_generation_(bound)) {
+    if (!candidate.record_factor_base_generation_(bound,
+                                                  size_limit_run_context)) {
         return false;
     }
     swap(candidate);

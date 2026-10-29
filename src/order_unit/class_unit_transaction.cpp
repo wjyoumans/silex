@@ -46,8 +46,8 @@ bool build_checked_norm_bounded_base(
 
 // Number of prime ideals in `base` that are not inert (residue degree below
 // the degree n), and in `nth_norm`, when `base` has at least n of them, the
-// n-th smallest of their norms (PARI's nthideal, buch2.c 2.17.3:604-637,
-// skips the inert primes the same way).
+// n-th smallest of their norms (the reference's nthideal, buch2.c
+// 2.17.3:604-637, skips the inert primes the same way).
 bool non_inert_prime_norms(slong& count,
                            flint::Fmpz& nth_norm,
                            const FactorBase& base,

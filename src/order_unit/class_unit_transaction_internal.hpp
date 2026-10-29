@@ -271,11 +271,12 @@ bool native_hnf_unit_strategy_for_signature(
 inline constexpr slong kGrhSmallFieldMaxDegree = 3;
 
 // The factor base of the first attempt of a grh class/unit transaction on a
-// field of degree 2 or 3: PARI's factor-base size rule (Buchall_param,
-// buch2.c 2.17.3:3810-3823: the GRH bound LIMC2, raised to the norm of the
-// degree-th prime ideal, nthideal at :604), with no minimum ideal count,
-// floored at the proven generation requirement so that the generation
-// record matches the base built under the minimum-size rule.  `bound` is
+// field of degree 2 or 3: the reference's factor-base size rule
+// (Buchall_param, buch2.c 2.17.3:3810-3823: the GRH bound LIMC2, raised to
+// the norm of the degree-th prime ideal, nthideal at :604), with no minimum
+// ideal count, floored at the proven generation requirement so that the
+// generation record matches the base built under the minimum-size rule.
+// `bound` is
 //   min(B_min, max(B_grh, R, N_n)),
 // where B_grh is the GRH generation bound, B_min the bound
 // grh_factor_base_bound selects (B_grh doubled until the base has more than

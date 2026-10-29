@@ -705,7 +705,9 @@ private:
             flint::FmpzConstRef checked_bound,
             ProofState status) noexcept;
     bool record_factor_base_generation_(
-            flint::FmpzConstRef build_bound) noexcept;
+            flint::FmpzConstRef build_bound,
+            const detail::ClassUnitTransactionContext*
+                    requirement_run_context = nullptr) noexcept;
     bool record_factor_base_honesty_proof_(
             flint::FmpzConstRef required_bound) noexcept;
     bool relation_saturation_proof_prereqs_verified_() const noexcept;
