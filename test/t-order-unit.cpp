@@ -16040,6 +16040,9 @@ struct TransactionRun {
             silex::ProofState::not_checked;
     slong relation_saturation_record_count = -1;
     sflint::Fmpz class_order;
+    std::vector<slong> invariants;
+    silex::ProofState generation_status = silex::ProofState::not_checked;
+    sflint::Fmpz generation_bound;
 };
 
 TransactionRun run_transaction(
@@ -16081,8 +16084,172 @@ TransactionRun run_transaction(
         run.relation_saturation_record_count =
                 class_group.relation_saturation_record_count();
         assert(class_group.order(sflint::FmpzRef(run.class_order)));
+        sflint::FmpzVec invariants(class_group.invariant_count());
+        assert(class_group.invariants(sflint::FmpzVecRef(invariants)));
+        for (slong i = 0; i < class_group.invariant_count(); ++i) {
+            run.invariants.push_back(
+                    ::fmpz_get_si(invariants.data() + i));
+        }
+        run.generation_status = class_group.factor_base_generation_status();
+        assert(class_group.factor_base_generation_bound(
+                sflint::FmpzRef(run.generation_bound)));
     }
     return run;
+}
+
+// The grh factor-base bound of `coefficients`' maximal order
+// (grh_factor_base_bound): `minimum_bound` the minimum-size bound B_min,
+// `grh_bound` the undoubled GRH bound, `small_field` the small-field base.
+void grh_bounds(const std::vector<slong>& coefficients,
+                sflint::Fmpz& minimum_bound,
+                sflint::Fmpz& grh_bound,
+                silex::detail::GrhSmallFieldBase& small_field) {
+    sflint::FmpzPoly polynomial;
+    slong degree = 0;
+    for (const slong coefficient : coefficients) {
+        sflint::fmpz_poly_set_coeff_si(polynomial, degree++, coefficient);
+    }
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpzPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation));
+    assert(silex::detail::grh_factor_base_bound(
+            minimum_bound, order, nullptr, &grh_bound, nullptr, nullptr,
+            &small_field));
+}
+
+// A grh transaction on a field of degree 2 or 3 first tries the
+// small-field base (GrhSmallFieldBase, the reference's Buchall_param size
+// rule, buch2.c 2.17.3:3810-3823).  x^3 - 4x + 1: the GRH bound 9 already
+// covers the generation requirement 3 and three non-inert prime ideals, so
+// the base has the three prime ideals of norm at most 9, against 31 at the
+// minimum-size bound 144; the transaction publishes on it (h = 1, unit rank
+// 2) with the generation record of the minimum-size base (verified to the
+// requirement 3).  A quartic gets no small-field base.
+int test_grh_small_field_base_used_on_degree_three() {
+    const std::vector<slong> cubic = {1, -4, 0, 1};
+    sflint::Fmpz minimum_bound;
+    sflint::Fmpz grh_bound;
+    silex::detail::GrhSmallFieldBase small_field;
+    grh_bounds(cubic, minimum_bound, grh_bound, small_field);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 144));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(grh_bound), 9));
+    assert(small_field.selected);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 9));
+    assert(small_field.base.length() == 3);
+    assert(small_field.fallback_base_length == 31);
+    assert(small_field.have_requirement);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(small_field.requirement), 3));
+
+    const TransactionRun run = run_transaction(
+            cubic, silex::CertificationMode::grh, 5000, 500);
+    assert(run.ok && run.audit.final_result_published);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    run.audit.policy.selected_factor_base_bound),
+            9));
+    assert(sflint::fmpz_is_one(sflint::FmpzConstRef(run.class_order)));
+    assert(run.invariants.empty());
+    assert(run.free_rank == 2);
+    assert(run.generation_status == silex::ProofState::verified);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
+                                 3));
+
+    silex::detail::GrhSmallFieldBase quartic_small_field;
+    grh_bounds({1, 0, -10, 0, 1}, minimum_bound, grh_bound,
+               quartic_small_field);
+    assert(!quartic_small_field.selected);
+    return 0;
+}
+
+// When the small-field attempt does not complete, the transaction reruns
+// on the minimum-size base and publishes that run's result.  x^2 - 87
+// (the attempt is cut by its relation budget, the 31 prime ideals of the
+// minimum-size base): the small-field base is selected at the GRH bound 13,
+// and the published run is the one at the minimum-size bound 104, with
+// h = 2, regulator log(28 + 3 sqrt87) and generation verified to the
+// requirement 9, as without the attempt.
+// GP 2.17: \p 100; log(28 + 3*sqrt(87))
+int test_grh_small_field_fallback_keeps_results() {
+    const std::vector<slong> quadratic = {-87, 0, 1};
+    sflint::Fmpz minimum_bound;
+    sflint::Fmpz grh_bound;
+    silex::detail::GrhSmallFieldBase small_field;
+    grh_bounds(quadratic, minimum_bound, grh_bound, small_field);
+    assert(small_field.selected);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 13));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 104));
+
+    const TransactionRun run = run_transaction(
+            quadratic, silex::CertificationMode::grh, 5000, 500);
+    assert(run.ok && run.audit.final_result_published);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    run.audit.policy.selected_factor_base_bound),
+            104));
+    assert(run.audit.failure_reason == nullptr);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.class_order), 2));
+    assert(run.invariants == std::vector<slong>{2});
+    assert(run.free_rank == 1);
+    sflint::Arb reference;
+    assert(::arb_set_str(reference.raw(),
+                         "4.025032660551618149174452469154710050379577703636"
+                         "44580563069907067431297118773033188664345006644722",
+                         1024) == 0);
+    assert(run.regulator.has_value() &&
+           ::arb_contains(run.regulator->raw(), reference.raw()) != 0);
+    assert(run.generation_status == silex::ProofState::verified);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
+                                 9));
+    return 0;
+}
+
+// The small-field bound is never below the proven generation requirement R,
+// so the generation record is the minimum-size base's.  x^2 + 185: the GRH
+// bound is 10 and R = 15, so the base is built at 15; the transaction
+// publishes h = 16 = 2 x 8 on it with generation verified to 15.  Over the
+// listed degree 2 and 3 fields the selected bound is at least R and below
+// the minimum-size bound.
+int test_grh_small_field_base_floored_at_generation_requirement() {
+    const std::vector<slong> quadratic = {185, 0, 1};
+    sflint::Fmpz minimum_bound;
+    sflint::Fmpz grh_bound;
+    silex::detail::GrhSmallFieldBase small_field;
+    grh_bounds(quadratic, minimum_bound, grh_bound, small_field);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(grh_bound), 10));
+    assert(small_field.selected && small_field.have_requirement);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(small_field.requirement), 15));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 15));
+
+    const TransactionRun run = run_transaction(
+            quadratic, silex::CertificationMode::grh, 5000, 500);
+    assert(run.ok && run.audit.final_result_published);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    run.audit.policy.selected_factor_base_bound),
+            15));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.class_order), 16));
+    assert((run.invariants == std::vector<slong>{2, 8}));
+    assert(run.generation_status == silex::ProofState::verified);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
+                                 15));
+
+    const std::vector<std::vector<slong>> fields = {
+            {-210, 0, 1}, {-7, 0, 0, 1}, {16, -5, -11, 1}, {-146, 0, 1},
+            {-1, -11, -8, 1}};
+    for (const std::vector<slong>& coefficients : fields) {
+        grh_bounds(coefficients, minimum_bound, grh_bound, small_field);
+        assert(small_field.selected && small_field.have_requirement);
+        assert(sflint::fmpz_cmp(
+                       sflint::FmpzConstRef(small_field.bound),
+                       sflint::FmpzConstRef(small_field.requirement)) >= 0);
+        assert(sflint::fmpz_cmp(sflint::FmpzConstRef(small_field.bound),
+                                sflint::FmpzConstRef(minimum_bound)) < 0);
+    }
+    return 0;
 }
 
 // compute_with_class_group records the last validation outcome of a failed
@@ -17159,6 +17326,9 @@ int main() {
     test_grh_runs_deferred_saturation_when_extension_appends_nothing();
     test_compute_failure_records_validation_outcome_only_when_it_ran();
     test_grh_continuation_without_relation_progress_fails_closed();
+    test_grh_small_field_base_used_on_degree_three();
+    test_grh_small_field_fallback_keeps_results();
+    test_grh_small_field_base_floored_at_generation_requirement();
     test_relation_refill_target_rule();
     test_grh_relation_refill_grows_on_repeated_validation();
     test_grh_saturation_square_tests_keep_degree_ten_lift_limit();
