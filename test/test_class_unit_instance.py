@@ -452,23 +452,27 @@ def assert_relation_search_budget_exhausted(exe: Path, root: Path) -> None:
     assert success["failure_detail"] is None
     # A cap that stops the grh relation search fails the run with
     # relation_search_budget_exhausted, and failure_detail names the cap.
-    # The caps are chosen to make the run fail; with them the search stops
-    # as follows (class/unit detail log):
+    # The caps are chosen to make the run fail.  x^3 + x + 200 is used:
+    # its grh base is the minimum-size base itself (no smaller small-field
+    # base is tried first), so a cap stops the one class/unit attempt.
+    # With the caps the search stops as follows (class/unit detail log):
     # - 10 candidates: the candidate budget of the tentative search is
     #   spent before it has a presentation;
     # - 1 relation: the relation cap stops the tentative search;
-    # - 110 relations: the tentative presentation is found, and the first
+    # - 42 relations: the tentative presentation is found, and the first
     #   continuation slice is refused because the relation count has
     #   reached the cap.
     # Neither run reaches a unit-group validation, so the detail holds only
     # the cap and no cause.
+    capped_coeffs = "200,1,0,1"
     for flag, value, cap in (
         ("--max-candidates", "10", "max_candidates"),
         ("--max-relations", "1", "max_relations"),
-        ("--max-relations", "110", "max_relations"),
+        ("--max-relations", "42", "max_relations"),
     ):
         instance = run_json(
-            [str(exe), "--coeffs", coeffs, "--mode", "grh", flag, value],
+            [str(exe), "--coeffs", capped_coeffs, "--mode", "grh", flag,
+             value],
             root,
         )
         assert instance["success"] is False
