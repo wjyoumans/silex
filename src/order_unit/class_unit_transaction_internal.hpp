@@ -266,6 +266,40 @@ const char* class_unit_computation_failure_reason(
 bool native_hnf_unit_strategy_for_signature(
         slong degree,
         slong unit_rank) noexcept;
+// Largest degree on which a grh transaction first tries the small-field
+// factor base (GrhSmallFieldBase).
+inline constexpr slong kGrhSmallFieldMaxDegree = 3;
+
+// The factor base of the first attempt of a grh class/unit transaction on a
+// field of degree 2 or 3: PARI's factor-base size rule (Buchall_param,
+// buch2.c 2.17.3:3810-3823: the GRH bound LIMC2, raised to the norm of the
+// degree-th prime ideal, nthideal at :604), with no minimum ideal count,
+// floored at the proven generation requirement so that the generation
+// record matches the base built under the minimum-size rule.  `bound` is
+//   min(B_min, max(B_grh, R, N_n)),
+// where B_grh is the GRH generation bound, B_min the bound
+// grh_factor_base_bound selects (B_grh doubled until the base has more than
+// 20 prime ideals), R the proven generation requirement
+// (proven_generation_requirement), and N_n the norm of the n-th smallest
+// prime ideal that is not inert, n the degree (the quantity nthideal
+// computes).  The attempt is selected only when `bound` < B_min.
+//
+// `base` is FactorBase::build_prime_ideal_norm_bounded(bound), every prime
+// ideal in it checked to have positive residue degree.
+// `fallback_base_length` is the number of prime ideals of the B_min base;
+// the attempt's relation budget (compute_class_unit_transaction).  The
+// requirement R, when computed, is kept for the transaction's builds.
+struct GrhSmallFieldBase {
+    bool selected = false;
+    flint::Fmpz bound;
+    FactorBase base;
+    slong fallback_base_length = 0;
+    bool have_requirement = false;
+    flint::Fmpz requirement;
+    GenerationDifferentRoute requirement_route =
+            GenerationDifferentRoute::none;
+};
+
 // `out` is the GRH generation bound min(BDF, Bach) (Bach's alone when the
 // BDF criterion cannot be computed or decided), doubled until the
 // norm-bounded factor base has more than the minimum number of primes.
@@ -275,13 +309,19 @@ bool native_hnf_unit_strategy_for_signature(
 // by build_prime_ideal_norm_bounded(out) for that size test (every prime
 // ideal in it checked to have positive residue degree); it is left
 // unchanged on failure.
+//
+// `small_field`, when given and the order has degree 2 or 3
+// (kGrhSmallFieldMaxDegree), also receives the small-field base of the
+// first grh attempt (see GrhSmallFieldBase); it is left unselected
+// otherwise, and on failure.
 bool grh_factor_base_bound(
         flint::Fmpz& out,
         const Order& order,
         const DiagnosticsContext* diagnostics = nullptr,
         flint::Fmpz* generation_bound = nullptr,
         ClassGroupGenerationBasis* generation_basis = nullptr,
-        FactorBase* norm_bounded_base = nullptr) noexcept;
+        FactorBase* norm_bounded_base = nullptr,
+        GrhSmallFieldBase* small_field = nullptr) noexcept;
 
 bool compute_class_unit_transaction(
         OrderUnitGroup& units,
