@@ -45,7 +45,8 @@ bool build_checked_norm_bounded_base(
     return true;
 }
 
-// Fills `small_field` for a degree 2 or 3 order once grh_factor_base_bound
+// Fills `small_field` for an order of degree 2 to
+// kGrhSmallFieldMaxDegree once grh_factor_base_bound
 // has found the minimum-size bound `minimum_bound` and its base
 // `minimum_base`; see GrhSmallFieldBase.  `grh_bound_base`, when defined, is
 // the base at the GRH bound `grh_bound` and may be taken over.  Returns

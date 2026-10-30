@@ -16140,7 +16140,7 @@ void grh_bounds(const std::vector<slong>& coefficients,
 // the base has the three prime ideals of norm at most 9, against 31 at the
 // minimum-size bound 144; the transaction publishes on it (h = 1, unit rank
 // 2) with the generation record of the minimum-size base (verified to the
-// requirement 3).  A quartic gets no small-field base.
+// requirement 3).
 int test_grh_small_field_base_used_on_degree_three() {
     const std::vector<slong> cubic = {1, -4, 0, 1};
     sflint::Fmpz minimum_bound;
@@ -16171,10 +16171,51 @@ int test_grh_small_field_base_used_on_degree_three() {
     assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
                                  3));
 
-    silex::detail::GrhSmallFieldBase quartic_small_field;
-    grh_bounds({1, 0, -10, 0, 1}, minimum_bound, grh_bound,
-               quartic_small_field);
-    assert(!quartic_small_field.selected);
+    return 0;
+}
+
+// The small-field base is tried up to degree 8 (kGrhSmallFieldMaxDegree).
+// x^4 - 10x^2 + 1 (Q(sqrt 2, sqrt 3), h = 1, unit rank 3): the GRH bound
+// 11 is raised to the reference's nthideal(4) = 23, above the generation
+// requirement 3, so the base has the six prime ideals of norm at most 23,
+// against 22 at the minimum-size bound 88; the transaction publishes on it
+// with the generation record of the minimum-size base (verified to the
+// requirement 3).  A field of degree 9, x^9 - x - 1, gets no small-field
+// base.
+int test_grh_small_field_base_used_up_to_degree_eight() {
+    const std::vector<slong> quartic = {1, 0, -10, 0, 1};
+    sflint::Fmpz minimum_bound;
+    sflint::Fmpz grh_bound;
+    silex::detail::GrhSmallFieldBase small_field;
+    grh_bounds(quartic, minimum_bound, grh_bound, small_field);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 88));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(grh_bound), 11));
+    assert(small_field.selected);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 23));
+    assert(small_field.base.length() == 6);
+    assert(small_field.fallback_base_length == 22);
+    assert(small_field.have_requirement);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(small_field.requirement), 3));
+
+    const TransactionRun run = run_transaction(
+            quartic, silex::CertificationMode::grh, 5000, 500);
+    assert(run.ok && run.audit.final_result_published);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    run.audit.policy.selected_factor_base_bound),
+            23));
+    assert(sflint::fmpz_is_one(sflint::FmpzConstRef(run.class_order)));
+    assert(run.invariants.empty());
+    assert(run.free_rank == 3);
+    assert(run.generation_status == silex::ProofState::verified);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
+                                 3));
+
+    silex::detail::GrhSmallFieldBase nonic_small_field;
+    grh_bounds({-1, -1, 0, 0, 0, 0, 0, 0, 0, 1}, minimum_bound, grh_bound,
+               nonic_small_field);
+    assert(!nonic_small_field.selected);
     return 0;
 }
 
@@ -17463,6 +17504,7 @@ int main() {
     test_compute_failure_records_validation_outcome_only_when_it_ran();
     test_grh_continuation_without_relation_progress_fails_closed();
     test_grh_small_field_base_used_on_degree_three();
+    test_grh_small_field_base_used_up_to_degree_eight();
     test_grh_small_field_fallback_keeps_results();
     test_grh_small_field_base_floored_at_generation_requirement();
     test_grh_small_field_base_raised_to_reference_nth_ideal();

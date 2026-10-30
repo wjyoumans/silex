@@ -268,12 +268,12 @@ bool native_hnf_unit_strategy_for_signature(
         slong unit_rank) noexcept;
 // Largest degree on which a grh transaction first tries the small-field
 // factor base (GrhSmallFieldBase).
-inline constexpr slong kGrhSmallFieldMaxDegree = 3;
+inline constexpr slong kGrhSmallFieldMaxDegree = 8;
 
 // The factor base of the first attempt of a grh class/unit transaction on a
-// field of degree 2 or 3: the reference's factor-base size rule
-// (Buchall_param, buch2.c 2.17.3:3810-3823: the GRH bound LIMC2, raised to
-// nthideal of the degree, :603-637), with no minimum
+// field of degree 2 to 8 (kGrhSmallFieldMaxDegree): the reference's
+// factor-base size rule (Buchall_param, buch2.c 2.17.3:3810-3823: the GRH
+// bound LIMC2, raised to nthideal of the degree, :603-637), with no minimum
 // ideal count, floored at the proven generation requirement so that the
 // generation record matches the base built under the minimum-size rule.
 // `bound` is
@@ -313,8 +313,8 @@ struct GrhSmallFieldBase {
 // ideal in it checked to have positive residue degree); it is left
 // unchanged on failure.
 //
-// `small_field`, when given and the order has degree 2 or 3
-// (kGrhSmallFieldMaxDegree), also receives the small-field base of the
+// `small_field`, when given and the order has degree 2 to
+// kGrhSmallFieldMaxDegree, also receives the small-field base of the
 // first grh attempt (see GrhSmallFieldBase); it is left unselected
 // otherwise, and on failure.
 bool grh_factor_base_bound(
