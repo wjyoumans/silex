@@ -664,6 +664,17 @@ public:
         return exhausted_;
     }
 
+    // False when the stepper does nothing at index n: n is not the next
+    // anchor of the active block, or no block is active and `plan` would
+    // refuse n before planning (stepping is off, or n is before the retry
+    // index).  A term with chi(n) = 0 is then skipped before any setup.
+    bool visits(ulong n) const noexcept {
+        if (active_) {
+            return n == next_anchor_;
+        }
+        return !exhausted_ && n >= retry_;
+    }
+
     void stop() noexcept {
         active_ = false;
     }
@@ -1243,13 +1254,13 @@ void quadratic_afe_sum(flint::Arb& res,
         }
 
         const int chi = characters.value(n);
-        // A term with chi(n) = 0 is still visited while a block may start at
-        // it or cover it; once stepping is off it is skipped before any
-        // setup.
-        const bool stepping = !stepper.exhausted();
-        if (chi == 0 && !stepping) {
+        // A term with chi(n) = 0 adds nothing; it is still visited where a
+        // block may start at it or carries its anchor to it, and skipped
+        // before any setup everywhere else.
+        if (chi == 0 && !stepper.visits(n)) {
             continue;
         }
+        const bool stepping = !stepper.exhausted();
 
         // Working precision of FLINT's term: Gamma(a, z) n^-s to `abs_tol`.
         const double nd = static_cast<double>(n);
