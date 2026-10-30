@@ -157,6 +157,21 @@ Changed
   ``pure_x4_minus_7`` 10.0% fewer, ``simplest_cubic_a12`` 5.8% fewer and
   ``simplest_quartic_t6`` 5.2% fewer; 70 rows drop by more than 1% and
   none rises.
+- The relation-unit log memo serves a request with no stored result at its
+  precision from a stored result of the same element, mode and embedding
+  cache version at the smallest higher precision, rounded to the requested
+  precision, instead of computing the logarithmic embedding again.  The
+  rounded ball still encloses the same log vector and is usually tighter
+  than a fresh evaluation.  Outputs are identical on the 184 ``grh`` rows
+  and on the ``proven`` rows that finish on both builds, except one
+  rigorous enclosure: ``quintic_x5_minus_x_minus_1_proven``'s
+  ``regulator_radius`` tightens from 3.5e-20 to 3.7e-39 (``grh``) and
+  1.6e-39 (``proven``), with the same ``regulator_midpoint``, and
+  ``regulator_decimal`` prints more digits.  Callgrind instruction counts of
+  the class/unit transaction, ``grh`` mode (no timing):
+  ``simplest_quartic_t10`` 4.35% fewer, ``random_d10_h4_s27_proven`` 4.12%
+  fewer, ``cyclotomic_real_q10_c11_deg10`` 2.53% fewer; the largest increase
+  is 0.76% (``cyclotomic_real_136_deg32``).
 - The degree-one saturation candidate search computes the index of the
   equation order in the order once per auxiliary-prime scan instead of rebuilding
   the equation order for every candidate prime.  The same auxiliary primes
