@@ -204,6 +204,19 @@ bool compact_squarefree_factor_degrees_within(
         slong threshold,
         const flint::FmpzModCtx& ctx) noexcept;
 
+// Sets `out` to the image of `input` in (Z/pZ)[x]/(modulus), reduced
+// modulo `modulus`, where p is the prime of `ctx`: each factor is projected
+// and reduced, factors with equal projections have their exponents added,
+// and the merged bases are raised to their merged exponents.  Returns false
+// when some merged base with a negative merged exponent is not invertible
+// modulo `modulus`, or when a factor cannot be projected.
+bool compact_modular_project_factored(
+        flint::FmpzModPoly& out,
+        const FactoredElement& input,
+        const flint::FmpzModPoly& modulus,
+        const flint::FmpzModCtx& ctx,
+        const DiagnosticsContext* diagnostics) noexcept;
+
 // One result of compact_field_modulus_mod_p: whether the defining polynomial
 // of the cache's field is usable modulo `prime` for `threshold`, and if so
 // its monic reduction with integer coefficients in [0, prime).  An entry

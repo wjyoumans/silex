@@ -1604,6 +1604,241 @@ int test_compact_squarefree_factor_degrees_match_full_factorization() {
     return 0;
 }
 
+// One factor of a compact_modular_project_factored input with integer
+// coefficients, kept for the independent reference below.
+struct ProjectTerm {
+    std::vector<slong> coefficients;
+    slong exponent = 0;
+};
+
+// Reference for compact_modular_project_factored without merging and
+// without a shared chain: each factor is projected, inverted when its
+// exponent is negative, raised with FLINT's binary powmod and multiplied in.
+// Returns false when a negative-exponent factor is not invertible.
+bool project_factored_reference(sflint::FmpzModPoly& out,
+                                std::span<const ProjectTerm> terms,
+                                const sflint::FmpzModPoly& modulus,
+                                const sflint::FmpzModCtx& ctx) {
+    sflint::FmpzModPoly base(ctx);
+    sflint::FmpzModPoly power(ctx);
+    sflint::Fmpz exponent;
+    fmpz_mod_poly_one(out.raw(), ctx.raw());
+    for (const ProjectTerm& term : terms) {
+        fmpz_mod_poly_zero(base.raw(), ctx.raw());
+        for (std::size_t i = 0; i < term.coefficients.size(); ++i) {
+            fmpz_mod_poly_set_coeff_si(base.raw(), static_cast<slong>(i),
+                                       term.coefficients[i], ctx.raw());
+        }
+        fmpz_mod_poly_rem(base.raw(), base.raw(), modulus.raw(), ctx.raw());
+        if (term.exponent < 0 &&
+            fmpz_mod_poly_invmod(base.raw(), base.raw(), modulus.raw(),
+                                 ctx.raw()) == 0) {
+            return false;
+        }
+        fmpz_set_si(exponent.raw(), term.exponent);
+        fmpz_abs(exponent.raw(), exponent.raw());
+        fmpz_mod_poly_powmod_fmpz_binexp(power.raw(), base.raw(),
+                                         exponent.raw(), modulus.raw(),
+                                         ctx.raw());
+        fmpz_mod_poly_mulmod(out.raw(), out.raw(), power.raw(), modulus.raw(),
+                             ctx.raw());
+    }
+    return true;
+}
+
+// Runs compact_modular_project_factored on `terms` and returns whether it
+// succeeded; on success `out` must be reduced modulo `modulus`.
+bool project_factored(sflint::FmpzModPoly& out,
+                      const silex::NumberField& field,
+                      std::span<const ProjectTerm> terms,
+                      const sflint::FmpzModPoly& modulus,
+                      const sflint::FmpzModCtx& ctx) {
+    silex::FactoredElement input(field);
+    assert(input.one());
+    for (const ProjectTerm& term : terms) {
+        assert(input.push(element_from_coefficients(field, term.coefficients),
+                          term.exponent));
+    }
+    const bool ok = silex::detail::compact_modular_project_factored(
+            out, input, modulus, ctx, nullptr);
+    if (ok) {
+        assert(fmpz_mod_poly_degree(out.raw(), ctx.raw()) <
+               fmpz_mod_poly_degree(modulus.raw(), ctx.raw()));
+    }
+    return ok;
+}
+
+// compact_modular_project_factored merges factors with equal projections
+// and raises the merged bases with shared squaring chains, one per exponent
+// sign, and a single inversion.  Its value and its failure must equal those
+// of projecting, inverting and powering every factor separately.  The
+// modulus (x - 2)(x^3 + x + 1) has a non-unit residue x - 2, so random
+// inputs both succeed and fail.  Covered: single factors with exponent +1
+// and -1, mixed signs, exponents up to the full word, factors whose
+// projections coincide (x - 2 and x - 2 + p) so their exponents merge,
+// merged exponents above one word, merged exponents that cancel to zero
+// (also on the non-unit x - 2, which then does not fail), and a non-unit
+// with a positive and with a negative exponent.
+int test_compact_modular_project_factored_matches_per_base_powers() {
+    const slong field_coefficients[] = {-3, 0, 0, 0, 0, 0, 1};
+    const silex::NumberField field = monic_field(field_coefficients);
+    const slong prime = 1000003;
+    sflint::FmpzModCtx ctx(static_cast<ulong>(prime));
+    sflint::FmpzModPoly modulus(ctx);
+    {
+        sflint::FmpzModPoly factor(ctx);
+        fmpz_mod_poly_set_coeff_si(modulus.raw(), 1, 1, ctx.raw());
+        fmpz_mod_poly_set_coeff_si(modulus.raw(), 0, -2, ctx.raw());
+        fmpz_mod_poly_set_coeff_si(factor.raw(), 3, 1, ctx.raw());
+        fmpz_mod_poly_set_coeff_si(factor.raw(), 1, 1, ctx.raw());
+        fmpz_mod_poly_set_coeff_si(factor.raw(), 0, 1, ctx.raw());
+        fmpz_mod_poly_mul(modulus.raw(), modulus.raw(), factor.raw(),
+                          ctx.raw());
+    }
+    sflint::FmpzModPoly actual(ctx);
+    sflint::FmpzModPoly expected(ctx);
+    sflint::FmpzModPoly power(ctx);
+    sflint::FmpzModPoly inverse(ctx);
+    const auto residue = [&](sflint::FmpzModPoly& out,
+                             std::span<const slong> coefficients) {
+        fmpz_mod_poly_zero(out.raw(), ctx.raw());
+        for (std::size_t i = 0; i < coefficients.size(); ++i) {
+            fmpz_mod_poly_set_coeff_si(out.raw(), static_cast<slong>(i),
+                                       coefficients[i], ctx.raw());
+        }
+        fmpz_mod_poly_rem(out.raw(), out.raw(), modulus.raw(), ctx.raw());
+    };
+    const auto matches_reference = [&](std::span<const ProjectTerm> terms) {
+        const bool reference =
+                project_factored_reference(expected, terms, modulus, ctx);
+        const bool ok = project_factored(actual, field, terms, modulus, ctx);
+        assert(ok == reference);
+        if (ok) {
+            assert(fmpz_mod_poly_equal(actual.raw(), expected.raw(),
+                                       ctx.raw()) != 0);
+        }
+        return ok;
+    };
+
+    const std::vector<slong> nonunit = {-2, 1};
+    const std::vector<slong> nonunit_shifted = {prime - 2, 1};
+    const std::vector<slong> unit_a = {1, 2, 0, 3, 0, 5};
+    const std::vector<slong> unit_a_shifted = {1 + prime, 2, -prime, 3, 0, 5};
+    const std::vector<slong> unit_b = {7, -1, 4};
+    const std::vector<slong> unit_c = {0, 0, 1};
+
+    // Single factors with exponent +1 and -1: the reduced residue and its
+    // inverse.
+    {
+        const ProjectTerm plus[] = {{unit_a, 1}};
+        assert(matches_reference(plus));
+        residue(power, unit_a);
+        assert(fmpz_mod_poly_equal(actual.raw(), power.raw(), ctx.raw()) != 0);
+        const ProjectTerm minus[] = {{unit_a, -1}};
+        assert(matches_reference(minus));
+        assert(fmpz_mod_poly_invmod(inverse.raw(), power.raw(), modulus.raw(),
+                                    ctx.raw()) != 0);
+        assert(fmpz_mod_poly_equal(actual.raw(), inverse.raw(), ctx.raw()) !=
+               0);
+    }
+    // Mixed signs, full-word exponents and a non-unit with a positive
+    // exponent.
+    {
+        const ProjectTerm terms[] = {{unit_a, 12345},
+                                     {unit_b, -987654321},
+                                     {unit_c, WORD_MAX},
+                                     {nonunit, 3},
+                                     {unit_b, -WORD_MAX}};
+        assert(matches_reference(terms));
+    }
+    // A non-unit with a negative exponent fails, alone or among units.
+    {
+        const ProjectTerm alone[] = {{nonunit, -1}};
+        assert(!matches_reference(alone));
+        const ProjectTerm among[] = {
+                {unit_a, -5}, {nonunit, -7}, {unit_b, 9}, {unit_c, -11}};
+        assert(!matches_reference(among));
+    }
+    // Merged exponents above one word: 2 * WORD_MAX and -2^64 have 64 and 65
+    // bits.  The reference powers each factor separately.
+    {
+        const ProjectTerm terms[] = {{unit_a, WORD_MAX},
+                                     {unit_a_shifted, WORD_MAX},
+                                     {unit_b, WORD_MIN},
+                                     {unit_b, WORD_MIN},
+                                     {nonunit, WORD_MAX},
+                                     {nonunit_shifted, 1}};
+        assert(matches_reference(terms));
+    }
+    // Merged exponents that cancel to zero leave the other factors, and an
+    // empty result is 1.  A cancelled non-unit does not fail.
+    {
+        const ProjectTerm cancelled[] = {{nonunit, -4},
+                                         {nonunit_shifted, 4},
+                                         {unit_a, 17},
+                                         {unit_a_shifted, -17},
+                                         {unit_b, -3}};
+        assert(project_factored(actual, field, cancelled, modulus, ctx));
+        const ProjectTerm rest[] = {{unit_b, -3}};
+        assert(project_factored_reference(expected, rest, modulus, ctx));
+        assert(fmpz_mod_poly_equal(actual.raw(), expected.raw(), ctx.raw()) !=
+               0);
+        const ProjectTerm all_cancelled[] = {{nonunit, -4},
+                                             {nonunit_shifted, 4}};
+        assert(project_factored(actual, field, all_cancelled, modulus, ctx));
+        assert(fmpz_mod_poly_is_one(actual.raw(), ctx.raw()) != 0);
+    }
+
+    // Random inputs with repeated factors.  Repeats, and every copy of the
+    // non-unit within one input, keep one sign, so the unmerged reference
+    // fails exactly when the merged computation must.
+    flint_rand_t state;
+    flint_rand_init(state);
+    int succeeded = 0;
+    int failed = 0;
+    for (int trial = 0; trial < 300; ++trial) {
+        std::vector<ProjectTerm> terms;
+        const slong nonunit_sign = n_randint(state, 2) == 0 ? 1 : -1;
+        const slong count = 1 + static_cast<slong>(n_randint(state, 12));
+        for (slong i = 0; i < count; ++i) {
+            ProjectTerm term;
+            if (i > 0 && n_randint(state, 4) == 0) {
+                const ProjectTerm& earlier = terms[n_randint(
+                        state, static_cast<ulong>(terms.size()))];
+                term.coefficients = earlier.coefficients;
+                term.exponent = earlier.exponent > 0 ? 1 : -1;
+            } else if (n_randint(state, 8) == 0) {
+                term.coefficients = nonunit;
+                term.exponent = nonunit_sign;
+            } else {
+                const slong length =
+                        1 + static_cast<slong>(n_randint(state, 6));
+                for (slong j = 0; j < length; ++j) {
+                    term.coefficients.push_back(
+                            static_cast<slong>(n_randint(state, 41)) - 20);
+                }
+                bool zero = true;
+                for (const slong c : term.coefficients) {
+                    zero = zero && c == 0;
+                }
+                if (zero) {
+                    term.coefficients[0] = 1;
+                }
+                term.exponent = n_randint(state, 2) == 0 ? 1 : -1;
+            }
+            const ulong bits = 1 + n_randint(state, 62);
+            const slong magnitude = static_cast<slong>(
+                    n_randbits(state, static_cast<unsigned>(bits)));
+            term.exponent *= magnitude == 0 ? 1 : magnitude;
+            terms.push_back(std::move(term));
+        }
+        (matches_reference(terms) ? succeeded : failed) += 1;
+    }
+    flint_rand_clear(state);
+    assert(succeeded > 50 && failed > 10);
+    return 0;
+}
+
 // A unit power test whose bases have huge coefficients: one conjugate of
 // each base is tiny, so its logarithm cancels and the factored-log precision
 // ladder climbs far above the requested 64 bits.  The two log bounds and the
@@ -2993,6 +3228,8 @@ int main() {
     assert(test_compact_field_modulus_cache_keys() == 0);
     assert(test_compact_field_modulus_cache_shared_across_calls() == 0);
     assert(test_compact_squarefree_factor_degrees_match_full_factorization() ==
+           0);
+    assert(test_compact_modular_project_factored_matches_per_base_powers() ==
            0);
     assert(test_compact_unit_power_root_reuses_high_precision_base_logs() == 0);
     assert(test_compact_unit_power_root_nonunit_small_leftover() == 0);

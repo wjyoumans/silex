@@ -7793,50 +7793,130 @@ bool compact_modular_project_factored(
         }
     }
 
-    flint::Fmpz absolute_exponent;
-    for (const ProjectedFactorPower& projected : projected_factors) {
-        if (::fmpz_is_zero(projected.exponent.raw()) != 0) {
+    // Raise the merged bases to their exponents with one shared squaring
+    // chain per exponent sign and a single inversion.  The result and the
+    // failure condition equal those of raising each base separately (one
+    // fmpz_mod_poly_invmod per negative-exponent base, then one powmod per
+    // base, multiplied into `out`):
+    //
+    // Let R = (Z/pZ)[x]/(modulus), b_i the merged bases, e_i their nonzero
+    // exponents, P = {i : e_i > 0} and N = {i : e_i < 0}.  The per-base
+    // computation returns false when some b_i with i in N is not a unit of
+    // R, and otherwise sets `out` to the reduced representative of
+    // prod_{i in P} b_i^{e_i} * prod_{i in N} (b_i^{-1})^{|e_i|}.
+    //
+    // - Chain.  For an index set S with t = max_{i in S} bits(|e_i|), set
+    //   a_t = 1 and a_k = a_{k+1}^2 * prod_{i in S, bit k of |e_i| set} b_i.
+    //   By induction on k, a_k = prod_{i in S} b_i^{floor(|e_i| / 2^k)}
+    //   (R is commutative, so the order of the products is immaterial), and
+    //   a_0 = prod_{i in S} b_i^{|e_i|}.  The leading squarings of 1 are
+    //   skipped.  The bits come from |e_i| as an fmpz, so any exponent
+    //   size, including merged exponents beyond one word, is handled.
+    // - Value.  With A = a_0(P) and B = a_0(N), `out` = A * B^{-1}, and
+    //   B^{-1} = prod_{i in N} (b_i^{-1})^{|e_i|} in R, the per-base value.
+    // - Failure.  In a commutative ring a product is a unit exactly when
+    //   every factor is (if xy has inverse w, then x * (yw) = 1).  Every
+    //   |e_i| >= 1, so B is a unit exactly when every b_i with i in N is.
+    //   fmpz_mod_poly_invmod returns nonzero exactly for an input coprime to
+    //   `modulus`, that is a unit of R, so the single call on B fails
+    //   exactly when one of the per-base calls failed.  It is made exactly
+    //   when N is nonempty, as before, so FLINT's length precondition on
+    //   `modulus` is met under the same condition.  Bases whose merged
+    //   exponent is zero take part in neither computation.
+    // - Representation.  fmpz_mod_poly_mulmod and fmpz_mod_poly_invmod
+    //   return reduced polynomials, every base is reduced by
+    //   compact_project_element_mod_p, and a chain result that is not yet
+    //   shorter than `modulus` is reduced with fmpz_mod_poly_rem.  The
+    //   remainder modulo `modulus` is unique, so `out` is the same
+    //   polynomial as before.  With every exponent zero, `out` stays 1, as
+    //   before.
+    std::vector<const ProjectedFactorPower*> positive_terms;
+    std::vector<const ProjectedFactorPower*> negative_terms;
+    flint_bitcnt_t positive_bits = 0;
+    flint_bitcnt_t negative_bits = 0;
+    for (ProjectedFactorPower& projected : projected_factors) {
+        const int sign = ::fmpz_sgn(projected.exponent.raw());
+        if (sign == 0) {
             continue;
         }
-        const flint::FmpzModPoly* exponent_base = &projected.base;
-        if (::fmpz_sgn(projected.exponent.raw()) < 0) {
-            SILEX_PROFILE_SCOPE(
-                    diagnostics, DiagnosticsModule::class_group,
-                    "class_group.compact_project_factored_invmod");
-            if (::fmpz_mod_poly_invmod(
-                        invertible_base.raw(), projected.base.raw(),
-                        modulus.raw(), ctx.raw()) == 0) {
-                return false;
-            }
-            exponent_base = &invertible_base;
+        ::fmpz_abs(projected.exponent.raw(), projected.exponent.raw());
+        const flint_bitcnt_t bits = ::fmpz_bits(projected.exponent.raw());
+        if (sign > 0) {
+            positive_terms.push_back(&projected);
+            positive_bits = std::max(positive_bits, bits);
+        } else {
+            negative_terms.push_back(&projected);
+            negative_bits = std::max(negative_bits, bits);
         }
-        ::fmpz_abs(absolute_exponent.raw(), projected.exponent.raw());
+    }
 
-        {
-            SILEX_PROFILE_SCOPE(
-                    diagnostics, DiagnosticsModule::class_group,
-                    "class_group.compact_project_factored_powmod");
-            if (::fmpz_is_one(absolute_exponent.raw()) != 0) {
-                ::fmpz_mod_poly_set(power.raw(), exponent_base->raw(),
-                                    ctx.raw());
-            } else if (::fmpz_equal_ui(absolute_exponent.raw(), 2) != 0) {
-                ::fmpz_mod_poly_mulmod(
-                        power.raw(), exponent_base->raw(),
-                        exponent_base->raw(), modulus.raw(), ctx.raw());
-            } else {
-                ::fmpz_mod_poly_powmod_fmpz_binexp(
-                        power.raw(), exponent_base->raw(),
-                        absolute_exponent.raw(),
-                        modulus.raw(), ctx.raw());
-            }
+    // Sets `acc` to the reduced prod b_i^{|e_i|} over `terms`, nonempty
+    // with largest exponent bit count `bits`.
+    const auto power_product =
+            [&](flint::FmpzModPoly& acc,
+                const std::vector<const ProjectedFactorPower*>& terms,
+                flint_bitcnt_t bits) noexcept {
+                bool started = false;
+                for (flint_bitcnt_t k = bits; k-- > 0;) {
+                    if (started) {
+                        ::fmpz_mod_poly_mulmod(acc.raw(), acc.raw(),
+                                               acc.raw(), modulus.raw(),
+                                               ctx.raw());
+                    }
+                    for (const ProjectedFactorPower* term : terms) {
+                        if (::fmpz_tstbit(term->exponent.raw(), k) == 0) {
+                            continue;
+                        }
+                        if (started) {
+                            ::fmpz_mod_poly_mulmod(
+                                    acc.raw(), acc.raw(), term->base.raw(),
+                                    modulus.raw(), ctx.raw());
+                        } else {
+                            ::fmpz_mod_poly_set(acc.raw(), term->base.raw(),
+                                                ctx.raw());
+                            started = true;
+                        }
+                    }
+                }
+                if (::fmpz_mod_poly_length(acc.raw(), ctx.raw()) >=
+                    ::fmpz_mod_poly_length(modulus.raw(), ctx.raw())) {
+                    ::fmpz_mod_poly_rem(acc.raw(), acc.raw(), modulus.raw(),
+                                        ctx.raw());
+                }
+            };
+
+    {
+        SILEX_PROFILE_SCOPE(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.compact_project_factored_powmod");
+        if (!positive_terms.empty()) {
+            power_product(power, positive_terms, positive_bits);
         }
-        {
-            SILEX_PROFILE_SCOPE(
-                    diagnostics, DiagnosticsModule::class_group,
-                    "class_group.compact_project_factored_mulmod");
-            ::fmpz_mod_poly_mulmod(product.raw(), out.raw(), power.raw(),
-                                   modulus.raw(), ctx.raw());
-            ::fmpz_mod_poly_set(out.raw(), product.raw(), ctx.raw());
+        if (!negative_terms.empty()) {
+            power_product(product, negative_terms, negative_bits);
+        }
+    }
+    if (!negative_terms.empty()) {
+        SILEX_PROFILE_SCOPE(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.compact_project_factored_invmod");
+        if (::fmpz_mod_poly_invmod(invertible_base.raw(), product.raw(),
+                                   modulus.raw(), ctx.raw()) == 0) {
+            return false;
+        }
+    }
+    {
+        SILEX_PROFILE_SCOPE(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.compact_project_factored_mulmod");
+        if (!positive_terms.empty() && !negative_terms.empty()) {
+            ::fmpz_mod_poly_mulmod(out.raw(), power.raw(),
+                                   invertible_base.raw(), modulus.raw(),
+                                   ctx.raw());
+        } else if (!positive_terms.empty()) {
+            ::fmpz_mod_poly_set(out.raw(), power.raw(), ctx.raw());
+        } else if (!negative_terms.empty()) {
+            ::fmpz_mod_poly_set(out.raw(), invertible_base.raw(), ctx.raw());
         }
     }
 
