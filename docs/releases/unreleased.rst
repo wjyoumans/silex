@@ -176,9 +176,11 @@ Changed
   transaction against ff3206f0 (busy machine; no wall timing): the geometric
   mean over the 44 small rows is 0.486, for example 0.120 on
   ``imaginary_quadratic_34_grh``; the 34 rows that do not try the smaller
-  base are within 0.07%.  Two rows are slower because the attempt fails and the
+  base are within 0.07%.  Two rows were slower because the attempt fails and the
   transaction falls back: ``simplest_cubic_a12`` (``x^3 - 12x^2 - 15x - 1``)
-  by 31.8% and ``random_d3_h16_s48`` (``x^3 - 11x^2 - 5x + 16``) by 18.1%.
+  by 31.8% and ``random_d3_h16_s48`` (``x^3 - 11x^2 - 5x + 16``) by 18.1%;
+  the small-index saturation described below rescues ``simplest_cubic_a12``
+  in the unreleased state.
   The attempt was first enabled up to degree three; extending it to
   degrees four to eight was measured on 56 ``grh`` rows of those degrees
   plus 36 controls of degree one to three and nine to 24, against commit

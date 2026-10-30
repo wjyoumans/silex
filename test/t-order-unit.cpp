@@ -16801,8 +16801,9 @@ int test_grh_validation_skips_unit_rebuild_from_unchanged_class_context() {
 // the roots the order's Minkowski context already isolated for the relation
 // search instead of isolating them again; each unit stage records
 // unit_group.embedding_context_seeded once.  This compute (simplest_cubic_a12)
-// has two: the grh small-field attempt reaches its unit stage, does not
-// publish, and the rerun on the minimum-size base runs its own.
+// has one: the grh small-field attempt reaches its unit stage and, after its
+// small-index saturation, publishes on the small base, so no rerun on the
+// minimum-size base runs a second unit stage.
 int test_grh_unit_stage_seeds_embedding_context_from_order() {
     const std::vector<slong> cubic = {-1, -15, -12, 1};
     silex::DiagnosticsContext diagnostics;
@@ -16962,6 +16963,15 @@ int test_grh_validation_defers_bounded_saturation_to_extension() {
     // Rank 1 (totally complex quartic), class number one.
     assert(run.free_rank == 1);
     assert(sflint::fmpz_equal_si(run.class_order, 1));
+    // Regulator 0.96242365011920689499 (GP 2.17.4:
+    // bnfinit(polcyclo(5), 1).reg), as an overlap check.
+    assert(run.regulator.has_value());
+    {
+        sflint::Arb expected;
+        sflint::arb_set_d(expected, 0.96242365011920689499);
+        ::arb_add_error_2exp_si(expected.raw(), -30);
+        assert(::arb_overlaps(expected.raw(), run.regulator->raw()) != 0);
+    }
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
     assert(events.deferred >= 1);
     assert(events.bounded_passes == 0);

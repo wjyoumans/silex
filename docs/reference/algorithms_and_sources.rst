@@ -3654,7 +3654,8 @@ round's new relations, and the first round returns 0 (``FindUnits.jl`` line
 index in every round, the first included, whenever the index is between 1
 and 20 (without ``use_aut``).  Silex does not follow either rule exactly:
 it defers the bounded pass for every index while the index bound is above
-one, which departs from Hecke's finishing loop at small indices; and it has no per-round
+one, which departs from Hecke's finishing loop at small indices (except
+in the small-field attempt at its stall, described above); and it has no per-round
 unit-search measure like Hecke's: the deferred pass stays pending while
 extension slices append relations, and runs only when an extension slice
 fails or appends no relation (it then continues if the pass appended

@@ -3031,7 +3031,7 @@ int test_quintic_disc11119_proven_prepass_route() {
     }
     sflint::Fmpz class_order;
     if (!class_group.order(sflint::FmpzRef(class_order)) ||
-        !sflint::fmpz_equal_si(sflint::FmpzConstRef(class_order), 1) ||
+        !sflint::fmpz_is_one(sflint::FmpzConstRef(class_order)) ||
         !units.is_set() || units.free_rank() != 3 ||
         class_group.certification_status() !=
                 silex::CertificationMode::proven ||
