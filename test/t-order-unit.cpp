@@ -15386,6 +15386,65 @@ int test_quadratic_conductor_units() {
     // quadregulator(20) = 1.44363547517881034249...
     assert_quadratic_conductor_units(
             5, 2, 2, 1, 1, "1.443635475178810342493276740 +/- 1e-25");
+    // Split primes over the conductor: two primes q of O_K lie over the one
+    // prime p of the order above the conductor prime.
+    // Conductor 7 in Q(sqrt 2) (kronecker(8, 7) = 1), D = 392:
+    // quadunit(392) = 99 + 10*w, w = sqrt 98, so 99 + 70 sqrt 2;
+    // quadregulator(392) = 5.28824152211725815139...
+    assert_quadratic_conductor_units(
+            2, 7, 99, 70, 1, "5.288241522117258151395655950 +/- 1e-25");
+    // Conductor 11 in Q(sqrt 5) (kronecker(5, 11) = 1), D = 605:
+    // quadunit(605) = 59 + 5*w, w = (1 + sqrt 605)/2, so (123 + 55 sqrt 5)/2;
+    // quadregulator(605) = 4.81211825059603447497...
+    assert_quadratic_conductor_units(
+            5, 11, 123, 55, 2, "4.812118250596034474977589134 +/- 1e-25");
+    return 0;
+}
+
+// Rank zero: the order of conductor f in an imaginary quadratic field with
+// extra roots of unity.  The maximal order has torsion w (4 for Q(i), 6 for
+// Q(sqrt -3)); the order of conductor f has torsion 2, so the kernel's
+// torsion pivot is d = w/2 and the torsion generator of O is zeta^d.
+// Reference GP 2.17.4: the principal form of discriminant f^2 D_K
+// represents 1 exactly twice for D = -16, -36, -12, -27, -147, and four
+// and six times for D = -4 and -3.
+void assert_imaginary_quadratic_conductor_torsion(slong radicand,
+                                                  slong conductor,
+                                                  slong maximal_torsion) noexcept {
+    silex::NumberField field = quadratic_field(radicand);
+    sflint::Fmpz f;
+    sflint::fmpz_set_si(sflint::FmpzRef(f), conductor);
+    silex::Order order =
+            silex::Order::quadratic_order(field, sflint::FmpzConstRef(f));
+    assert(order.is_defined());
+    assert(!order.is_maximal());
+    silex::Order maximal_order(field);
+    assert(maximal_order.maximal_order(order));
+    silex::OrderUnitGroup maximal;
+    assert(maximal.compute(maximal_order));
+    assert(check_rank_zero_group(maximal, maximal_order, maximal_torsion));
+
+    // The maximal order itself: conductor (1), so d = 1.
+    silex::OrderUnitGroup same;
+    assert(same.compute_from_maximal_order_units(maximal_order, maximal));
+    assert(check_rank_zero_group(same, maximal_order, maximal_torsion));
+
+    silex::OrderUnitGroup units;
+    assert(units.compute(order));
+    assert(check_rank_zero_group(units, order, 2));
+    silex::OrderUnitGroup from_maximal;
+    assert(from_maximal.compute_from_maximal_order_units(order, maximal));
+    assert(check_rank_zero_group(from_maximal, order, 2));
+}
+
+int test_imaginary_quadratic_conductor_torsion() {
+    // Q(i): 2 ramified, 3 inert.
+    assert_imaginary_quadratic_conductor_torsion(-1, 2, 4);
+    assert_imaginary_quadratic_conductor_torsion(-1, 3, 4);
+    // Q(sqrt -3): 2 inert, 3 ramified, 7 split (kronecker(-3, 7) = 1).
+    assert_imaginary_quadratic_conductor_torsion(-3, 2, 6);
+    assert_imaginary_quadratic_conductor_torsion(-3, 3, 6);
+    assert_imaginary_quadratic_conductor_torsion(-3, 7, 6);
     return 0;
 }
 
@@ -17944,6 +18003,7 @@ int main() {
     test_positive_rank_failure_preserves_output();
     test_nonmaximal_monic_quadratic_units();
     test_quadratic_conductor_units();
+    test_imaginary_quadratic_conductor_torsion();
     test_compute_from_maximal_order_units_failures();
     test_nonmaximal_cubic_units_from_class_group();
     test_group_keeps_parent_order_alive();
