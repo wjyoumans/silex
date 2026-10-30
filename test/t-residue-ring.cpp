@@ -834,6 +834,39 @@ int test_unit_group_prime_powers() {
     return 0;
 }
 
+// A residue field whose unit group has large prime factors: in Z[i], the
+// prime p = 2000000011 = 3 mod 4 is inert, and
+// p^2 - 1 = 2^3 * 3 * 5 * 66666667 * 500000003 (GP 2.17.4:
+// factor(p^2 - 1); idealstar(bnfinit(x^2 + 1), p).cyc = [p^2 - 1]).
+// The Pohlig-Hellman digits for l = 500000003 run by baby-step giant-step;
+// a scan of the l powers would take minutes per element.
+int test_unit_group_large_prime_order_digits() {
+    silex::Order order = maximal_order_of({1, 0, 1});
+    const slong p = 2000000011;
+    silex::Ideal modulus(order);
+    assert(set_rational_principal(modulus, p));
+    silex::detail::ResidueUnitGroup group;
+    assert(group.set_modulus(modulus));
+    assert(group.generator_count() == 1);
+    sflint::FmpzVec invariants(1);
+    assert(group.invariants(sflint::FmpzVecRef(invariants.data(), 1)));
+    assert(::fmpz_equal_si(invariants.data(), 4000000044000000120));
+    silex::ResidueRing ring(modulus);
+    const std::vector<slong> expected = {4000000044000000120};
+    const slong samples[][2] = {{2, 1}, {3, 5}, {-7, 11}, {123456789, 1}};
+    for (const auto& sample : samples) {
+        sflint::FmpqPoly polynomial;
+        sflint::fmpq_poly_set_coeff_si(polynomial, 0, sample[0]);
+        sflint::fmpq_poly_set_coeff_si(polynomial, 1, sample[1]);
+        silex::Element value(*order.parent());
+        assert(value.set_fmpq_poly(sflint::FmpqPolyConstRef(polynomial)));
+        silex::OrderElement element(order);
+        assert(element.set_element(value));
+        check_dlog_round_trip(group, ring, element, expected);
+    }
+    return 0;
+}
+
 int test_unit_group_failures() {
     sflint::FmpqPoly polynomial;
     poly_x2_minus(polynomial, 5);
@@ -895,6 +928,7 @@ int main() {
     assert(test_crt_quadratic_split_primes() == 0);
     assert(test_unit_group_rational_moduli() == 0);
     assert(test_unit_group_prime_powers() == 0);
+    assert(test_unit_group_large_prime_order_digits() == 0);
     assert(test_unit_group_failures() == 0);
     return 0;
 }

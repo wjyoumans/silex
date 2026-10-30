@@ -31,15 +31,26 @@
 //   presents the same group (1 + p)/(1 + p^v), so the cyclic structure is the
 //   same; the generators chosen can differ.
 // - Primitive root.  `_primitive_element_mod_p` draws random elements of
-//   O/p.  This port tries order elements in a fixed order (the base-p digits
-//   of k = 1, 2, ... as coordinates) with the same primitivity test,
-//   x^((q - 1)/l) != 1 for every prime l | q - 1, so results are
-//   reproducible.
+//   O/p.  This port tries order elements in a fixed order (coordinate
+//   vectors by increasing largest digit, SmallDigitVectors) with the same
+//   primitivity test, x^((q - 1)/l) != 1 for every prime l | q - 1, so
+//   results are reproducible.  Small vectors such as 1 + w_1 come early,
+//   where counting k = 1, 2, ... in base p would first try the p - 1
+//   rational integers, none of them primitive when the residue degree is
+//   above one.  The order covers all of [0, p)^n, so the search still ends.
 // - Discrete log in (O/p)^x.  The reference scans powers when q - 1 < 11 and
-//   otherwise runs Pohlig-Hellman with baby-step giant-step in each subgroup
-//   of prime order l.  This port always runs Pohlig-Hellman and replaces
-//   baby-step giant-step by a scan of the l powers.  The logarithm is the
-//   same; the cost is O(l) instead of O(sqrt(l)) per digit.
+//   otherwise runs Pohlig-Hellman with `baby_step_giant_step` (line 716) in
+//   each subgroup of prime order l.  This port always runs Pohlig-Hellman,
+//   with baby-step giant-step whose baby-step table is built once per l and
+//   kept for every digit of that l, as the reference's `big_step_cache`
+//   does within one call.  The table is a sorted array instead of a hash
+//   map, and it is held only for the duration of one discrete log, where
+//   the reference keeps it across calls.  When the table would hold more
+//   than kMaxBabyStepCoefficients residue coefficients (about
+//   sqrt(l) * f > 2^22, f the residue degree), the digit is found by a scan
+//   of the l powers instead, at cost O(l): that is the only size limit, and
+//   it bounds memory, not correctness.  Every route returns the same
+//   logarithm, the unique digit in [0, l).
 // - Representatives.  Products are reduced modulo p^v (modulo m at the top
 //   level) by the HNF of the modulus instead of the reference's quotient-ring
 //   elements and integer modulus `pnumv`.  `_expand` evaluates its relation
@@ -64,13 +75,62 @@
 #include <flint/fmpz.h>
 #include <flint/fmpz_factor.h>
 #include <flint/fmpz_mat.h>
+#include <flint/fmpz_poly.h>
 
 #include <silex/flint/fmpz_factor.hpp>
+#include <silex/flint/fmpz_poly.hpp>
 #include <silex/ideal_factorization.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace silex::detail {
+
+bool SmallDigitVectors::start(slong length, const flint::Fmpz& bound) noexcept {
+    if (length < 1 || fmpz_cmp_ui(bound.raw(), 2) < 0) {
+        return false;
+    }
+    digits_ = std::vector<flint::Fmpz>(static_cast<std::size_t>(length));
+    fmpz_one(largest_.raw());
+    fmpz_set(bound_.raw(), bound.raw());
+    return true;
+}
+
+bool SmallDigitVectors::next() noexcept {
+    const std::size_t n = digits_.size();
+    if (n == 0) {
+        return false;
+    }
+    while (true) {
+        std::size_t i = 0;
+        for (; i < n; ++i) {
+            fmpz_add_ui(digits_[i].raw(), digits_[i].raw(), 1);
+            if (fmpz_cmp(digits_[i].raw(), largest_.raw()) <= 0) {
+                break;
+            }
+            fmpz_zero(digits_[i].raw());
+        }
+        if (i == n) {
+            // Every vector with largest digit d is done: move to d + 1.
+            fmpz_add_ui(largest_.raw(), largest_.raw(), 1);
+            if (fmpz_cmp(largest_.raw(), bound_.raw()) >= 0) {
+                digits_.clear();
+                return false;
+            }
+            continue;
+        }
+        for (const flint::Fmpz& digit : digits_) {
+            if (fmpz_equal(digit.raw(), largest_.raw()) != 0) {
+                return true;
+            }
+        }
+    }
+}
+
+const flint::Fmpz& SmallDigitVectors::digit(slong index) const noexcept {
+    return digits_[static_cast<std::size_t>(index)];
+}
+
 namespace {
 
 using flint::Fmpz;
@@ -244,8 +304,9 @@ bool field_is_one(const ResidueFieldElement& element) noexcept {
     return one.one() && element.equal(one);
 }
 
-// Reference `_pohlig_hellman_prime_power` scans the l powers of the order-l
-// element g_ in place of `baby_step_giant_step`.
+// The digit in [0, l) with generator^digit == target, generator of prime
+// order l, found by scanning the l powers.  Used for tables too large for
+// BabyStepTable.
 bool scan_prime_order(Fmpz& out,
                       const ResidueFieldElement& generator,
                       const Fmpz& ell,
@@ -266,6 +327,182 @@ bool scan_prime_order(Fmpz& out,
         }
     }
     return false;
+}
+
+// Upper bound on the residue coefficients a BabyStepTable may hold (its
+// m + 1 baby steps times the residue degree f); see the deviation list above.
+constexpr slong kMaxBabyStepCoefficients = slong(1) << 22;
+
+// Reference `baby_step_giant_step` (ResidueRingMultGrp.jl:716) for an
+// element g of prime order l: m = isqrt(l) + 1 baby steps g^0, ..., g^m and
+// giant steps target * g^(-m i), i = 0, ..., m - 1.  The baby steps are
+// stored as residue polynomials padded to f coefficients and sorted, so a
+// lookup is a binary search; among equal residues the smallest j is kept
+// (any j gives the same digit modulo l).
+class BabyStepTable {
+public:
+    // False only when an operation fails.  `usable` is false when the table
+    // would exceed kMaxBabyStepCoefficients, and nothing is stored then.
+    bool build(bool& usable,
+               const ResidueFieldElement& generator,
+               const Fmpz& ell) noexcept {
+        usable = false;
+        const ResidueField& field = *generator.parent();
+        flint::FmpzPoly modulus;
+        if (!field.modulus(flint::FmpzPolyRef(modulus))) {
+            return false;
+        }
+        const slong f = fmpz_poly_degree(modulus.raw());
+        if (f < 1) {
+            return false;
+        }
+        Fmpz root;
+        fmpz_sqrt(root.raw(), ell.raw());
+        fmpz_add_ui(m_.raw(), root.raw(), 1);
+        if (fmpz_cmp_si(m_.raw(), kMaxBabyStepCoefficients / f - 1) > 0) {
+            return true;
+        }
+        const slong steps = fmpz_get_si(m_.raw()) + 1;
+        degree_ = f;
+        coefficients_ = std::vector<Fmpz>(
+                static_cast<std::size_t>(steps * f));
+        order_.resize(static_cast<std::size_t>(steps));
+        ResidueFieldElement current(field);
+        if (!current.one()) {
+            return false;
+        }
+        for (slong j = 0; j < steps; ++j) {
+            if (!store(current, j * f)) {
+                return false;
+            }
+            order_[static_cast<std::size_t>(j)] = j;
+            if (j + 1 < steps && !current.multiply(current, generator)) {
+                return false;
+            }
+        }
+        std::stable_sort(order_.begin(), order_.end(),
+                         [this](slong left, slong right) noexcept {
+                             return compare(left * degree_,
+                                            right * degree_) < 0;
+                         });
+        Fmpz negative_m;
+        fmpz_neg(negative_m.raw(), m_.raw());
+        giant_ = ResidueFieldElement(field);
+        if (!giant_.pow_fmpz(generator, flint::FmpzConstRef(negative_m))) {
+            return false;
+        }
+        fmpz_set(ell_.raw(), ell.raw());
+        usable = true;
+        return true;
+    }
+
+    // The digit in [0, l) with generator^digit == target; fails when target
+    // is not a power of the generator.
+    bool find(Fmpz& out, const ResidueFieldElement& target) const noexcept {
+        ResidueFieldElement y(*target.parent());
+        if (!y.set(target)) {
+            return false;
+        }
+        std::vector<Fmpz> key(static_cast<std::size_t>(degree_));
+        Fmpz i;
+        for (fmpz_zero(i.raw()); fmpz_cmp(i.raw(), m_.raw()) < 0;
+             fmpz_add_ui(i.raw(), i.raw(), 1)) {
+            if (!padded_coefficients(key, y)) {
+                return false;
+            }
+            const auto position = std::lower_bound(
+                    order_.begin(), order_.end(), key,
+                    [this](slong entry,
+                           const std::vector<Fmpz>& probe) noexcept {
+                        return compare_key(entry * degree_, probe) < 0;
+                    });
+            if (position != order_.end() &&
+                compare_key(*position * degree_, key) == 0) {
+                Fmpz digit;
+                fmpz_mul(digit.raw(), i.raw(), m_.raw());
+                fmpz_add_si(digit.raw(), digit.raw(), *position);
+                fmpz_mod(out.raw(), digit.raw(), ell_.raw());
+                return true;
+            }
+            if (!y.multiply(y, giant_)) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+private:
+    bool padded_coefficients(std::vector<Fmpz>& out,
+                             const ResidueFieldElement& element) const
+            noexcept {
+        flint::FmpzPoly polynomial;
+        if (!element.get_polynomial(flint::FmpzPolyRef(polynomial)) ||
+            fmpz_poly_length(polynomial.raw()) > degree_) {
+            return false;
+        }
+        for (slong k = 0; k < degree_; ++k) {
+            fmpz_poly_get_coeff_fmpz(out[static_cast<std::size_t>(k)].raw(),
+                                     polynomial.raw(), k);
+        }
+        return true;
+    }
+
+    bool store(const ResidueFieldElement& element, slong offset) noexcept {
+        std::vector<Fmpz> key(static_cast<std::size_t>(degree_));
+        if (!padded_coefficients(key, element)) {
+            return false;
+        }
+        for (slong k = 0; k < degree_; ++k) {
+            fmpz_swap(coefficients_[static_cast<std::size_t>(offset + k)]
+                              .raw(),
+                      key[static_cast<std::size_t>(k)].raw());
+        }
+        return true;
+    }
+
+    int compare(slong left, slong right) const noexcept {
+        for (slong k = 0; k < degree_; ++k) {
+            const int c = fmpz_cmp(
+                    coefficients_[static_cast<std::size_t>(left + k)].raw(),
+                    coefficients_[static_cast<std::size_t>(right + k)].raw());
+            if (c != 0) {
+                return c;
+            }
+        }
+        return 0;
+    }
+
+    int compare_key(slong offset,
+                    const std::vector<Fmpz>& key) const noexcept {
+        for (slong k = 0; k < degree_; ++k) {
+            const int c = fmpz_cmp(
+                    coefficients_[static_cast<std::size_t>(offset + k)].raw(),
+                    key[static_cast<std::size_t>(k)].raw());
+            if (c != 0) {
+                return c;
+            }
+        }
+        return 0;
+    }
+
+    slong degree_ = 0;
+    Fmpz m_;
+    Fmpz ell_;
+    std::vector<Fmpz> coefficients_;
+    std::vector<slong> order_;
+    ResidueFieldElement giant_;
+};
+
+// One digit of `_pohlig_hellman_prime_power`: the table when it is usable,
+// otherwise the scan.
+bool prime_order_digit(Fmpz& out,
+                       const BabyStepTable& table,
+                       bool table_usable,
+                       const ResidueFieldElement& generator,
+                       const Fmpz& ell,
+                       const ResidueFieldElement& target) noexcept {
+    return table_usable ? table.find(out, target)
+                        : scan_prime_order(out, generator, ell, target);
 }
 
 // Discrete log of a nonzero residue to the primitive root of the component:
@@ -313,7 +550,10 @@ bool field_discrete_log(Fmpz& out,
         Fmpz a;
         Fmpz digit;
         Fmpz neg;
-        if (!scan_prime_order(a, g_low, ell, probe)) {
+        BabyStepTable table;
+        bool table_usable = false;
+        if (!table.build(table_usable, g_low, ell) ||
+            !prime_order_digit(a, table, table_usable, g_low, ell, probe)) {
             return false;
         }
         fmpz_neg(neg.raw(), a.raw());
@@ -330,7 +570,8 @@ bool field_discrete_log(Fmpz& out,
             fmpz_mul(ell_i.raw(), ell_i.raw(), ell.raw());
             fmpz_divexact(remaining.raw(), remaining.raw(), ell.raw());
             if (!probe.pow_fmpz(h, flint::FmpzConstRef(remaining)) ||
-                !scan_prime_order(digit, g_low, ell, probe)) {
+                !prime_order_digit(digit, table, table_usable, g_low, ell,
+                                   probe)) {
                 return false;
             }
             fmpz_mul(digit.raw(), digit.raw(), ell_i.raw());
@@ -356,32 +597,29 @@ bool field_discrete_log(Fmpz& out,
 }
 
 // Deterministic replacement for the reference `_primitive_element_mod_p`
-// (ResidueRingMultGrp.jl:209): the first order element, in base-p digit
+// (ResidueRingMultGrp.jl:209): the first order element, in SmallDigitVectors
 // order of its coordinates, whose residue has order q - 1.
 bool find_field_generator(ResidueUnitPrimePower& c) noexcept {
     const Order& order = *c.prime.parent();
     const slong n = order.degree();
     Fmpz p;
-    Fmpz bound;
-    Fmpz k;
-    Fmpz t;
-    Fmpz digit;
     Fmpz cofactor;
     if (!c.prime.rational_prime(flint::FmpzRef(p))) {
         return false;
     }
-    fmpz_pow_ui(bound.raw(), p.raw(), static_cast<ulong>(n));
 
+    SmallDigitVectors vectors;
+    if (!vectors.start(n, p)) {
+        return false;
+    }
     FmpzMat row(1, n);
     OrderElement candidate(order);
     ResidueFieldElement residue(c.field);
     ResidueFieldElement power(c.field);
-    for (fmpz_one(k.raw()); fmpz_cmp(k.raw(), bound.raw()) < 0;
-         fmpz_add_ui(k.raw(), k.raw(), 1)) {
-        fmpz_set(t.raw(), k.raw());
+    while (vectors.next()) {
         for (slong i = 0; i < n; ++i) {
-            fmpz_fdiv_qr(t.raw(), digit.raw(), t.raw(), p.raw());
-            fmpz_set(fmpz_mat_entry(row.raw(), 0, i), digit.raw());
+            fmpz_set(fmpz_mat_entry(row.raw(), 0, i),
+                     vectors.digit(i).raw());
         }
         if (!candidate.set_coordinates(flint::FmpzMatConstRef(row)) ||
             !residue.set_order_element(candidate)) {

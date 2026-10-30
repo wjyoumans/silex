@@ -33,6 +33,28 @@ namespace silex::detail {
 // d_i in (O/m)^x, and discrete_log returns exponents e with 0 <= e_i < d_i
 // and x = prod generator(i)^e_i modulo m.
 
+// The nonzero vectors of [0, p)^n in a fixed order: by increasing largest
+// digit d = 1, ..., p - 1 and, for each d, the vectors of [0, d]^n that
+// contain the digit d, in base-(d + 1) counter order with digit 0 least
+// significant.  The deterministic candidate order of the primitive-root
+// searches (find_field_generator; non-maximal-order residue fields in
+// src/order_unit/non_maximal.cpp).
+class SmallDigitVectors {
+public:
+    // Starts the enumeration of [0, bound)^length; fails when length < 1 or
+    // bound < 2.
+    bool start(slong length, const flint::Fmpz& bound) noexcept;
+    // Advances to the next vector; false once every vector was produced.
+    bool next() noexcept;
+    // Digit `index` of the current vector (valid after next() returned true).
+    const flint::Fmpz& digit(slong index) const noexcept;
+
+private:
+    std::vector<flint::Fmpz> digits_;
+    flint::Fmpz largest_;
+    flint::Fmpz bound_;
+};
+
 // One step (1 + p^lower) / (1 + p^upper), lower < upper <= 2 * lower, of the
 // iterative method; x -> 1 + x identifies it with p^lower / p^upper.
 struct ResidueUnitLayer {
