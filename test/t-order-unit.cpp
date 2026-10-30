@@ -17387,16 +17387,16 @@ silex::OrderUnitGroup power_unit_sublattice(const silex::OrderUnitGroup& units,
 
 // The grh index bound of a validation pass on the cubic field
 // x^3 - x^2 - 2x + 1 (h = 1, unit rank 2), for unit subgroups of index
-// e^2.  The coarse index-one value does not show index one, so the refined
-// Belabas-Friedman value (log radius below 1/max(8, 2B), B the coarse
-// bound) is tried; for e = 2 the coarse enclosure holds more than one
-// integer, so the coarse value does not decide the bound on its own
-// (test_grh_index_bound_coarse_value_single_integer covers that case).
-// For e = 2 the refined index enclosure holds the single integer 4 and
-// gives the bound; the default hR is not computed, and the bound is
-// the one the default hR gives.  For e = 40 no cutoff up to the default
-// maximum reaches that radius, so the default hR gives the bound.  For
-// e = 725 the refined value is not tried (q >= 2^20).
+// e^2.  The coarse index-one value does not show index one, and its
+// enclosure holds more than one integer
+// (test_grh_index_bound_coarse_value_single_integer covers a single one).
+// For e = 2 the least of them is at least 2, so the index is not one and
+// the coarse bound B is kept without the refined Belabas-Friedman value
+// (log radius below 1/max(8, 2B)): neither that value nor the default hR is
+// computed, and B is at least the default hR's bound.  For e = 40 no
+// cutoff up to the default maximum reaches that radius, which the coarse
+// audit proves without the scan, so the default hR gives the bound as
+// before.  For e = 725 the refined value is not tried (q >= 2^20).
 int test_grh_index_bound_refined_value_before_default() {
     static constexpr slong coefficients[] = {1, -2, -1, 1};
     sflint::FmpzPoly polynomial;
@@ -17475,25 +17475,31 @@ int test_grh_index_bound_refined_value_before_default() {
             128, true));
     index_four.set_diagnostics(nullptr);
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
-    assert(refined_runs.count == 1);
+    assert(refined_runs.count == 0);
     assert(default_runs.count == 0);
 #endif
-    assert(silex::detail::validation_index_enclosure_has_single_integer(
+    // value() is still the coarse value: its enclosure holds more than one
+    // integer, and the bound is its own.
+    assert(!silex::detail::validation_index_enclosure_has_single_integer(
             index_four, class_group, analytic_cache.value(), 128));
-    const silex::detail::ZetaBfRouteAudit* refined_audit =
+    silex::detail::AnalyticClassRegulatorCache coarse_cache;
+    assert(coarse_cache.ensure_index_one(order, 128));
+    const silex::detail::ZetaBfRouteAudit* coarse_audit =
             analytic_cache.value_bf_audit();
-    assert(refined_audit != nullptr);
-    sflint::Arb eighth;
-    sflint::arb_set_d(eighth, 0.125);
-    assert(sflint::arb_lt(refined_audit->error_bound, eighth));
+    assert(coarse_audit != nullptr && coarse_cache.value_bf_audit() != nullptr);
+    assert(coarse_audit->cutoff == coarse_cache.value_bf_audit()->cutoff);
+    assert(::arb_equal(analytic_cache.value().raw(),
+                       coarse_cache.value().raw()) != 0);
     // ensure_index_one() declines once the default hR is cached, so this
     // shows the default hR was not computed.
     assert(analytic_cache.ensure_index_one(order, 128));
+    // The coarse bound is an index bound (at least the index 4) and no
+    // narrower than the default hR's.
     sflint::Fmpz expected;
     default_bound(index_four, expected);
     assert(sflint::fmpz_cmp_ui(sflint::FmpzConstRef(expected), 4) > 0);
-    assert(sflint::fmpz_equal(sflint::FmpzConstRef(refined_bound),
-                              sflint::FmpzConstRef(expected)));
+    assert(sflint::fmpz_cmp(sflint::FmpzConstRef(refined_bound),
+                            sflint::FmpzConstRef(expected)) >= 0);
 
     refined_runs.count = 0;
     default_runs.count = 0;

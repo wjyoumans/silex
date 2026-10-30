@@ -1101,11 +1101,14 @@ bool check_grh_transaction_records_index_one_audit(
 
 // Counts the begin events of two profiling scopes of the grh index bound,
 // the refined value and the default hR, and the events of a bound that the
-// coarse value decides on its own.
+// coarse value decides on its own: its enclosure holds a single integer
+// (`coarse`), or its least integer is at least 2 and the refined scan is
+// skipped (`coarse_above_one`).
 struct IndexBoundScopeCounts {
     slong refined = 0;
     slong fallback = 0;
     slong coarse = 0;
+    slong coarse_above_one = 0;
 };
 
 void count_index_bound_scopes(void* user,
@@ -1119,6 +1122,13 @@ void count_index_bound_scopes(void* user,
                     "unit_group.validation_analytic_index_bound."
                     "coarse_product_single_integer") == 0) {
         ++counts->coarse;
+        return;
+    }
+    if (event == silex::ProfileEvent::event && label != nullptr &&
+        std::strcmp(label,
+                    "unit_group.validation_analytic_index_bound."
+                    "coarse_product_above_one") == 0) {
+        ++counts->coarse_above_one;
         return;
     }
     if (event != silex::ProfileEvent::begin_scope || label == nullptr) {
@@ -1167,18 +1177,19 @@ bool run_grh_transaction_counting_index_bound_scopes(
 // A grh transaction whose first test shows a candidate index bound above
 // one from the coarse value (cutoff `coarse_cutoff`).  On x^3 + x + 200
 // (coarse cutoff 882) the coarse index enclosure already holds a single
-// integer, so the coarse value decides that bound (`refined_decides`
-// false); on x^4 - 7 (coarse cutoff 531) it holds more than one and the
-// refined value decides it (`refined_decides` true).  Either way the
-// default hR is never computed, and the final test on the accepted pair
-// shows index one from the coarse value, so the transaction records the
-// coarse audit.  Before the progressive refined step the default value was
-// cached by the first test and its audit (the default cutoff) was recorded
-// instead.
+// integer, so the coarse value decides that bound (`above_one_skip`
+// false); on x^4 - 7 (coarse cutoff 531) it holds more than one, the least
+// of them at least 2, so the index is not one and the coarse bound is kept
+// without the refined scan (`above_one_skip` true).  Either way neither the
+// refined value nor the default hR is computed, and the final test on the
+// accepted pair shows index one from the coarse value, so the transaction
+// records the coarse audit.  Before the progressive refined step the
+// default value was cached by the first test and its audit (the default
+// cutoff) was recorded instead.
 bool check_grh_transaction_records_coarse_audit_after_index_bound(
         const FieldSetup& setup,
         ulong coarse_cutoff,
-        bool refined_decides) noexcept {
+        bool above_one_skip) noexcept {
     silex::detail::AnalyticClassRegulatorCache cache;
     if (!cache.ensure_index_one(setup.maximal_order, 128)) {
         return false;
@@ -1200,12 +1211,13 @@ bool check_grh_transaction_records_coarse_audit_after_index_bound(
         return false;
     }
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
-    if ((counts.refined != 0) != refined_decides || counts.fallback != 0 ||
-        (counts.coarse != 0) == refined_decides) {
+    if (counts.refined != 0 || counts.fallback != 0 ||
+        (counts.coarse_above_one != 0) != above_one_skip ||
+        (counts.coarse != 0) == above_one_skip) {
         return false;
     }
 #else
-    static_cast<void>(refined_decides);
+    static_cast<void>(above_one_skip);
 #endif
     const std::optional<silex::ClassGroupZetaBfProofRecord> record =
             class_group.zeta_bf_proof_record();
@@ -1347,6 +1359,61 @@ bool check_index_one_refined_cache_skip(const FieldSetup& setup) noexcept {
     return cache.ensure_index_one(setup.maximal_order, 128, &diagnostics) &&
            cache.value_bf_audit() != nullptr &&
            cache.value_bf_audit()->cutoff == 3168;
+}
+
+// index_one_refined_needs_scan reports exactly the calls of
+// ensure_index_one_refined that would scan, and leaves value() as it is.
+// On x^2 - x - 2500000001 (coarse cutoff 3168) the coarse audit proves the
+// target 1/16 unreachable: no scan is needed, the failure is recorded once
+// (one proof event), and ensure_index_one_refined then serves it.  On
+// x^4 - 7 (coarse cutoff 531) the target 1/12 is reachable
+// (check_index_one_target_unreachable), so a scan is needed until the slot
+// holds the refined value, which then serves 1/12 and any wider target.
+bool check_index_one_refined_needs_scan(
+        const FieldSetup& unreachable_setup,
+        const FieldSetup& reachable_setup) noexcept {
+    slong proven = 0;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::unit_group),
+            count_target_unreachable_events, &proven);
+    {
+        const silex::Order& order = unreachable_setup.maximal_order;
+        silex::detail::AnalyticClassRegulatorCache cache;
+        if (!cache.ensure_index_one(order, 128, &diagnostics) ||
+            cache.index_one_refined_needs_scan(order, 128, 16,
+                                               &diagnostics) ||
+            cache.value_bf_audit() == nullptr ||
+            cache.value_bf_audit()->cutoff != 3168 ||
+            cache.ensure_index_one_refined(order, 128, 16, &diagnostics) ||
+            cache.index_one_refined_needs_scan(order, 128, 16,
+                                               &diagnostics)) {
+            return false;
+        }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+        if (proven != 1) {
+            return false;
+        }
+#endif
+    }
+    const silex::Order& order = reachable_setup.maximal_order;
+    silex::detail::AnalyticClassRegulatorCache cache;
+    return cache.ensure_index_one(order, 128) &&
+           cache.index_one_refined_needs_scan(order, 128, 12) &&
+           cache.value_bf_audit() != nullptr &&
+           cache.value_bf_audit()->cutoff == 531 &&
+           cache.index_one_refined_needs_scan(order, 128, 12) &&
+           cache.ensure_index_one_refined(order, 128, 12) &&
+           !cache.index_one_refined_needs_scan(order, 128, 12) &&
+           !cache.index_one_refined_needs_scan(order, 128, 8) &&
+           // A denominator of at most 4 never scans, nor does any call
+           // once the default value is cached.
+           !cache.index_one_refined_needs_scan(order, 128, 4) &&
+           cache.ensure(order, 128) &&
+           !cache.index_one_refined_needs_scan(order, 128, 24);
 }
 
 // The grh default-route product (Belabas-Friedman residue at the default
@@ -2203,6 +2270,10 @@ int main() {
                    !check_index_one_refined_cache_skip(
                            setup_from_coefficients(x2_minus_x_minus_2500000001,
                                                    2)) ||
+                   !check_index_one_refined_needs_scan(
+                           setup_from_coefficients(x2_minus_x_minus_2500000001,
+                                                   2),
+                           setup_from_coefficients(x4_minus_7, 4)) ||
                    !check_linear_factor_count_cache(
                            setup_from_coefficients(d12_coefficients, 12)) ||
                    !check_linear_factor_count_cache(

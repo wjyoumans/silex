@@ -316,9 +316,13 @@ CoarseIndexOneOutcome coarse_index_one_outcome(
             : CoarseIndexOneOutcome::index_above_one;
 }
 
-}  // namespace
-
-bool validation_index_enclosure_has_single_integer(
+// The integers of the enclosure of h_cand R_cand / hR from
+// `analytic_class_regulator_product`: `least` and `greatest` receive the
+// ceiling of its lower endpoint and the floor of its upper endpoint (none
+// when least > greatest).  False when the enclosure is unavailable.
+bool validation_index_enclosure_integers(
+        flint::Fmpz& least,
+        flint::Fmpz& greatest,
         const OrderUnitGroup& units,
         const ClassGroupContext& class_group,
         flint::ArbConstRef analytic_class_regulator_product,
@@ -351,11 +355,24 @@ bool validation_index_enclosure_has_single_integer(
     if (!flint::arf_is_finite(lower) || !flint::arf_is_finite(upper)) {
         return false;
     }
-    flint::Fmpz least;
-    flint::Fmpz greatest;
     flint::arf_get_fmpz(least, lower, ARF_RND_CEIL);
     flint::arf_get_fmpz(greatest, upper, ARF_RND_FLOOR);
-    return flint::fmpz_equal(flint::FmpzConstRef(least),
+    return true;
+}
+
+}  // namespace
+
+bool validation_index_enclosure_has_single_integer(
+        const OrderUnitGroup& units,
+        const ClassGroupContext& class_group,
+        flint::ArbConstRef analytic_class_regulator_product,
+        slong precision) noexcept {
+    flint::Fmpz least;
+    flint::Fmpz greatest;
+    return validation_index_enclosure_integers(
+                   least, greatest, units, class_group,
+                   analytic_class_regulator_product, precision) &&
+           flint::fmpz_equal(flint::FmpzConstRef(least),
                              flint::FmpzConstRef(greatest));
 }
 
@@ -366,7 +383,10 @@ namespace {
 // below to the coarse value itself, which value() still is: when the
 // enclosure of h_cand R_cand / hR from the coarse value already holds a
 // single integer, that value gives the bound and no narrower value is
-// computed.  Otherwise it takes a Belabas-Friedman hR with log radius
+// computed.  When that enclosure's least integer is at least 2 instead,
+// the index is at least 2, so no value can show index one here, and the
+// coarse bound is kept where the narrower value would need a scan.
+// Otherwise it takes a Belabas-Friedman hR with log radius
 // below 1/q, q = max(8, 2 B) for the coarse value's index bound B
 // (ensure_index_one_refined), used only when its enclosure of
 // h_cand R_cand / hR holds a single integer k.  With the generation
@@ -401,8 +421,14 @@ bool refined_index_bound_for_validation(
     }
     // value() is the coarse value here (coarse_index_one_outcome), and
     // coarse_index_bound is the bound it gives.
-    if (validation_index_enclosure_has_single_integer(
-                units, class_group, analytic_cache.value(), precision)) {
+    flint::Fmpz coarse_least;
+    flint::Fmpz coarse_greatest;
+    const bool have_coarse_integers = validation_index_enclosure_integers(
+            coarse_least, coarse_greatest, units, class_group,
+            analytic_cache.value(), precision);
+    if (have_coarse_integers &&
+        flint::fmpz_equal(flint::FmpzConstRef(coarse_least),
+                          flint::FmpzConstRef(coarse_greatest))) {
         SILEX_PROFILE_EVENT(
                 units.diagnostics(), DiagnosticsModule::unit_group,
                 "unit_group.validation_analytic_index_bound."
@@ -421,6 +447,31 @@ bool refined_index_bound_for_validation(
     const ulong denominator = FLINT_MAX(
             kMinDenominator,
             2 * flint::fmpz_get_ui(flint::FmpzConstRef(coarse_index_bound)));
+    // The coarse enclosure's least integer is at least 2: under GRH the
+    // index is at least 2, so no narrower value can show index one at this
+    // call and the refined value could only tighten the bound.  Keep the
+    // coarse bound B instead of scanning for it.  B is a valid index bound
+    // for the same reason as on the single-integer branch above: the coarse
+    // value encloses hR (Belabas-Friedman 2015, Theorem 7), so with the
+    // generation prerequisites the integer index lies in the coarse
+    // enclosure and is at most B.  Every consumer of the grh index bound
+    // needs only an upper bound on the index and stays sound when it is
+    // larger (see analytic_index_bound_for_validation).  Only a call that
+    // would scan is skipped: a slot that already serves the call, or a
+    // failure that the coarse audit proves without the scan
+    // (index_one_refined_needs_scan), takes the path below unchanged.
+    if (have_coarse_integers &&
+        flint::fmpz_cmp_ui(flint::FmpzConstRef(coarse_least), 2) >= 0 &&
+        analytic_cache.index_one_refined_needs_scan(
+                order, precision, denominator, units.diagnostics())) {
+        SILEX_PROFILE_EVENT(
+                units.diagnostics(), DiagnosticsModule::unit_group,
+                "unit_group.validation_analytic_index_bound."
+                "coarse_product_above_one");
+        flint::fmpz_set(flint::FmpzRef(index_bound),
+                        flint::FmpzConstRef(coarse_index_bound));
+        return true;
+    }
     bool have_refined_value = false;
     {
         SILEX_PROFILE_SCOPE(
@@ -491,9 +542,33 @@ bool analytic_index_bound_for_validation(
     // from it is accepted as is.  When it shows an index above one, it
     // gives the bound itself if its enclosure holds a single integer, and
     // otherwise a narrower value of the same route does if its enclosure
-    // does (refined_index_bound_for_validation).  Any
+    // does (refined_index_bound_for_validation).  When the coarse
+    // enclosure's least integer is at least 2 and the narrower value would
+    // need a scan, the coarse bound B is kept.  Any
     // other outcome is recomputed below from the default hR, so every
     // failure comes from the same value as before.
+    //
+    // Under GRH and the generation prerequisites B bounds the integer
+    // index from above, and every user of this bound needs only that, so a
+    // coarse B above a narrower bound is still sound there; it never
+    // decides index one, which the narrower value could not show either
+    // (the index is at least 2).  try_validate_refine_loop runs the class
+    // relation saturation only when the bound exceeds one, at the primes of
+    // h_cand, and the deferral keeps the least deferred bound for the same
+    // test (saturate_candidate_class_relations_with_units); its progress
+    // tests (validate_refine_continue_with_bound, validate_refine_has_
+    // progress) compare bounds of successive passes, which already may come
+    // from different values, and only schedule passes up to
+    // kComputeSatMaxPasses.  The small-index saturation passes of
+    // compute.cpp try the primes below 2 B while 1 < B < 20: every prime
+    // dividing the index is below 2 B, and a B of 20 or more skips that
+    // step, whose acceptance still needs index one.  The expected regulator
+    // R / B (class_unit_validation_estimate) is at most the true regulator,
+    // so expected_regulator_stop, a current regulator below twice it, still
+    // fires only once the unit lattice is full, later or not at all for a
+    // larger B.  The dependent-unit denominator bound
+    // (dependent_unit_fallback_bound) only needs to be at least the index,
+    // and unit_improvement_ratio is a progress measure.
     if (accept_grh_generation) {
         flint::Fmpz coarse_index_bound;
         const CoarseIndexOneOutcome coarse = coarse_index_one_outcome(

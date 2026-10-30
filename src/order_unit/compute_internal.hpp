@@ -469,15 +469,8 @@ public:
             (valid_ > 0 && precision_ >= precision)) {
             return false;
         }
-        const bool slot_serves =
-                index_one_refined_valid_ != 0 &&
-                index_one_refined_precision_ == precision &&
-                (index_one_refined_valid_ > 0
-                         ? index_one_refined_denominator_ >=
-                                   log_radius_denominator
-                         : index_one_refined_denominator_ ==
-                                   log_radius_denominator);
-        if (!slot_serves) {
+        if (!index_one_refined_slot_serves_(precision,
+                                            log_radius_denominator)) {
             index_one_refined_precision_ = precision;
             index_one_refined_denominator_ = log_radius_denominator;
             // A failure that the coarse value's audit already proves is
@@ -507,6 +500,42 @@ public:
         validation_active_ = false;
         index_one_active_ = true;
         index_one_refined_selected_ = true;
+        return true;
+    }
+
+    // Whether ensure_index_one_refined(order, precision,
+    // log_radius_denominator, diagnostics) would compute the refined value
+    // by a scan.  False when that call returns without one: a precondition
+    // fails, the slot serves the call, or the coarse value's audit proves
+    // the target unreachable (zeta_bf_index_one_target_unreachable).  The
+    // last failure is recorded in the slot here exactly as
+    // ensure_index_one_refined records it, so that call then serves it
+    // without repeating the proof.  For the cached order value() is
+    // unchanged (another order resets the cache first, as there).  The grh
+    // index bound skips the scan this reports when the coarse value already
+    // rules out index one (refined_index_bound_for_validation).
+    bool index_one_refined_needs_scan(
+            const Order& order,
+            slong precision,
+            ulong log_radius_denominator,
+            const DiagnosticsContext* diagnostics = nullptr) noexcept {
+        reset_for_order_if_needed_(order);
+        if (validation_enabled_ || precision <= 0 ||
+            log_radius_denominator <= kZetaBfIndexOneLogRadiusDenominator ||
+            (valid_ > 0 && precision_ >= precision) ||
+            index_one_refined_slot_serves_(precision,
+                                           log_radius_denominator)) {
+            return false;
+        }
+        if (index_one_valid_ > 0 && index_one_precision_ == precision &&
+            zeta_bf_index_one_target_unreachable(
+                    order, index_one_audit_, log_radius_denominator,
+                    diagnostics)) {
+            index_one_refined_precision_ = precision;
+            index_one_refined_denominator_ = log_radius_denominator;
+            index_one_refined_valid_ = -1;
+            return false;
+        }
         return true;
     }
 
@@ -707,6 +736,20 @@ private:
     ZetaBfResidueDegreeCache bf_residue_degree_cache_;
     Order bf_residue_degree_cache_order_;
     bool bf_residue_degree_cache_has_order_ = false;
+
+    // Whether the ensure_index_one_refined slot serves a call at
+    // `precision` and `log_radius_denominator`: a value at a denominator at
+    // least as large (no wider), or a failure at the same denominator.
+    bool index_one_refined_slot_serves_(
+            slong precision, ulong log_radius_denominator) const noexcept {
+        return index_one_refined_valid_ != 0 &&
+               index_one_refined_precision_ == precision &&
+               (index_one_refined_valid_ > 0
+                        ? index_one_refined_denominator_ >=
+                                  log_radius_denominator
+                        : index_one_refined_denominator_ ==
+                                  log_radius_denominator);
+    }
 
     void reset_for_order_if_needed_(const Order& order) noexcept {
         if (bf_residue_degree_cache_has_order_ &&
