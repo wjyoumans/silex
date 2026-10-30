@@ -1725,10 +1725,13 @@ bool add_cyclotomic_galois_image_relations(
         Relation* admission_scratch,
         OrderCoordinateElementConversion* coordinate_conversion,
         bool admission_scratch_base_verified,
-        bool capped) noexcept {
+        bool capped,
+        detail::CyclotomicGaloisImages* small_field_images) noexcept {
     const DiagnosticsContext* diagnostics = context.diagnostics();
     detail::CyclotomicGaloisImages* images =
-            prepared_cyclotomic_galois_images(context, order);
+            small_field_images != nullptr
+                    ? small_field_images
+                    : prepared_cyclotomic_galois_images(context, order);
     if (images == nullptr) {
         return false;
     }
@@ -2017,8 +2020,18 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                     context);
     const bool capped_images = grh_image_request && !large_image_field &&
             capped_cyclotomic_image_field(context, order);
-    const bool galois_image_route =
-            grh_image_request && (large_image_field || capped_images);
+    // On the grh small-field attempt, a field with automorphisms that is
+    // not under the Phi_n / psi_n rules above gets its images under the
+    // capped rule too (ClassGroupRelationSearchAccess::
+    // small_field_galois_images; enabled by the LLL route only there).
+    detail::CyclotomicGaloisImages* const small_field_images =
+            grh_image_request && !large_image_field && !capped_images
+                    ? detail::ClassGroupRelationSearchAccess::
+                              small_field_galois_images(context, order)
+                    : nullptr;
+    const bool galois_image_route = grh_image_request &&
+            (large_image_field || capped_images ||
+             small_field_images != nullptr);
     ModularRankState rank_before;
     if (galois_image_route) {
         rank_before = modular_rank_state(context, admission_cache);
@@ -2188,7 +2201,9 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                 max_candidates, max_relations, accepted_relations,
                 requested_certification, goal_reached, admission_cache,
                 admission_scratch, coordinate_conversion,
-                admission_scratch_base_verified, capped_images)) {
+                admission_scratch_base_verified,
+                capped_images || small_field_images != nullptr,
+                small_field_images)) {
         return false;
     }
     // The generator-path goal is checked once per searched relation, after

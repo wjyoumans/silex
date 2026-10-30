@@ -160,6 +160,53 @@ bool cyclotomic_field_index(ulong& n, const NumberField& field) noexcept;
 bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
                                       const Order& order) noexcept;
 
+// Automorphisms of a field that is not given as Phi_n or psi_n, for the
+// Galois images of relations on the grh small-field attempt
+// (relation_candidate.cpp, the Galois-image step; the attempt is
+// GrhSmallFieldBase in src/order_unit/class_unit_transaction_internal.hpp).
+//
+// Sources.  Reference Hecke.jl 44b5409e, src/Map/automorphisms.jl:25-63
+// (_automorphisms for a simple absolute field): bound |Aut(K)| by
+// _order_bound (lines 66-89), stop when the bound is 1, and otherwise take
+// the automorphisms x -> beta from the roots beta in K of the defining
+// polynomial f.  The roots come from Hensel lifting and lattice
+// reconstruction, src/NumFieldOrd/NfOrd/Hensel.jl:_roots_hensel (lines
+// 57-232) and _hensel (lines 313-640): the roots of f modulo a prime ideal
+// P are lifted to P^k, f'(x) beta is reconstructed in Z[x] from its residue
+// modulo P^k by rounding against an LLL-reduced basis of P^k in Z[x]
+// (_get_basis, lines 241-264), and a candidate is kept only when it is a
+// root of f exactly.  f'(x) beta lies in Z[x] for every integral beta
+// (Kronecker; the `den` of _hensel for a monic integral f).
+//
+// Silex's port differs as follows; every difference only decides which
+// automorphisms are found, never whether a found one is correct, since
+// every kept map is checked exactly (FieldHom::set_generator_image checks
+// f(beta) = 0 in K, and OrderHom::image_matrix that the map sends the order
+// into itself with integral coordinates).
+// - Only a monic integral defining polynomial is handled, and only a prime
+//   ideal of residue degree one (P = (p, x - a)), taken at the prime with
+//   the fewest roots of f modulo p among the primes the order bound tests
+//   (the reference also prefers a residue field with fewer roots,
+//   Hensel.jl:131-181).  The number of roots of f modulo such a p is a
+//   multiple of |Aut(K)|, since Aut(K) permutes the degree-one primes above
+//   an unramified p freely.
+// - The order bound keeps the reference's count of linear factors but not
+//   its non-normal correction (automorphisms.jl:84-87), which only lowers
+//   the bound; the search stops early when the bound is reached.
+// - The lifting precision p^k is doubled from 64 bits until every
+//   candidate root is reconstructed or it passes a Silex budget of
+//   kFieldAutomorphismLiftBitsPerDegree * n * (n + b) + 64 bits, n the
+//   degree and b the bit size of the largest coefficient of f, instead of
+//   the reference's a priori exponent (_lifting_expo, Hensel.jl:674-721);
+//   a root not reconstructed within the budget is not used.
+// `exponents` is left empty and `conductor` 0.  Leaves `available` false for
+// a field of degree below 2, a defining polynomial that is not monic and
+// integral, or a field with no automorphism found.  Fails only when an exact
+// construction step fails.
+inline constexpr slong kFieldAutomorphismLiftBitsPerDegree = 8;
+bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
+                                       const Order& order) noexcept;
+
 // True when every rational-prime block of `base` contains all prime ideals
 // above its rational prime; see the stability note above.
 bool factor_base_rational_prime_blocks_complete(

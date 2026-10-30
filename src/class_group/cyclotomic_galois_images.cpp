@@ -2,18 +2,28 @@
 
 #include <silex/element.hpp>
 #include <silex/flint/fmpq_poly.hpp>
+#include <silex/flint/fmpz.hpp>
+#include <silex/flint/fmpz_lll.hpp>
+#include <silex/flint/fmpz_mat.hpp>
 #include <silex/flint/fmpz_poly.hpp>
+#include <silex/flint/nmod_poly.hpp>
+#include <silex/flint/nmod_poly_factor.hpp>
 #include <silex/hom.hpp>
 
 #include "../factor_base/factor_base_internal.hpp"
 #include "../unit/unit_internal.hpp"
 
+#include <flint/fmpz_lll.h>
+#include <flint/fmpz_mat.h>
 #include <flint/fmpz_poly.h>
 #include <flint/nf.h>
+#include <flint/nmod_poly.h>
+#include <flint/nmod_poly_factor.h>
 #include <flint/ulong_extras.h>
 
 #include <cstddef>
 #include <utility>
+#include <vector>
 
 namespace silex::detail {
 
@@ -126,6 +136,288 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
 
     next.real_subfield = real_subfield;
     next.conductor = n;
+    next.available = !next.image_matrices.empty();
+    out = std::move(next);
+    return true;
+}
+
+namespace {
+
+// Hecke.jl 44b5409e automorphisms.jl:_order_bound (lines 66-89) tests 15
+// unramified primes from the first prime above 101.
+constexpr ulong kOrderBoundFirstPrime = UWORD(101);
+constexpr slong kOrderBoundPrimes = 15;
+
+// Number of distinct roots of `f` modulo p: the degree of
+// gcd(f, x^p - x) in F_p[x].  `f` is squarefree modulo p.
+slong root_count_mod_p(const flint::FmpzPoly& f, ulong p) noexcept {
+    flint::NmodPoly reduced(p);
+    flint::NmodPoly x(p);
+    flint::NmodPoly power(p);
+    flint::NmodPoly common(p);
+    fmpz_poly_get_nmod_poly(reduced.raw(), f.raw());
+    nmod_poly_set_coeff_ui(x.raw(), 1, 1);
+    nmod_poly_powmod_ui_binexp(power.raw(), x.raw(), p, reduced.raw());
+    nmod_poly_sub(power.raw(), power.raw(), x.raw());
+    nmod_poly_gcd(common.raw(), reduced.raw(), power.raw());
+    return nmod_poly_degree(common.raw());
+}
+
+// `root` = the root of f modulo `modulus` = p^k lifting the simple root
+// `root` modulo p, by Newton iteration (doubling the precision each step).
+bool hensel_lift_root(flint::Fmpz& root,
+                      const flint::FmpzPoly& f,
+                      const flint::FmpzPoly& derivative,
+                      ulong p,
+                      const flint::Fmpz& modulus) noexcept {
+    flint::Fmpz current;
+    flint::Fmpz value;
+    flint::Fmpz slope;
+    flint::Fmpz inverse;
+    fmpz_set_ui(current.raw(), p);
+    while (fmpz_cmp(current.raw(), modulus.raw()) < 0) {
+        fmpz_mul(current.raw(), current.raw(), current.raw());
+        if (fmpz_cmp(current.raw(), modulus.raw()) > 0) {
+            fmpz_set(current.raw(), modulus.raw());
+        }
+        fmpz_poly_evaluate_fmpz(value.raw(), f.raw(), root.raw());
+        fmpz_poly_evaluate_fmpz(slope.raw(), derivative.raw(), root.raw());
+        if (fmpz_invmod(inverse.raw(), slope.raw(), current.raw()) == 0) {
+            return false;
+        }
+        fmpz_mul(value.raw(), value.raw(), inverse.raw());
+        fmpz_sub(root.raw(), root.raw(), value.raw());
+        fmpz_mod(root.raw(), root.raw(), current.raw());
+    }
+    return true;
+}
+
+// The element z(x) of Z[x] with z = target modulo P^k = (p^k, x - a_k) that
+// Babai rounding against the LLL-reduced basis `reduced` of P^k (rows in
+// power coordinates; `inverse` / `inverse_den` its inverse) gives, as the
+// coefficient row `out`.
+void round_against_basis(flint::FmpzMat& out,
+                         const flint::FmpzMat& reduced,
+                         const flint::FmpzMat& inverse,
+                         const flint::Fmpz& inverse_den,
+                         const flint::Fmpz& target) noexcept {
+    const slong n = fmpz_mat_nrows(reduced.raw());
+    flint::FmpzMat mu(1, n);
+    flint::Fmpz numerator;
+    flint::Fmpz remainder;
+    for (slong j = 0; j < n; ++j) {
+        // (target, 0, ..., 0) * inverse = target * row 0 of inverse.
+        fmpz_mul(numerator.raw(), target.raw(),
+                 fmpz_mat_entry(inverse.raw(), 0, j));
+        fmpz_ndiv_qr(fmpz_mat_entry(mu.raw(), 0, j), remainder.raw(),
+                     numerator.raw(), inverse_den.raw());
+    }
+    flint::FmpzMat lattice_part(1, n);
+    fmpz_mat_mul(lattice_part.raw(), mu.raw(), reduced.raw());
+    flint::FmpzMat row(1, n);
+    fmpz_set(fmpz_mat_entry(row.raw(), 0, 0), target.raw());
+    fmpz_mat_sub(row.raw(), row.raw(), lattice_part.raw());
+    out = std::move(row);
+}
+
+}  // namespace
+
+bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
+                                       const Order& order) noexcept {
+    CyclotomicGaloisImages next;
+    const NumberField* field = order.parent();
+    if (field == nullptr || !order.has_basis()) {
+        return false;
+    }
+    next.order = order;
+    next.initialized = true;
+    const nf_struct* raw = field->raw_flint_field();
+    if (raw == nullptr) {
+        return false;
+    }
+    const slong n = field->degree();
+    flint::FmpzPoly f;
+    if (n < 2 || !fmpz_is_one(fmpq_poly_denref(raw->pol))) {
+        out = std::move(next);
+        return true;
+    }
+    flint::fmpq_poly_get_numerator(flint::FmpzPolyRef(f),
+                                   flint::FmpqPolyConstRef(raw->pol));
+    if (fmpz_poly_degree(f.raw()) != n ||
+        !fmpz_is_one(fmpz_poly_lead(f.raw()))) {
+        out = std::move(next);
+        return true;
+    }
+    flint::Fmpz discriminant;
+    fmpz_poly_discriminant(discriminant.raw(), f.raw());
+    if (fmpz_is_zero(discriminant.raw())) {
+        return false;
+    }
+
+    // Order bound (Hecke _order_bound): gcd of n and the root counts of f
+    // modulo unramified primes.  The prime with the fewest positive root
+    // count is kept for the lifting.
+    slong bound = n;
+    ulong lift_prime = 0;
+    slong lift_roots = n + 1;
+    ulong p = kOrderBoundFirstPrime;
+    for (slong tested = 0; tested < kOrderBoundPrimes && bound != 1;) {
+        p = n_nextprime(p, 1);
+        if (fmpz_fdiv_ui(discriminant.raw(), p) == 0) {
+            continue;
+        }
+        ++tested;
+        const slong roots = root_count_mod_p(f, p);
+        if (roots > 0) {
+            bound = static_cast<slong>(
+                    n_gcd(static_cast<ulong>(bound),
+                          static_cast<ulong>(roots)));
+            if (roots < lift_roots) {
+                lift_roots = roots;
+                lift_prime = p;
+            }
+        }
+    }
+    if (bound == 1 || lift_prime == 0) {
+        out = std::move(next);
+        return true;
+    }
+
+    // Roots of f modulo the lifting prime: a = the image of x modulo
+    // P = (p, x - a), the others candidate images of x.
+    p = lift_prime;
+    std::vector<ulong> roots;
+    {
+        flint::NmodPoly reduced(p);
+        flint::NmodPolyFactor factors;
+        fmpz_poly_get_nmod_poly(reduced.raw(), f.raw());
+        nmod_poly_roots(factors.raw(), reduced.raw(), 0);
+        for (slong i = 0; i < factors.raw()->num; ++i) {
+            const nmod_poly_struct* linear = factors.raw()->p + i;
+            if (nmod_poly_degree(linear) != 1) {
+                return false;
+            }
+            // linear = x + c, root -c.
+            const ulong c = nmod_poly_get_coeff_ui(linear, 0);
+            roots.push_back(c == 0 ? 0 : p - c);
+        }
+    }
+    if (roots.size() < 2) {
+        out = std::move(next);
+        return true;
+    }
+
+    flint::FmpzPoly derivative;
+    fmpz_poly_derivative(derivative.raw(), f.raw());
+    Element generator(*field);
+    Element derivative_at_x(*field);
+    Element inverse_derivative(*field);
+    {
+        flint::FmpqPoly derivative_q;
+        fmpq_poly_set_fmpz_poly(derivative_q.raw(), derivative.raw());
+        if (!generator.is_defined() || !generator.gen() ||
+            !derivative_at_x.is_defined() || !inverse_derivative.is_defined() ||
+            !derivative_at_x.set_fmpq_poly(
+                    flint::FmpqPolyConstRef(derivative_q)) ||
+            !inverse_derivative.invert(derivative_at_x)) {
+            return false;
+        }
+    }
+
+    const slong coefficient_bits = FLINT_ABS(fmpz_poly_max_bits(f.raw()));
+    const slong budget_bits = kFieldAutomorphismLiftBitsPerDegree * n *
+                    (n + coefficient_bits) + 64;
+    const slong prime_bits = static_cast<slong>(FLINT_BIT_COUNT(p));
+    std::vector<bool> found(roots.size(), false);
+    found[0] = true;
+    slong found_count = 1;
+    for (slong bits = 64; found_count < bound &&
+                          found_count < static_cast<slong>(roots.size());
+         bits *= 2) {
+        const slong capped_bits = bits < budget_bits ? bits : budget_bits;
+        const ulong k = static_cast<ulong>(
+                (capped_bits + prime_bits - 2) / (prime_bits - 1));
+        flint::Fmpz modulus;
+        fmpz_ui_pow_ui(modulus.raw(), p, k);
+        flint::Fmpz a;
+        fmpz_set_ui(a.raw(), roots[0]);
+        if (!hensel_lift_root(a, f, derivative, p, modulus)) {
+            return false;
+        }
+        // P^k in Z[x], power coordinates: p^k and x^j - a^j (Hensel.jl
+        // _get_basis for the factor x - a).
+        flint::FmpzMat basis(n, n);
+        fmpz_set(fmpz_mat_entry(basis.raw(), 0, 0), modulus.raw());
+        flint::Fmpz power;
+        fmpz_one(power.raw());
+        for (slong j = 1; j < n; ++j) {
+            fmpz_mul(power.raw(), power.raw(), a.raw());
+            fmpz_smod(power.raw(), power.raw(), modulus.raw());
+            fmpz_neg(fmpz_mat_entry(basis.raw(), j, 0), power.raw());
+            fmpz_one(fmpz_mat_entry(basis.raw(), j, j));
+        }
+        flint::FmpzLll lll;
+        ::fmpz_lll(basis.raw(), nullptr, lll.raw());
+        flint::FmpzMat inverse(n, n);
+        flint::Fmpz inverse_den;
+        if (fmpz_mat_inv(inverse.raw(), inverse_den.raw(), basis.raw()) ==
+            0) {
+            return false;
+        }
+        flint::Fmpz scale;
+        fmpz_poly_evaluate_fmpz(scale.raw(), derivative.raw(), a.raw());
+        for (std::size_t i = 1; i < roots.size(); ++i) {
+            if (found[i]) {
+                continue;
+            }
+            flint::Fmpz root;
+            fmpz_set_ui(root.raw(), roots[i]);
+            if (!hensel_lift_root(root, f, derivative, p, modulus)) {
+                return false;
+            }
+            // f'(x) beta = f'(a) r modulo P^k.
+            flint::Fmpz target;
+            fmpz_mul(target.raw(), scale.raw(), root.raw());
+            fmpz_smod(target.raw(), target.raw(), modulus.raw());
+            flint::FmpzMat row(0, 0);
+            round_against_basis(row, basis, inverse, inverse_den, target);
+            flint::FmpqPoly numerator;
+            for (slong j = 0; j < n; ++j) {
+                fmpq_poly_set_coeff_fmpz(numerator.raw(), j,
+                                         fmpz_mat_entry(row.raw(), 0, j));
+            }
+            Element candidate(*field);
+            Element image(*field);
+            FieldHom hom(*field, *field);
+            if (!candidate.is_defined() || !image.is_defined() ||
+                !hom.is_defined() ||
+                !candidate.set_fmpq_poly(
+                        flint::FmpqPolyConstRef(numerator)) ||
+                !image.multiply(candidate, inverse_derivative)) {
+                return false;
+            }
+            // set_generator_image keeps the map only when f(image) = 0
+            // exactly; any other outcome leaves this root for a higher
+            // precision.
+            if (image.equal(generator) || !hom.set_generator_image(image)) {
+                continue;
+            }
+            OrderHom order_hom(next.order, next.order);
+            flint::FmpzMat matrix(0, 0);
+            if (!order_hom.is_defined() ||
+                !order_hom.set_field_homomorphism(hom) ||
+                !order_hom.image_matrix(matrix)) {
+                return false;
+            }
+            next.image_matrices.emplace_back(std::move(matrix));
+            found[i] = true;
+            ++found_count;
+        }
+        if (capped_bits == budget_bits) {
+            break;
+        }
+    }
+
     next.available = !next.image_matrices.empty();
     out = std::move(next);
     return true;

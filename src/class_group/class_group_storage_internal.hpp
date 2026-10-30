@@ -51,6 +51,12 @@ inline constexpr slong kLargeFieldRelationSearchMinDegree = 30;
 // cost more on two of the six degree 20 fields with a smaller bound
 // (psi_41, psi_132).
 inline constexpr slong kCappedGaloisImageMaxDegree = 20;
+
+// Smallest field degree at which the grh small-field attempt adds Galois
+// images on a field not defined by Phi_n or psi_n
+// (ClassGroupRelationSearchAccess::small_field_galois_images), the same
+// floor as the Phi_n and psi_n route (prepare_cyclotomic_galois_images).
+inline constexpr slong kSmallFieldGaloisImageMinDegree = 4;
 inline constexpr slong kCappedRealCyclotomicGaloisImageMaxDegree = 18;
 inline constexpr ulong kCappedGaloisImageMinFactorBaseBound = 300;
 
@@ -722,6 +728,17 @@ struct ClassGroupContextStorage {
     // on first use for the order the relation search runs on
     // (relation_candidate.cpp, the Galois-image step).
     CyclotomicGaloisImages cyclotomic_galois_images;
+    // Automorphism data of a field not defined by Phi_n or psi_n
+    // (prepare_field_automorphism_images), built on first use while
+    // small_field_galois_images_enabled is set, for the Galois-image step
+    // of the grh small-field attempt (relation_candidate.cpp).
+    CyclotomicGaloisImages small_field_galois_images;
+    // Set by the LLL route (ClassGroupContext::run_lll_relation_route_) for
+    // the duration of a route call on the first attempt of a grh class/unit
+    // transaction on its small-field base (ClassUnitTransactionContext::
+    // grh_small_field_attempt), and only there; see
+    // ClassGroupRelationSearchAccess::small_field_galois_images.
+    bool small_field_galois_images_enabled = false;
     // Galois-image relations stored in the relation matrix of this context
     // (relation_candidate.cpp, the Galois-image step), and those of them
     // stored without raising the modular rank (kernel images; those
@@ -817,6 +834,8 @@ struct ClassGroupContextStorage {
         invalidate_reduced_relation_kernel();
         retired_presentation.clear();
         cyclotomic_galois_images.clear();
+        small_field_galois_images.clear();
+        small_field_galois_images_enabled = false;
         galois_image_relations = 0;
         galois_image_kernel_relations = 0;
         galois_image_capped_kernel_relations = 0;
@@ -1269,6 +1288,45 @@ public:
         return context.ensure_private_storage_()
                 ? &context.private_storage_->cyclotomic_galois_images
                 : nullptr;
+    }
+
+    // The automorphism data for the Galois images of the grh small-field
+    // attempt (ClassGroupContextStorage::small_field_galois_images) when
+    // that step is enabled on `context` and the order is of degree at
+    // least kSmallFieldGaloisImageMinDegree, built on first use for
+    // `order`; nullptr otherwise, or when building it failed (the search
+    // then adds no images).
+    static CyclotomicGaloisImages* small_field_galois_images(
+            ClassGroupContext& context,
+            const Order& order) noexcept {
+        if (context.private_storage_ == nullptr ||
+            !context.private_storage_->small_field_galois_images_enabled ||
+            order.degree() < kSmallFieldGaloisImageMinDegree) {
+            return nullptr;
+        }
+        CyclotomicGaloisImages& images =
+                context.private_storage_->small_field_galois_images;
+        if (!images.initialized || !images.order.has_same_data(order)) {
+            if (!prepare_field_automorphism_images(images, order)) {
+                images.clear();
+                images.order = order;
+                images.initialized = true;
+            }
+        }
+        return images.available ? &images : nullptr;
+    }
+
+    // Enables or disables the Galois images of the grh small-field attempt
+    // on `context`; see ClassGroupContextStorage::
+    // small_field_galois_images_enabled.
+    static bool set_small_field_galois_images_enabled(
+            ClassGroupContext& context,
+            bool enabled) noexcept {
+        if (!context.ensure_private_storage_()) {
+            return false;
+        }
+        context.private_storage_->small_field_galois_images_enabled = enabled;
+        return true;
     }
 
     static ReducedIdealLatticeCache* native_post_finite_reduced_lattices(
