@@ -1220,8 +1220,10 @@ odd-period exits, ``u = (a + D*b)/q`` and ``v = (c - a - b)/q``, the
 the partial-quotient matrices; PARI's ``quadunit`` (lines 475-518) calls it
 for discriminants of at least ``2000000`` and the basecase below that.  The
 nonmaximal-conductor branch of ``quadunit`` (lines 492-516), which raises the
-maximal-order unit to the index from ``quadunitindex``, is not ported: Silex
-rejects nonmaximal orders instead (see Runtime checks).
+maximal-order unit to the index from ``quadunitindex``, is not ported.  For a
+nonmaximal order Silex instead computes this unit for the maximal order and
+takes the unit group of the order as a kernel, following Hecke (see Unit
+groups of non-maximal orders below).
 
 Presentation map.  With ``D = b^2 - 4*c = f^2*d`` and ``d`` squarefree, a root
 ``theta`` satisfies ``(2*theta + b)^2 = D``, so
@@ -1248,9 +1250,12 @@ maximal order is claimed.
 Runtime checks.  Together these establish that the result is a non-torsion
 unit of the maximal order; none of them certifies that it is fundamental.
 
-* The order is maximal: ``OrderUnitGroup::compute`` returns failure unless
-  ``order.is_maximal()`` (``src/order_unit/compute.cpp:3496``); the equation
-  order of a nonmaximal ``Z[theta]`` is rejected.
+* The order is maximal: ``OrderUnitGroup::compute`` runs this routine only
+  when ``order.is_maximal()`` (``src/order_unit/compute.cpp:4819``).  For any
+  other order of a real quadratic field it computes the maximal order and its
+  proven unit group by this routine, then calls
+  ``compute_from_maximal_order_units`` (see Unit groups of non-maximal orders
+  below).
 * The divisions in the coefficient reconstruction are checked to be exact
   (``src/unit/unit.cpp:431-459``).
 * The unit has norm ``+1`` or ``-1``, tested exactly in integers as a norm
@@ -3413,7 +3418,10 @@ lies in ``O``.  The source-backed alternative is the exact sequence
 ``1 -> O^x -> O_K^x -> (O_K/f)^x / (O/f)^x`` for the conductor ``f``, so
 that ``O^x`` is the kernel of the map from ``O_K^x``, used by Hecke v0.38.6
 ``_unit_group_non_maximal`` (``PicardGroup.jl`` under
-``src/NumFieldOrd/NfOrd``); it is a planned follow-up.
+``src/NumFieldOrd/NfOrd``).  Silex implements that sequence as
+``OrderUnitGroup::compute_from_maximal_order_units`` (see Unit groups of
+non-maximal orders below); the saturation step described here does not call
+it.
 
 The legacy factor-base honesty search tests principal witnesses directly in
 order coordinates.  PARI 2.17.3
@@ -3689,6 +3697,102 @@ verifies a principal generator for every factor-base ideal, and only then
 publishes the identity relation lattice.  The exceptional route does not
 change the generic restart policy, certification labels, or failure-atomic
 publication contract.
+
+Unit groups of non-maximal orders
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``OrderUnitGroup::compute_from_maximal_order_units`` in
+``src/order_unit/non_maximal.cpp`` computes the unit group of an order ``O``
+from a ``proven`` unit group of the maximal order ``O_K`` of the same field,
+in any degree.  It uses the exact sequence
+``1 -> O^x -> O_K^x -> (O_K/F)^x / (O/F)^x`` for the conductor ``F`` of ``O``
+in ``O_K``, so ``O^x`` is the kernel of the map from ``O_K^x``.  The input
+must be set, ``proven``, on an ``is_maximal()`` order of the same field that
+contains ``O``; any other input fails.  Every later step is exact integer or
+ideal arithmetic with verified residue discrete logarithms, and the result is
+published ``proven``.  ``OrderUnitGroup::compute`` uses this route for orders
+of real quadratic fields that are not known to be maximal.  Failure leaves
+the output unchanged.
+
+Source.  Hecke v0.38.6 ``src/NumFieldOrd/NfOrd/PicardGroup.jl``:
+``unit_group_non_maximal`` (line 24), ``OO_mod_F_mod_O_mod_F`` (line 55) and
+``_unit_group_non_maximal`` (line 133); Kluners and Pauli, *Computing residue
+class rings and Picard groups of orders*, Algorithm 8.1.  The quotient
+``(O_K/F)^x / (O/F)^x`` is the direct sum over the primes ``p`` of ``O``
+containing ``F`` of ``prod_{q | p} (O_K/q^(v_q(F O_K)))^x`` modulo the image
+of ``(O/p^m)^x``, where ``m = max ceil(v_q(F O_K) / v_q(p O_K))`` over those
+``q`` (``PicardGroup.jl`` lines 85-93).  The generators of ``(O/p^m)^x`` are
+those of Hecke ``_multgrp_mod_pv(p, m, p^m; method = :quadratic)``
+(``ResidueRingMultGrp.jl`` line 116): a primitive element of ``O/p``
+(``_primitive_element_mod_p``, line 209) and the generators of
+``(1 + p)/(1 + p^m)`` from the quadratic steps
+``(1 + p^k)/(1 + p^min(2k, m))``, ``k = 1, 2, 4, ...``
+(``_iterative_method``, lines 263-330; ``_quadratic_method``, line 437).  The
+groups ``(O_K/q^e)^x`` and their discrete logarithms are the port of
+``ResidueRingMultGrp.jl`` in ``src/residue_ring/unit_group.cpp``, whose header
+lists its lineage and deviations.
+
+Deviations from Hecke in ``non_maximal.cpp``:
+
+* Residue field of ``O`` at ``p``.  As in Hecke, ``O/p`` is the quotient of
+  ``O`` by the HNF basis of ``p`` (``quo(O, p)``).  The primitive element is
+  the first in a fixed order (``SmallDigitVectors`` on the coordinates where
+  the HNF of ``p`` has the pivot ``p``) instead of a random draw, with Hecke's
+  test ``x^((N(p) - 1)/l) != 1`` for every prime ``l | N(p) - 1``.  The order
+  covers every residue class and never yields the zero vector, so the search
+  ends.
+* Generators of ``(1 + p^k)/(1 + p^min(2k, m))``.  Hecke takes the Smith
+  generators ``1 + x`` of ``p^k/p^min(2k, m)``; Silex takes ``1 + b`` for the
+  HNF basis ``b`` of ``p^k``.  Both sets generate the same subgroup, which is
+  all ``OO_mod_F_mod_O_mod_F`` uses, and the tame generator is not raised to
+  the exponent of ``(1 + p)/(1 + p^m)``, a power of the rational prime under
+  ``p`` and so coprime to ``N(p) - 1``.  The quotient group, and so the
+  kernel, is the same.
+* Kernel.  Hecke forms each local quotient, the map from ``O_K^x`` to their
+  direct sum, its kernel and the kernel's Smith form.  Silex takes one HNF of
+  the stacked lattice ``[U | I; S | 0]``, with ``U`` the discrete logarithms
+  of the ``O_K`` units (free generators, then the torsion generator) and
+  ``S`` the discrete logarithms of the ``(O/p^m)^x`` generators together with
+  the relations of each ``(O_K/F_p)^x``.  The rows whose left block vanishes
+  are the exponent vectors of ``O^x``.  The published free generators are the
+  HNF rows of that kernel, ``prod u_j^(e_j) zeta^t`` with ``t`` reduced
+  modulo ``d``, kept in factored form without lattice reduction.  The torsion
+  of ``O`` is computed again by ``set_units`` and must have the order ``w/d``
+  that the kernel's last pivot ``d`` predicts.
+* Units of ``O_K``.  Hecke uses the explicit unit group of ``O_K``.  Silex
+  evaluates each factored free generator once to an element of ``O_K`` for
+  its discrete logarithms.
+* Fail closed.  Every step returns false, leaving the output unchanged, where
+  Hecke would raise.  This includes a prime ``q`` of ``O_K`` over ``F``
+  without a residue polynomial (``q`` over an index divisor of a
+  polynomial-defined field, as for every prime over the conductor of a
+  non-maximal equation order), where Hecke's ``ResidueField(O_K, q)`` also
+  covers index divisors.
+
+Deviations in ``src/residue_ring/unit_group.cpp`` that this route reaches:
+
+* Primitive root.  Hecke ``_primitive_element_mod_p`` draws random elements
+  of ``O/p``.  Silex tries order elements in the ``SmallDigitVectors`` order
+  (the nonzero vectors of ``[0, p)^n`` by increasing largest digit) with the
+  same primitivity test, so results are reproducible.  Small vectors such as
+  ``1 + w_1`` come early, where counting in base ``p`` would first try the
+  ``p - 1`` rational integers, none of them primitive when the residue degree
+  is above one.  The order covers all of ``[0, p)^n``, so the search ends.
+* Discrete logarithm in ``(O/p)^x``.  Hecke scans powers when ``q - 1 < 11``
+  and otherwise runs Pohlig-Hellman with ``baby_step_giant_step``
+  (``ResidueRingMultGrp.jl`` line 716) in each subgroup of prime order
+  ``l``.  Silex always runs Pohlig-Hellman, with ``m = isqrt(l) + 1``, baby
+  steps ``g^0, ..., g^m`` and giant factor ``g^(-m)`` as in Hecke.  The
+  baby-step table is built once per ``l`` and kept for every digit of that
+  ``l``, as Hecke's ``big_step_cache`` does within one call; it is a sorted
+  array searched by bisection instead of a hash map, and it is held only for
+  one discrete logarithm.  A lookup miss fails closed, and equal keys are
+  equal residues, so a false match cannot occur.  As a memory bound with no
+  Hecke counterpart, when the table would hold more than ``2^22`` residue
+  coefficients (``kMaxBabyStepCoefficients``, about ``sqrt(l) * f > 2^22``
+  for residue degree ``f``) the digit is found by a scan of the ``l`` powers
+  instead, at cost ``O(l)``.  Every route returns the same logarithm, the
+  unique digit in ``[0, l)``.
 
 Factored elements and analytic products
 ---------------------------------------
