@@ -284,7 +284,12 @@ Changed
   four to eight, no attempt that publishes needs more than five such
   extractions.  Every route still publishes only through the same ``grh``
   validation, so the stop changes which existing route publishes, never a
-  published class group, regulator or unit rank.  Only
+  published class group, regulator or unit rank.  The radius of the
+  regulator enclosure, the generators and the units may differ between
+  routes.  An input whose first attempt would have published after more
+  than eight such extractions now runs the retry and then the
+  minimum-size fallback, and if both fail it reports the failure of a
+  transaction without the small-field attempt.  Only
   ``simplest_quartic_t10`` reaches the stop: its output is unchanged, and
   in callgrind instruction counts (``Ir`` only; busy machine, no wall-time
   claim) its transaction is 0.434 and the whole process 0.503 of the

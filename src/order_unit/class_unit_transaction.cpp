@@ -799,9 +799,12 @@ bool compute_class_unit_transaction(
         // route (the radius of the regulator enclosure may, as it depends
         // on the units found).  The class generators and fundamental units
         // are representatives and may differ between routes, all equally
-        // valid.  The only cost risk is an attempt that would have reached
-        // full rank and published after more than K below-rank extractions:
-        // it now pays the retry, and possibly the fallback.  On the degree
+        // valid.  The only risk is an attempt that would have reached full
+        // rank and published after more than K below-rank extractions: it
+        // now pays the retry, and possibly the fallback, and if both of
+        // those fail the transaction reports the fallback's failure, that
+        // is, the outcome of a transaction without the small-field attempt,
+        // where the old code would have published.  On the degree
         // 4 to 8 grh corpus rows measured, the longest such run on an
         // attempt that publishes is 5.
         CyclotomicGaloisImages galois_images;
