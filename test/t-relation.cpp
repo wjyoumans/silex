@@ -854,7 +854,9 @@ void check_screen_matches_ideal_fallback(ScreenFallbackCounts& counts,
                                          bool norm_bounded = false,
                                          bool retain_one_split = false) noexcept {
     assert(order.is_maximal());
-    assert(!order.is_equation_order());
+    // The retained-split base also runs on equation orders, the form of the
+    // production imaginary quadratic fields (x^2 - x + c).
+    assert(retain_one_split || !order.is_equation_order());
     silex::NumberField field(*order.parent());
     const slong n = order.degree();
 
@@ -1177,6 +1179,27 @@ int test_non_equation_maximal_screen_matches_ideal_fallback() {
                bounded.uncovered_nonsmooth);
         // The relation-search entry points accept those elements as
         // alpha / g, through the full and the deferred path alike.
+        assert(bounded.split_conjugate_divided ==
+               bounded.uncovered_nonsmooth);
+        assert(bounded.split_conjugate_divided_deferred ==
+               bounded.uncovered_nonsmooth);
+    }
+    for (const slong c : {2, 6}) {
+        // x^2 - x + c (discriminants -7 and -23) is an equation order that
+        // is maximal: the production imaginary quadratic form, whose
+        // residues take the coordinate-polynomial and linear-root branch.
+        const slong coefficients[] = {c, -1, 1};
+        silex::NumberField field = field_from_coefficients(coefficients, 3);
+        silex::Order equation = silex::test::equation_order(field);
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(equation));
+        assert(maximal.is_equation_order());
+        ScreenFallbackCounts bounded;
+        check_screen_matches_ideal_fallback(bounded, maximal, 30, 6, 2, true,
+                                            true);
+        assert(bounded.uncovered_nonsmooth > 0);
+        assert(bounded.uncovered_nonsmooth_handled ==
+               bounded.uncovered_nonsmooth);
         assert(bounded.split_conjugate_divided ==
                bounded.uncovered_nonsmooth);
         assert(bounded.split_conjugate_divided_deferred ==

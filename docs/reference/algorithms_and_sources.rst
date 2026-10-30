@@ -2433,6 +2433,24 @@ identifies the lattice with the product.  If the builder declines or a check
 fails, the witness step uses the earlier ideal-arithmetic route, so the
 proven statement is unchanged.
 
+The relation search over the oriented imaginary quadratic base keeps one
+prime ``P`` of each split ``p`` and omits its conjugate ``P'``.  On a maximal
+order of degree 2, a prime ``P`` over ``p`` with ``e = f = 1`` leaves
+``e f = 1`` for the rest, since the ``e f`` over ``p`` sum to the degree
+(Cohen, GTM 138, Section 4.8), so ``p O = P P'`` with ``P' != P`` (Cohen,
+GTM 138, Proposition 5.1.4 for quadratic fields).  A candidate ``alpha``
+whose only ``p``-valuation the base cannot carry is ``k = v_{P'}(alpha) > 0``
+is accepted as ``alpha / p^k``: since ``(p^k) = P^k P'^k`` and ``p`` is prime
+to every other base prime, ``(alpha / p^k) = P^(v_P(alpha) - k)`` times the
+other base primes unchanged, so the row has exponent ``v_P(alpha) - k`` at
+``P`` and the stored generator is ``alpha / p^k``.  The valuation
+``v_P(alpha)`` comes from the exact residue test.  The negative exponent
+at the kept prime follows the reference ``buch1.c:sub_fact/add_fact``, where
+the omitted conjugate is the negative exponent of the kept prime.  The row
+is the factorization of the fractional principal ideal of the stored
+generator, so the existing fractional-ideal relation checks apply
+unchanged.  Elements that are not smooth are still rejected.
+
 The reduction of the very large binary quadratic forms that the proven
 imaginary quadratic witness step produces (forms of more than 9000 bits)
 is a port of the recursive fast reduction of PARI 2.17.3

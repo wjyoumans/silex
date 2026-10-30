@@ -12787,8 +12787,8 @@ bool ClassGroupContext::try_append_integral_generator_relation_(
         return false;
     }
     if (use_associate_index && relations_.length() == stored_index + 1) {
-        // Record the stored generator for the associate pre-check.  A
-        // failure here only leaves it unrecorded.
+        // Record the candidate's integral coordinates and norm for the
+        // associate pre-check.  A failure here only leaves it unrecorded.
         detail::GeneratorAssociateIndex& associates =
                 private_storage_->generator_associates;
         detail::GeneratorAssociateEntry entry;
