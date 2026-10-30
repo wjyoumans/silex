@@ -145,6 +145,16 @@ Added
 
 Changed
 -------
+- The degree-one saturation candidate search computes the index of the order
+  in the equation order once per auxiliary-prime scan instead of rebuilding
+  the equation order for every candidate prime.  The same auxiliary primes
+  are rejected as index divisors, so candidates and results are unchanged:
+  the 184 ``grh`` rows and the 179 ``proven`` rows that finish on both
+  builds (five time out on both) give identical outputs with timing keys
+  removed.  Callgrind instruction counts of the class/unit transaction,
+  ``grh`` mode (no timing): ``pure_x6_minus_3`` 12.9% fewer,
+  ``pure_x4_minus_3`` 8.1% fewer and ``simplest_cubic_a12`` 1.1% fewer; no
+  row gains more than 0.0002%.
 - The first root isolation of an ``EmbeddingContext`` above 32 bits now
   isolates the roots at 32 bits with FLINT ``arb_fmpz_poly_complex_roots``,
   refines them to the requested precision from those roots with the
