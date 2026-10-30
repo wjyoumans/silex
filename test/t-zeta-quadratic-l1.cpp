@@ -1170,6 +1170,26 @@ void check_stepping_matches_direct(const StepComparisonCase& c) {
     }
 }
 
+// Bit-identity lock for a many-chi=0 row: the midpoint of the 64-bit
+// enclosure of L(1, chi_D), D = -38798760, as odd mantissa * 2^exponent.  The
+// reference was taken from the output of main at the time of writing (a
+// regression lock, not an independent oracle; the independent check is
+// h(D) = 2048 above).  It catches a later side effect in plan() before the
+// retry index, which the stepped-vs-direct comparison would tolerate within
+// its radius bounds.
+void check_midpoint_lock() {
+    sflint::Fmpz d;
+    sflint::fmpz_set_si(sflint::FmpzRef(d), -38798760);
+    sflint::Arb value;
+    assert(silex::detail::quadratic_dirichlet_l1(
+            sflint::ArbRef(value), sflint::FmpzConstRef(d), 64));
+    sflint::Fmpz mantissa;
+    sflint::Fmpz exponent;
+    arf_get_fmpz_2exp(mantissa.raw(), exponent.raw(), arb_midref(value.raw()));
+    assert(sflint::fmpz_equal_si(mantissa, 4763548959542362515L));
+    assert(sflint::fmpz_equal_si(exponent, -62));
+}
+
 // Sixteen fundamental discriminants from -1019 to about 1e12 at 64 to 192
 // bits.  The cases that take more than about a second are the slow cases
 // below, kSlowStepCases (see main).
@@ -1186,6 +1206,7 @@ void check_stepping_before_after() {
     for (const StepComparisonCase& c : fast_cases) {
         check_stepping_matches_direct(c);
     }
+    check_midpoint_lock();
     // h(-38798760) = 2048, taken from an independent, certified
     // class-group computation.
     sflint::Arb value;
