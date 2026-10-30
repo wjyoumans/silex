@@ -6169,7 +6169,9 @@ int test_factor_mod_prime_matches_flint_order() {
 // factor_mod_prime on binomials b x^n + a against fmpz_mod_poly_factor:
 // the same factors, exponents and order.  Covers p dividing n, p dividing a
 // (a = 0 modulo p), b != 1, p = 2 and 3, and degrees on both sides of the
-// word-loop boundary 5 * bits(p) + n <= 75.
+// word-loop boundary 5 * bits(p) + n <= 75: for each prime n runs from 2 to
+// one past the boundary degree, so p = 2 and 3 (boundary 65) reach the
+// equal-degree splits of large degree and many factors.
 int test_factor_mod_prime_binomials_match_flint_order() {
     flint_rand_t state;
     flint_rand_init(state);
@@ -6180,7 +6182,9 @@ int test_factor_mod_prime_binomials_match_flint_order() {
         fmpz_set_ui(p.raw(), prime);
         sflint::FmpzModCtx ctx(p.raw());
         sflint::FmpzModPoly f(ctx);
-        for (slong n = 2; n <= 24; ++n) {
+        const slong last_degree =
+            75 - 5 * static_cast<slong>(fmpz_bits(p.raw())) + 1;
+        for (slong n = 2; n <= last_degree; ++n) {
             // Constants: 0 (p | a), +-1, small values, random ones.
             const ulong constants[] = {0,
                                        1,

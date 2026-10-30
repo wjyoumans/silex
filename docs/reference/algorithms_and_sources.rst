@@ -857,8 +857,18 @@ distinct irreducible factors of degree ``i``.  Cohen assumes ``v``
 squarefree; the multiplicities of a non-squarefree ``v`` come from removing
 each ``g`` to its full multiplicity, which is FLINT's extension, not Cohen's.  The Frobenius powers, gcds and
 divisions are ``nmod_poly`` word arithmetic; each ``g`` is the same monic
-polynomial in either arithmetic and is split by FLINT
-``fmpz_mod_poly_factor_equal_deg`` exactly as there.  Other primes call
+polynomial in either arithmetic.  For a binomial ``v = x^n + c`` the power
+``x^(p^i) mod v`` is a single term, ``t x^e``, so step ``i`` raises that
+term to the ``p``-th power in closed form instead of running a modular
+power.  A ``g`` of step ``i > 1`` with ``deg g > i`` (more than one
+factor of degree ``i``) is split by FLINT
+``fmpz_mod_poly_factor_equal_deg_with_frob`` on ``(x^p mod v) mod g``, which
+is the polynomial FLINT 3.6.0 ``fmpz_mod_poly_factor_equal_deg`` computes
+itself; every other ``g`` is split by
+``fmpz_mod_poly_factor_equal_deg``.  The factors and their order are those of
+``fmpz_mod_poly_factor``.  That function is not documented in FLINT 3.6.0;
+the tests ``test_factor_mod_prime_*_match_flint_order`` pin the behavior and
+the choice needs a re-check at a FLINT upgrade.  Other primes call
 ``fmpz_mod_poly_factor``.
 
 Valuations at primes of a maximal order that have no Kummer quotient map
