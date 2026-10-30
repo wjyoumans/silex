@@ -136,8 +136,12 @@ Changed
   eight first runs on a smaller factor base: the GRH bound raised to PARI's
   ``nthideal`` of the degree and to the proven generation requirement, with
   no minimum number of prime ideals, as PARI 2.17.3 ``Buchall_param`` sizes
-  its base.  The attempt may use at most as many relations as the
-  minimum-size base has prime ideals; if it does not publish, the
+  its base.  The attempt may use at most ``max(L, 2 KC + 2 RU + 5)``
+  relations, where ``KC`` and ``L`` are the numbers of prime ideals in the
+  smaller and the minimum-size base and ``RU = r1 + r2`` (PARI 2.17.3
+  ``buch2.c`` line 3905 stops its small-norm relation search at
+  ``2 KC + 2 RU + 5`` relations), and each LLL slice may test at most eight
+  candidates per budgeted relation, a measured Silex budget; if it does not publish, the
   transaction runs on the minimum-size base exactly as before and reports
   only that run's outcome (stage timings and profile counters after a
   fallback include the attempt).  See :doc:`../reference/algorithms_and_sources`.  On 68
@@ -194,6 +198,17 @@ Changed
   ``pure_x4_minus_3`` by 32%, ``pure_x8_minus_5`` by 28%,
   ``quartic_disc1208000`` by 19%, ``random_d4_h16_s59`` by 17% and
   ``pure_x5_minus_7`` by 6.5%.
+  Raising the attempt's relation budget from ``L`` to the reference count
+  above was measured on 112 ``grh`` rows (the 56 rows of degree four to
+  eight, rows of degree one to three and controls) against commit
+  3222ddcf: every published class group, unit rank, regulator,
+  certification and generation record is the same.  Five rows that fell
+  back now publish on the smaller base, so their presentation and factor
+  base bound differ (and on ``pure_x8_minus_5`` the regulator radius):
+  ``random_d3_h16_s48``, ``pure_x5_minus_7``, ``pure_x8_minus_5``,
+  ``quartic_disc1208000`` and ``random_d4_h16_s59``.  Their callgrind Ir
+  ratios are 0.748, 0.304, 0.777, 0.862 and 0.849; the other 107 rows
+  are within 0.002%.
   Inputs whose ``max_relations`` or candidate caps made such a ``grh`` run
   fail can now succeed when the smaller-base attempt completes within them.
 - A ``proven`` paired class/unit transaction of degree three or higher with a

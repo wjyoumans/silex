@@ -289,9 +289,10 @@ inline constexpr slong kGrhSmallFieldMaxDegree = 8;
 //
 // `base` is FactorBase::build_prime_ideal_norm_bounded(bound), every prime
 // ideal in it checked to have positive residue degree.
-// `fallback_base_length` is the number of prime ideals of the B_min base;
-// the attempt's relation budget (compute_class_unit_transaction).  The
-// requirement R, when computed, is kept for the transaction's builds.
+// `fallback_base_length` is the number of prime ideals of the B_min base,
+// the floor of the attempt's relation budget
+// (grh_small_field_relation_budget).  The requirement R, when computed, is
+// kept for the transaction's builds.
 struct GrhSmallFieldBase {
     bool selected = false;
     flint::Fmpz bound;
@@ -302,6 +303,34 @@ struct GrhSmallFieldBase {
     GenerationDifferentRoute requirement_route =
             GenerationDifferentRoute::none;
 };
+
+// Relation budget (max_relations) of the small-field attempt on a base of
+// `base_length` prime ideals, for a field of unit rank `unit_rank`:
+//   max(L_min, 2 KC + 2 RU + RELSUP),
+// where L_min is `fallback_base_length` (the prime ideals of the B_min
+// base), KC = `base_length`, RU = `unit_rank` + 1 and RELSUP = 5.  The
+// second term is the relation count up to which the reference keeps
+// collecting small-norm relations on its base (Buchall_param, buch2.c
+// 2.17.3:3905, RELSUP at :28, RU = R1 + R2 at :3785), the count Silex's
+// relation search uses for the same cutoff (relation_search_driver.cpp,
+// small_norm_relation_cap); the floor L_min keeps every budget at least
+// the minimum-size base's prime-ideal count.
+slong grh_small_field_relation_budget(slong base_length,
+                                      slong fallback_base_length,
+                                      slong unit_rank) noexcept;
+
+// Candidates the small-field attempt may test in one relation search
+// slice, per relation of its relation budget.  This is a Silex resource
+// budget, not a reference rule: it bounds the work of an attempt whose
+// candidates keep failing on a small base, independently of the caller's
+// max_candidates.  On the measured degree-two to degree-eight grh rows a
+// slice used at most 4.13 candidates per budgeted relation.
+inline constexpr slong kGrhSmallFieldCandidatesPerRelation = 8;
+
+// Candidate budget (max_candidates) of the small-field attempt:
+// kGrhSmallFieldCandidatesPerRelation times `relation_budget`, WORD_MAX if
+// that overflows.
+slong grh_small_field_candidate_budget(slong relation_budget) noexcept;
 
 // `out` is the GRH generation bound min(BDF, Bach) (Bach's alone when the
 // BDF criterion cannot be computed or decided), doubled until the

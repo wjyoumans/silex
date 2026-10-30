@@ -7,6 +7,7 @@
 #include <silex/zeta.hpp>
 
 #include "class_group/class_group_certification_internal.hpp"
+#include "order_unit/class_unit_transaction_internal.hpp"
 #include "test_hook_access.hpp"
 #include "test_support.hpp"
 
@@ -2528,6 +2529,109 @@ int test_imaginary_quadratic_grh_lowered_cutoff_boundary() {
 
 }  // namespace
 
+// The grh small-field attempt's budgets
+// (grh_small_field_relation_budget, grh_small_field_candidate_budget):
+// max(L_min, 2 KC + 2 RU + 5) relations, after reference buch2.c (2.17.3)
+// line 3905, and kGrhSmallFieldCandidatesPerRelation candidates per
+// budgeted relation.
+// On x^3 - 11x^2 - 5x + 16 (D = 97637, totally real) the small base has
+// KC = 17 prime ideals and the minimum-size base 22, so the budget is
+// 2 * 17 + 2 * 3 + 5 = 45 relations.  The old budget of 22 relations left
+// the attempt's relation matrix at rank 12 of 17 and forced the fallback
+// to the minimum-size bound 76; with 45 the transaction publishes on the
+// small base, bound 57, with the class group Z/2, unit rank 2, regulator
+// 48.17053361161202165175443634015178917283... and generation verified
+// (the base reaches the Zimmert-type generation bound 57).
+// GP 2.17: bnf = bnfinit(x^3 - 11*x^2 - 5*x + 16, 1); bnf.cyc; bnf.reg;
+// bnfcertify(bnf) (= 1).
+int test_grh_small_field_budget_completes_rank_deficient_cubic() {
+    namespace detail = silex::detail;
+    if (detail::grh_small_field_relation_budget(17, 22, 2) != 45 ||
+        detail::grh_small_field_relation_budget(5, 34, 2) != 34 ||
+        detail::grh_small_field_relation_budget(6, 49, 3) != 49 ||
+        detail::grh_small_field_relation_budget(4, 31, 1) != 31 ||
+        detail::grh_small_field_candidate_budget(45) !=
+                45 * detail::kGrhSmallFieldCandidatesPerRelation ||
+        detail::grh_small_field_candidate_budget(WORD_MAX / 2) != WORD_MAX) {
+        std::cerr << "grh small-field budgets: unexpected value\n";
+        return 1;
+    }
+
+    const slong coefficients[] = {16, -5, -11};
+    FieldSetup setup = setup_from_coefficients(coefficients, 3);
+    sflint::Fmpz minimum_bound;
+    detail::GrhSmallFieldBase small_field;
+    if (!detail::grh_factor_base_bound(minimum_bound, setup.maximal_order,
+                                       nullptr, nullptr, nullptr, nullptr,
+                                       &small_field) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 76) ||
+        !small_field.selected ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 57) ||
+        small_field.base.length() != 17 ||
+        small_field.fallback_base_length != 22) {
+        std::cerr << "grh small-field budgets: unexpected small base\n";
+        return 1;
+    }
+
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::grh)) {
+        std::cerr << "grh small-field budgets: options unavailable\n";
+        return 1;
+    }
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    if (!detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                audit) ||
+        !audit.final_result_published) {
+        std::cerr << "grh small-field budgets: transaction failed\n";
+        return 1;
+    }
+    sflint::Fmpz class_order;
+    if (!sflint::fmpz_equal_si(
+                sflint::FmpzConstRef(audit.policy.selected_factor_base_bound),
+                57)) {
+        std::cerr << "grh small-field budgets: not published on the small "
+                     "base\n";
+        return 1;
+    }
+    if (class_group.certification_status() != silex::CertificationMode::grh ||
+        units.certification_status() != silex::CertificationMode::grh) {
+        std::cerr << "grh small-field budgets: unexpected label\n";
+        return 1;
+    }
+    if (!class_group.order(sflint::FmpzRef(class_order)) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(class_order), 2) ||
+        class_group.invariant_count() != 1 || units.free_rank() != 2) {
+        std::cerr << "grh small-field budgets: unexpected group structure\n";
+        return 1;
+    }
+    // The small base reaches the Zimmert-type generation bound 57, so
+    // generation is proved here, as on the fallback base.
+    if (class_group.factor_base_generation_status() !=
+        silex::ProofState::verified) {
+        std::cerr << "grh small-field budgets: generation not verified\n";
+        return 1;
+    }
+    sflint::Arb reference;
+    const auto regulator = units.regulator();
+    if (::arb_set_str(reference.raw(),
+                      "48.170533611612021651754436340151789172835481841129 "
+                      "+/- 1e-45",
+                      128) != 0 ||
+        !regulator.has_value() ||
+        ::arb_overlaps(regulator->raw(), reference.raw()) == 0) {
+        std::cerr << "grh small-field budgets: unexpected regulator\n";
+        return 1;
+    }
+    return 0;
+}
+
 // A grh request of positive unit rank may take factor-base generation from
 // GRH: its base contains every prime ideal of norm at most the GRH bound
 // min(BDF, Bach) (Bach 1990, Thm 4; Belabas-Diaz y Diaz-Friedman 2008,
@@ -3545,6 +3649,7 @@ int main() {
     status |= test_imaginary_quadratic_grh_lowered_cutoff_boundary();
     status |= test_imaginary_quadratic_grh_refine_uses_exact_index();
     status |= test_grh_generation_below_minkowski_bound();
+    status |= test_grh_small_field_budget_completes_rank_deficient_cubic();
     status |= test_real_quadratic_h_gt_one_proven_saturation();
     status |= test_quintic_disc11119_proven_prepass_route();
     status |= test_real_quadratic_proven_saturation_aux_prime_above_1000();

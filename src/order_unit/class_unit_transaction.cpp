@@ -2,6 +2,7 @@
 #include "compute_internal.hpp"
 
 #include "../class_group/relation_search_driver_internal.hpp"
+#include "../class_group/relation_completion_scheduler_internal.hpp"
 #include "../class_group/relation_factor_base_plan_internal.hpp"
 #include "../factor_base/factor_base_internal.hpp"
 
@@ -509,6 +510,22 @@ const char* class_unit_stage_name(ClassUnitStage stage) noexcept {
     return "none";
 }
 
+slong grh_small_field_relation_budget(slong base_length,
+                                      slong fallback_base_length,
+                                      slong unit_rank) noexcept {
+    const slong reference_count = 2 * base_length + 2 * (unit_rank + 1) +
+            relation_search::kRelationSurplus;
+    return reference_count > fallback_base_length ? reference_count
+                                                  : fallback_base_length;
+}
+
+slong grh_small_field_candidate_budget(slong relation_budget) noexcept {
+    if (relation_budget > WORD_MAX / kGrhSmallFieldCandidatesPerRelation) {
+        return WORD_MAX;
+    }
+    return kGrhSmallFieldCandidatesPerRelation * relation_budget;
+}
+
 bool native_hnf_unit_strategy_for_signature(
         slong degree,
         slong unit_rank) noexcept {
@@ -635,9 +652,11 @@ bool compute_class_unit_transaction(
     ClassUnitAttemptOutcome outcome = ClassUnitAttemptOutcome::published;
     if (grh_small_field.selected) {
         // First attempt on the small-field base (GrhSmallFieldBase) under a
-        // relation budget: at most as many relations as the minimum-size
-        // base has prime ideals, so the attempt stays within the relation
-        // count a full-rank presentation on that base needs anyway.  Any
+        // relation budget (grh_small_field_relation_budget: the reference's
+        // small-norm relation count for the small base, and at least as
+        // many relations as the minimum-size base has prime ideals) and a
+        // per-slice candidate budget (grh_small_field_candidate_budget),
+        // each lowered to the caller's cap when that is smaller.  Any
         // failure of the attempt, budget or otherwise, discards it and runs
         // the transaction on the minimum-size base exactly as without the
         // attempt; only that run's outcome is reported.  The analytic
@@ -648,10 +667,17 @@ bool compute_class_unit_transaction(
                 flint::FmpzRef(audit.policy.selected_factor_base_bound),
                 flint::FmpzConstRef(grh_small_field.bound));
         ClassGroupComputeOptions small_field_options = transaction_options;
-        if (grh_small_field.fallback_base_length <
-            small_field_options.max_relations) {
-            small_field_options.max_relations =
-                    grh_small_field.fallback_base_length;
+        const slong relation_budget = grh_small_field_relation_budget(
+                grh_small_field.base.length(),
+                grh_small_field.fallback_base_length,
+                audit.policy.unit_rank);
+        if (relation_budget < small_field_options.max_relations) {
+            small_field_options.max_relations = relation_budget;
+        }
+        const slong candidate_budget =
+                grh_small_field_candidate_budget(relation_budget);
+        if (candidate_budget < small_field_options.max_candidates) {
+            small_field_options.max_candidates = candidate_budget;
         }
         outcome = run_class_unit_attempt(
                 units, class_group, order, grh_small_field.bound,

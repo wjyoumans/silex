@@ -2580,8 +2580,20 @@ smaller base is tried only when its bound, the largest of the GRH bound, the
 requirement and ``nthideal(N)``, is below the minimum-size bound above (the
 GRH bound doubled until the base has more than 20 prime ideals); it
 contains every prime ideal of norm at most that bound.  The attempt may use
-at most as many relations as the minimum-size base has prime ideals, or the
-requested ``max_relations`` if that is smaller.  If the attempt does not
+at most ``max(L, 2 KC + 2 RU + RELSUP)`` relations, where ``KC`` and ``L``
+are the numbers of prime ideals in the smaller and the minimum-size base,
+``RU = r1 + r2`` and ``RELSUP = 5``.  ``2 KC + 2 RU + RELSUP`` is the
+relation count at which PARI 2.17.3 ``buch2.c:Buchall_param`` stops its
+small-norm relation search (line 3905, with ``RELSUP`` at line 28 and
+``RU`` at line 3785); Silex's ``small_norm_relation_cap`` uses the same
+count.  The floor ``L`` keeps the earlier budget, which left the relation
+matrix rank-deficient on some fields (``x^3 - 11x^2 - 5x + 16``: rank 12
+of 17 after 22 relations).  Each LLL slice of the attempt may also test at
+most eight candidates per budgeted relation.  This candidate budget is a
+measured Silex budget, not a reference rule: the largest use measured on the
+corpus rows was about four candidates per budgeted relation.  Each budget is
+lowered to the requested ``max_relations`` or ``max_candidates`` when that
+is smaller.  If the attempt does not
 publish, for any reason, it is discarded and the transaction runs on the
 minimum-size base exactly as it would without the attempt; only that run's
 outcome is reported, but after a fallback the stage timings and the profile
