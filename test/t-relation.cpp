@@ -712,6 +712,10 @@ struct ScreenFallbackCounts {
     slong screened_non_theta_integral = 0;
     slong screened_index_smooth = 0;
     slong fallback_index_smooth = 0;
+    // Elements whose norm is smooth over the base's rational primes but
+    // which are non-smooth, split by whether the norm meets the index prime.
+    slong uncovered_nonsmooth = 0;
+    slong uncovered_nonsmooth_handled = 0;
 };
 
 // Every element with order coordinates in [-range, range]^n is factored
@@ -726,7 +730,9 @@ void check_screen_matches_ideal_fallback(ScreenFallbackCounts& counts,
                                          const silex::Order& order,
                                          slong bound_value,
                                          slong range,
-                                         slong index_prime) noexcept {
+                                         slong index_prime,
+                                         bool norm_bounded = false,
+                                         bool retain_one_split = false) noexcept {
     assert(order.is_maximal());
     assert(!order.is_equation_order());
     silex::NumberField field(*order.parent());
@@ -735,7 +741,16 @@ void check_screen_matches_ideal_fallback(ScreenFallbackCounts& counts,
     silex::FactorBase base(order);
     sflint::Fmpz bound;
     assert(set_fmpz_si(bound, bound_value));
-    assert(base.build(sflint::FmpzConstRef(bound)));
+    if (retain_one_split) {
+        assert(silex::detail::TestHookAccess::
+                       build_maximal_imaginary_quadratic(
+                               base, sflint::FmpzConstRef(bound)));
+    } else if (norm_bounded) {
+        assert(base.build_prime_ideal_norm_bounded(
+                sflint::FmpzConstRef(bound)));
+    } else {
+        assert(base.build(sflint::FmpzConstRef(bound)));
+    }
 
     sflint::FmpzMat coordinates(1, n);
     sflint::FmpzMat expected(1, base.length());
@@ -811,6 +826,36 @@ void check_screen_matches_ideal_fallback(ScreenFallbackCounts& counts,
                 }
             } else if (expected_smooth && norm_meets_index) {
                 ++counts.fallback_index_smooth;
+            }
+            if (norm_bounded && !expected_smooth) {
+                sflint::Fmpz rest;
+                sflint::Fmpz block_prime;
+                sflint::fmpz_abs(
+                        sflint::FmpzRef(rest),
+                        sflint::fmpq_num_ref(sflint::FmpqConstRef(norm)));
+                for (slong block = 0;
+                     block < base.rational_prime_block_count(); ++block) {
+                    slong length = 0;
+                    assert(base.rational_prime_block_data(
+                            sflint::FmpzRef(block_prime), length, block));
+                    while (sflint::fmpz_divisible(
+                            sflint::FmpzConstRef(rest),
+                            sflint::FmpzConstRef(block_prime))) {
+                        sflint::fmpz_divexact(
+                                sflint::FmpzRef(rest),
+                                sflint::FmpzConstRef(rest),
+                                sflint::FmpzConstRef(block_prime));
+                    }
+                }
+                if (sflint::fmpz_is_one(sflint::FmpzConstRef(rest))) {
+                    ++counts.uncovered_nonsmooth;
+                    if (handled) {
+                        ++counts.uncovered_nonsmooth_handled;
+                    }
+                    // Without the index prime in the norm the screen
+                    // decides it (index-prime blocks are not decided).
+                    assert(handled || norm_meets_index);
+                }
             }
 
             silex::Relation coordinate_relation(base);
@@ -945,6 +990,13 @@ int test_non_equation_maximal_screen_matches_ideal_fallback() {
         assert(counts.screened_non_theta_integral > 0);
         assert(counts.screened_index_smooth > 0);
         assert(counts.fallback_index_smooth == 0);
+        // A norm-bounded base (bound 3: P_2 of norm 2, but not the prime of
+        // norm 4 over 2) misses a prime over p = 2, which does not divide
+        // the index; the screen decides those elements, and leaves the
+        // ones whose norm meets the index prime 3 to the fallback.
+        ScreenFallbackCounts bounded;
+        check_screen_matches_ideal_fallback(bounded, maximal, 3, 3, 3, true);
+        assert(bounded.uncovered_nonsmooth > 0);
 
         // Outside Z[theta], with norms prime to the index 3 (gp idealfactor):
         // (1 + 4 theta + theta^2) / 3 has norm 50 = N(P_2) N(P_25), and
@@ -965,6 +1017,29 @@ int test_non_equation_maximal_screen_matches_ideal_fallback() {
         ScreenFallbackCounts counts;
         check_screen_matches_ideal_fallback(counts, maximal, 30, 6, 2);
         assert(counts.screened_nonunit > 0);
+        // A norm-bounded base can miss a prime over p; the screen then
+        // decides every norm-smooth non-smooth element itself.
+        ScreenFallbackCounts bounded;
+        check_screen_matches_ideal_fallback(bounded, maximal, 4, 6, 2,
+                                            true);
+        // Q(sqrt(5)) has no norm-bounded base that misses a prime over p:
+        // split primes have equal norms and inert primes fill their block.
+        assert(bounded.uncovered_nonsmooth == 0);
+    }
+    {
+        // Q(sqrt(-3)) with basis [1, omega]: the imaginary-quadratic relation
+        // base keeps one prime of each split p, so the block misses the
+        // conjugate prime, which the screen decides itself.
+        silex::NumberField field = quadratic_field(-3);
+        silex::Order equation = silex::test::equation_order(field);
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(equation));
+        ScreenFallbackCounts bounded;
+        check_screen_matches_ideal_fallback(bounded, maximal, 30, 6, 2, true,
+                                            true);
+        assert(bounded.uncovered_nonsmooth > 0);
+        assert(bounded.uncovered_nonsmooth_handled ==
+               bounded.uncovered_nonsmooth);
     }
     return 0;
 }

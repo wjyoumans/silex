@@ -931,7 +931,17 @@ over ``p``.  If the residue degrees of the primes containing ``alpha`` add up
 to ``v_p(N(alpha))``, each of those primes has valuation one.  Otherwise
 their exact valuations are computed, and the row is published only when
 those valuations account for all of ``v_p(N(alpha))``, so a published row is
-the exact valuation vector of ``(alpha)``.  Any other case goes to the exact
+the exact valuation vector of ``(alpha)``.  On a maximal order, when the
+block of a rational prime ``p`` lacks a prime over ``p`` (the sum of ``e f``
+over the block is below ``n``), ``p`` does not divide ``[O : Z[theta]]`` and
+no block prime of ``p`` lacks a residue polynomial, the row is decided
+non-smooth, with no valued hits or with a positive remainder of
+``v_p(N(alpha))`` after the exact valuations: the norm identity
+``v_p(N(alpha)) = sum f(P/p) v_P(alpha)`` over ``P | p`` (Cohen, GTM 138,
+Section 4.8) then puts a prime over ``p`` outside the base in ``(alpha)``.
+This is the leftover test of PARI 2.17.3 ``buch2.c:divide_p_elt``, which
+returns 0 on a nonzero remainder after the base primes over ``p``.  It
+applies to an integral generator.  Any other case goes to the exact
 factorization of the principal ideal.  On the equation order the integral
 coordinates are the ``theta``-polynomial coefficients.  On a maximal order
 that is not the equation order, the screen tests a prime over ``p`` not

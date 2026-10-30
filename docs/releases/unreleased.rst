@@ -147,13 +147,13 @@ Changed
 -------
 - The relation residue screen on a maximal order decides a candidate
   generator non-smooth when the factor-base primes over a rational prime
-  ``p`` carry less than ``v_p`` of its norm: a prime over ``p`` outside the
-  base then divides it.  Such candidates no longer go through a second
-  screen, the principal-ideal Hermite normal form and the ideal
-  factorization, which reached the same answer by the same leftover test.
-  Blocks over a divisor of ``[O : Z[theta]]``, blocks with a prime that has
-  no residue polynomial, and the numerator of a non-integral generator keep
-  the previous path.  Published results are unchanged: ``proven`` outputs
+  ``p`` carry less than ``v_p`` of its norm: for an integral generator, a
+  prime over ``p`` outside the base then divides it.  Such candidates no
+  longer go through a second screen, the principal-ideal Hermite normal
+  form and the ideal factorization, which reached the same answer by the
+  same leftover test.  Blocks over a divisor of ``[O : Z[theta]]``, blocks
+  with a prime that has no residue polynomial, and the numerator of a
+  non-integral generator keep the previous path.  Published results are unchanged: ``proven`` outputs
   (165 corpus rows; seven time out on both builds) and ``grh`` outputs (171
   rows; one times out on both), with timing keys removed, are identical.
   Whole-process callgrind Ir of ``proven`` (busy machine; no wall timing)
