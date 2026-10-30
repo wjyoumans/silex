@@ -40,8 +40,9 @@ struct IdealLatticeTwoLllOrderGram {
 // The cache is keyed on the order's data and is filled on first use.
 // `route_checked` records that the first one-LLL basis accepted for the
 // order was compared with the two-LLL basis of the same ideal, and
-// `use_two_lll_route` that the comparison failed, so every further ideal of
-// the order is reduced by build_ideal_lattice_lll_data.
+// `use_two_lll_route` that the comparison failed or that a one-LLL basis of
+// the order failed its T2 checks (or its exact check), so every further
+// ideal of the order is reduced by build_ideal_lattice_lll_data.
 // `two_lll_order_grams` holds the order data of that two-LLL route (see
 // IdealLatticeTwoLllOrderGram), cleared with the rest when the order changes.
 // `two_lll_warm_precision` is the precision at which the last two-LLL build
@@ -149,9 +150,10 @@ lat::detail::CertifiedLllRoute ideal_lattice_rounded_embedding_integer_lll(
 // One integer LLL per ideal on the ideal basis times the cached rounded
 // order embedding (reference buch2.c:Fincke_Pohst_ideal), with the same output contract
 // as build_ideal_lattice_lll_data.  Falls back to build_ideal_lattice_lll_data
-// when the result fails that route's T2 reduction-quality checks, and for
-// every ideal of an order whose first accepted one-LLL basis has a T2
-// diagonal product above 2^degree times that of the two-LLL basis.
+// when the result fails that route's T2 reduction-quality checks, and then
+// for every later ideal of the order; also for every ideal of an order whose
+// first accepted one-LLL basis has a T2 diagonal product above 2^degree
+// times that of the two-LLL basis.
 bool build_ideal_lattice_rounded_embedding_lll_data(
         IdealLatticeLllData& out,
         const Ideal& ideal,

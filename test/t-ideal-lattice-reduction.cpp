@@ -915,6 +915,90 @@ int test_rounded_embedding_route_check_for_badly_rounded_order() {
     return 0;
 }
 
+// A one-LLL basis rejected by the T2 checks sends the order to the two-LLL
+// route: every later ideal of the order is reduced by
+// build_ideal_lattice_lll_data without a one-LLL attempt, and a cache for
+// another order starts without the rejection.  On x^3 + x + 200 the one-LLL
+// basis of P^4, P above 5 of degree one, is accepted and differs from the
+// two-LLL basis.  Steered rows (see test_rounded_embedding_lll_contracts)
+// make the one-LLL basis of P^2 fail the checks; with the original rows
+// restored, P^4 then gets the two-LLL basis.
+int test_rounded_embedding_rejection_kept_per_order() {
+    namespace rs = silex::detail::relation_search;
+    FieldSetup skew = cubic_x3_plus_x_plus_200();
+    const silex::Order& order = skew.maximal_order;
+    const slong degree = order.degree();
+    silex::Ideal prime(order);
+    silex::Ideal square(order);
+    silex::Ideal fourth(order);
+    assert(degree_one_prime_ideal_above_five(prime, order));
+    assert(square.multiply(prime, prime));
+    assert(fourth.multiply(square, square));
+
+    rs::IdealLatticeRoundedEmbeddingCache cache;
+    rs::IdealLatticeLllData fourth_data;
+    assert(rs::build_ideal_lattice_rounded_embedding_lll_data(
+            fourth_data, fourth, kReductionPrecision, cache));
+    assert(cache.route_checked && !cache.use_two_lll_route);
+    sflint::FmpzMat one_lll_fourth(0, 0);
+    assert(one_lll_basis_from_cache(one_lll_fourth, fourth, cache));
+    assert(sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(one_lll_fourth),
+                                  sflint::FmpzMatConstRef(fourth_data.basis)));
+    rs::IdealLatticeLllData two_lll_fourth;
+    assert(rs::build_ideal_lattice_lll_data(two_lll_fourth, fourth,
+                                            kReductionPrecision));
+    assert(!sflint::fmpz_mat_equal(
+            sflint::FmpzMatConstRef(one_lll_fourth),
+            sflint::FmpzMatConstRef(two_lll_fourth.basis)));
+
+    sflint::FmpzMat rows(degree, degree);
+    sflint::fmpz_mat_set(sflint::FmpzMatRef(rows),
+                         sflint::FmpzMatConstRef(cache.rounded_rows));
+    sflint::fmpz_mat_one(sflint::FmpzMatRef(cache.rounded_rows));
+    sflint::fmpz_one(sflint::fmpz_mat_entry(cache.rounded_rows, 1, 0));
+    sflint::fmpz_mul_2exp(
+            sflint::fmpz_mat_entry(cache.rounded_rows, 1, 0),
+            sflint::fmpz_mat_entry(
+                    sflint::FmpzMatConstRef(cache.rounded_rows), 1, 0),
+            200);
+    rs::IdealLatticeLllData square_data;
+    rs::IdealLatticeLllData two_lll_square;
+    assert(rs::build_ideal_lattice_rounded_embedding_lll_data(
+            square_data, square, kReductionPrecision, cache));
+    assert(cache.use_two_lll_route);
+    assert(rs::build_ideal_lattice_lll_data(two_lll_square, square,
+                                            kReductionPrecision));
+    assert(rounded_embedding_data_has_contract(square_data, square));
+    assert(same_lll_data(square_data, two_lll_square));
+
+    // With the original rows the one-LLL basis of P^4 would be accepted
+    // again; the order stays on the two-LLL route.
+    sflint::fmpz_mat_set(sflint::FmpzMatRef(cache.rounded_rows),
+                         sflint::FmpzMatConstRef(rows));
+    assert(one_lll_basis_from_cache(one_lll_fourth, fourth, cache));
+    assert(sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(one_lll_fourth),
+                                  sflint::FmpzMatConstRef(fourth_data.basis)));
+    assert(rs::build_ideal_lattice_rounded_embedding_lll_data(
+            fourth_data, fourth, kReductionPrecision, cache));
+    assert(rounded_embedding_data_has_contract(fourth_data, fourth));
+    assert(same_lll_data(fourth_data, two_lll_fourth));
+    assert(cache.use_two_lll_route);
+
+    FieldSetup cubic = cubic_x3_minus_2();
+    silex::Ideal cubic_prime(cubic.maximal_order);
+    assert(degree_one_prime_ideal_above_five(cubic_prime,
+                                             cubic.maximal_order));
+    rs::IdealLatticeLllData cubic_data;
+    assert(rs::build_ideal_lattice_rounded_embedding_lll_data(
+            cubic_data, cubic_prime, kReductionPrecision, cache));
+    assert(cache.route_checked && !cache.use_two_lll_route);
+    sflint::FmpzMat one_lll_basis(0, 0);
+    assert(one_lll_basis_from_cache(one_lll_basis, cubic_prime, cache));
+    assert(sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(one_lll_basis),
+                                  sflint::FmpzMatConstRef(cubic_data.basis)));
+    return 0;
+}
+
 // The two-LLL route reuses the order T2 Gram numerator of an attempt from
 // the rounded-embedding cache.  At each (embedding precision, precision)
 // pair its schedule uses from kReductionPrecision on the real subfield of
@@ -2248,9 +2332,10 @@ int test_rounded_embedding_certified_lll_matches_fmpz_lll() {
     assert(rs::build_ideal_lattice_rounded_embedding_lll_data(
             data, prime, kReductionPrecision, cache));
     // The order data was formed and the one-LLL basis was rejected: an
-    // accepted one would have run the route check.
+    // accepted one would have run the route check.  The rejection keeps the
+    // order on the two-LLL route.
     assert(cache.has_rounded_rows && !cache.route_checked &&
-           !cache.use_two_lll_route);
+           cache.use_two_lll_route);
     assert(rs::build_ideal_lattice_lll_data(expected, prime,
                                             kReductionPrecision));
     assert(rounded_embedding_data_has_contract(data, prime));
@@ -2608,6 +2693,7 @@ int main() {
            0);
     assert(test_rounded_embedding_lll_contracts() == 0);
     assert(test_rounded_embedding_route_check_for_badly_rounded_order() == 0);
+    assert(test_rounded_embedding_rejection_kept_per_order() == 0);
     assert(test_rounded_embedding_route_check_boundary() == 0);
     assert(test_two_lll_order_gram_reuse_matches_recomputation() == 0);
     assert(test_two_lll_warm_start_matches_cold_build_at_warm_precision() ==

@@ -145,6 +145,22 @@ Added
 
 Changed
 -------
+- When the T2 checks reject the one-LLL basis of an ideal in the LLL
+  relation search, every later ideal of that order in the same class-group
+  context now takes the two-LLL route directly, without first repeating the
+  one-LLL reduction, its Gram product and its checks.  Before, each ideal
+  made its own one-LLL attempt, so an order outside the corpus whose later
+  one-LLL basis passes the checks may now get a different, equally valid
+  two-LLL reduced basis.  On the 184 ``grh`` corpus rows
+  (``cyclotomic_real_163_deg81`` not run) no order has a one-LLL basis
+  accepted after a rejection; the reduced bases, Gram matrices and
+  published outputs (timing keys removed) are identical.  Five rows skip
+  repeated attempts.  Callgrind instruction counts of the class/unit
+  transaction, ``grh`` mode: ``multiquadratic_m3_m5_m7`` 7.83% fewer,
+  ``multiquadratic_m23_m31_m47`` 7.53% fewer,
+  ``cyclotomic_real_q10_c11_deg10`` 4.93% fewer, ``lmfdb_6_6_49744125_1``
+  3.57% fewer, ``lmfdb_8_8_82944000000_1`` 2.85% fewer; no other row
+  changes by more than 0.001%.  No timing has been measured.
 - The relation residue screen on a maximal order decides a candidate
   generator non-smooth when the factor-base primes over a rational prime
   ``p`` carry less than ``v_p`` of its norm: for an integral generator, a

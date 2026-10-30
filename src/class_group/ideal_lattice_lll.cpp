@@ -1429,6 +1429,10 @@ bool build_ideal_lattice_rounded_embedding_lll_data(
             out.gram_denominator = std::move(gram_denominator);
             return true;
         }
+        // The one-LLL basis was rejected: this and every later ideal of the
+        // order take the two-LLL route, so the order data, the integer LLL
+        // and the Gram product are not formed again for each ideal.
+        cache.use_two_lll_route = true;
     }
 
     // The T2 checks rejected the one-LLL basis, or the order data could not
