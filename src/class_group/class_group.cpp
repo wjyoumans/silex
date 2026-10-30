@@ -7603,8 +7603,8 @@ bool compact_project_element_mod_p(
 // so the rule itself is unchanged.  FLINT 3.6 read:
 // doc/source/fmpz_mod_poly_factor.rst (contract above) and
 // src/fmpz_mod_poly_factor/factor_distinct_deg.c (one `degs` entry per
-// returned factor; a polynomial of degree n has at most n distinct factor
-// degrees, so n + 1 entries always suffice).
+// returned factor; the documented requirement is n/2 + 1 entries, and
+// n + 1 are allocated, which also covers one entry per non-trivial factor).
 bool compact_squarefree_factor_degrees_within(
         const flint::FmpzModPoly& poly,
         slong threshold,

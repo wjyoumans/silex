@@ -1520,18 +1520,14 @@ void shared_log_cache_callback(void* user,
     }
 }
 
-// A unit power test whose bases have huge coefficients: one conjugate of
-// each base is tiny, so its logarithm cancels and the factored-log precision
-// ladder climbs far above the requested 64 bits.  The two log bounds and the
-// compact presentation share one embedding context, so the later embeddings
-// take each base's log from the context's cache, stored at the top rung of
-// the first ladder.  The root must still square to the input.
 // The threshold test of compact_field_modulus_mod_p reads only the
 // distinct-degree factorization.  On random monic squarefree polynomials,
 // some built from small irreducibles so that both outcomes are common, over
 // small, word-size and multiword primes, it must decide exactly as the
 // complete factorization into irreducibles does: accept when every factor
-// has exponent 1 and degree at most the threshold.
+// has exponent 1 and degree at most the threshold.  The reference is
+// FLINT's Berlekamp factorization, which does not call the distinct-degree
+// routine, so every prime is checked against an independent algorithm.
 int test_compact_squarefree_factor_degrees_match_full_factorization() {
     flint_rand_t state;
     flint_rand_init(state);
@@ -1583,7 +1579,7 @@ int test_compact_squarefree_factor_degrees_match_full_factorization() {
             }
 
             sflint::FmpzModPolyFactor full(ctx);
-            fmpz_mod_poly_factor(full.raw(), poly.raw(), ctx.raw());
+            fmpz_mod_poly_factor_berlekamp(full.raw(), poly.raw(), ctx.raw());
             slong largest = 0;
             for (slong i = 0; i < full.raw()->num; ++i) {
                 assert(full.raw()->exp[i] == 1);
@@ -1601,12 +1597,19 @@ int test_compact_squarefree_factor_degrees_match_full_factorization() {
             }
         }
     }
-    // Both outcomes occur below the field-degree shortcut.
+    // Every prime uses the independent oracle, so both outcomes occur among
+    // the independently checked cases below the field-degree shortcut.
     assert(accepted > 100 && rejected > 100);
     flint_rand_clear(state);
     return 0;
 }
 
+// A unit power test whose bases have huge coefficients: one conjugate of
+// each base is tiny, so its logarithm cancels and the factored-log precision
+// ladder climbs far above the requested 64 bits.  The two log bounds and the
+// compact presentation share one embedding context, so the later embeddings
+// take each base's log from the context's cache, stored at the top rung of
+// the first ladder.  The root must still square to the input.
 int test_compact_unit_power_root_reuses_high_precision_base_logs() {
     const slong coefficients[] = {-2, 0, 1};
     const silex::NumberField field = monic_field(coefficients);
