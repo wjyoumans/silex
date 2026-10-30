@@ -348,10 +348,6 @@ bool isolate_roots_in_previous_order(acb_ptr roots,
     }
 }
 
-}  // namespace detail
-
-namespace {
-
 // Puts certified roots into the order FLINT arb_fmpz_poly_complex_roots
 // returns: FLINT _acb_vec_sort_pretty, then real roots first and each
 // conjugate pair as the root with positive imaginary part followed by its
@@ -362,12 +358,42 @@ namespace {
 // imaginary parts are zero, and the others in exact conjugate pairs whose
 // upper member has a positive imaginary part, as refine_roots_from_initial
 // returns them on success.  Only the order changes; the balls do not.
-void sort_roots_as_full_isolation(acb_ptr roots,
+// `scratch` holds `degree` entries.
+//
+// The pairing step needs the sort to put the `num_real` real balls first.
+// FLINT's comparator (acb_cmp_pretty) decides by |Im a| - |Im b| computed at
+// 30 bits and falls back to the real parts when that ball contains zero, so a
+// complex ball whose imaginary part is small against its radius can sort
+// among the real ones.  FLINT's own pairing assumes this does not happen.
+// Here, when the first `num_real` sorted balls are not all real or the rest
+// do not hold (degree - num_real) / 2 upper balls, `roots` is put back in the
+// order it came in and the function returns false; that order, the one
+// refine_roots_from_initial returned, already has the layout above.
+bool sort_roots_as_full_isolation(acb_ptr roots,
                                   acb_ptr scratch,
                                   slong degree,
                                   slong num_real) noexcept {
+    _acb_vec_set(scratch, roots, degree);
     _acb_vec_sort_pretty(roots, degree);
+    bool sorted_layout = true;
+    for (slong i = 0; i < num_real; ++i) {
+        if (acb_is_real(roots + i) == 0) {
+            sorted_layout = false;
+        }
+    }
     slong upper = 0;
+    for (slong i = num_real; i < degree; ++i) {
+        if (arb_is_positive(acb_imagref(roots + i)) != 0) {
+            ++upper;
+        }
+    }
+    if (!sorted_layout || 2 * upper != degree - num_real) {
+        for (slong i = 0; i < degree; ++i) {
+            acb_swap(roots + i, scratch + i);
+        }
+        return false;
+    }
+    upper = 0;
     for (slong i = num_real; i < degree; ++i) {
         if (arb_is_positive(acb_imagref(roots + i)) != 0) {
             acb_swap(scratch + upper, roots + i);
@@ -378,13 +404,28 @@ void sort_roots_as_full_isolation(acb_ptr roots,
         acb_swap(roots + num_real + 2 * i, scratch + i);
         acb_conj(roots + num_real + 2 * i + 1, roots + num_real + 2 * i);
     }
+    return true;
 }
+
+}  // namespace detail
+
+namespace {
 
 // First isolation of the roots of `numerator`, the numerator of the defining
 // polynomial `polynomial`, to relative accuracy `precision`.
 //
 // The roots are isolated at initial_isolation_precision and then refined to
-// `precision` with refine_roots_from_initial.  Why the result is what full
+// `precision` with refine_roots_from_initial, then re-sorted.  This is how
+// the embedding source builds its root contexts (32-bit start, refinement
+// from those roots with acb_poly_find_roots and acb_poly_validate_real_roots,
+// re-sort with _acb_vec_sort_pretty; see docs/reference/
+// algorithms_and_sources.rst, "Embedding root contexts", for the source
+// routines).  Silex differs in that the 32-bit start is FLINT
+// arb_fmpz_poly_complex_roots at relative accuracy where the source asks for
+// an absolute tolerance, the re-sort happens once, on this first isolation
+// only, the exclusions and fallback below are Silex's, and the re-sort is
+// skipped when its result would not have the place layout (see
+// sort_roots_as_full_isolation).  Why the result is what full
 // isolation at `precision` would give, up to the balls themselves:
 //
 // * Rigorous and isolating.  On success refine_roots_from_initial has
@@ -416,6 +457,9 @@ void sort_roots_as_full_isolation(acb_ptr roots,
 //   FLINT's own working precision, which can be about twice `precision`,
 //   resolves them (t-embedding, close_imaginary_pairs_field).  The order is
 //   then still one FLINT documents, and it is fixed once set like any other.
+//   When the re-sort would not put exactly the real roots first, the order
+//   refine_roots_from_initial returned is kept: it is FLINT's order for the
+//   32-bit balls, also one FLINT documents.
 //
 // When `precision` is at most initial_isolation_precision, when the
 // numerator has a zero constant term or is a polynomial in x^k for some
@@ -448,8 +492,12 @@ void isolate_initial_roots(acb_ptr roots,
                                               polynomial, degree, num_real,
                                               precision, diagnostics) ==
             RootRefinementStatus::success) {
-            sort_roots_as_full_isolation(roots, initial.data(), degree,
-                                         num_real);
+            if (!detail::sort_roots_as_full_isolation(roots, initial.data(),
+                                                      degree, num_real)) {
+                SILEX_PROFILE_EVENT(
+                        diagnostics, DiagnosticsModule::element,
+                        "element.embedding.refine.initial_roots_sort_kept");
+            }
             return;
         }
         SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::element,

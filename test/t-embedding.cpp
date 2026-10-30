@@ -737,18 +737,6 @@ int test_refine_precision_cap() {
     return 0;
 }
 
-// White-box test of the full-isolation fallback retry.  The previous roots of
-// x^2 - 2 are replaced by disjoint balls that nearly touch:
-//
-//     B0 = [m +/- 3/2], m <= sqrt(2) - eps - 3/2
-//                                           contains -sqrt(2), ends at or
-//                                           below sqrt(2) - eps,
-//     B1 = [sqrt(2) +/- eps/4]              contains sqrt(2),
-//
-// with eps = 2^-400.  A 64-bit isolation of sqrt(2) has radius far above eps,
-// so it overlaps both B0 and B1 and the first match is not unique.  The
-// fallback must retry at higher precision instead of failing, and must return
-// the roots in the order of B0, B1.
 // The roots of `field`'s defining polynomial isolated by FLINT
 // arb_fmpz_poly_complex_roots at `precision`, the first isolation before the
 // low-precision start.
@@ -852,6 +840,16 @@ int test_initial_isolation_matches_full_isolation() {
             assert(::acb_rel_accuracy_bits(root.raw()) >= precision);
             assert((i < num_real) ==
                    (::arb_is_zero(acb_imagref(root.raw())) != 0));
+            // Each complex place is its upper root followed by the exact
+            // conjugate.
+            if (i >= num_real && (i - num_real) % 2 == 0) {
+                assert(::arb_is_positive(acb_imagref(root.raw())) != 0);
+                sflint::Acb next;
+                assert(embeddings.get_root(sflint::AcbRef(next), i + 1));
+                sflint::Acb conjugate;
+                ::acb_conj(conjugate.raw(), root.raw());
+                assert(::acb_equal(next.raw(), conjugate.raw()) != 0);
+            }
             if (!refined) {
                 assert(::acb_equal(root.raw(), full.data() + i) != 0);
             }
@@ -908,6 +906,63 @@ int test_initial_isolation_fallback() {
     return 0;
 }
 
+// White-box test of the re-sort after the refined first isolation.  A
+// well-separated vector is re-sorted into FLINT's order (real root, then the
+// pairs by increasing |Im|).  In the second vector the upper root
+// 1/2 + i [1 + 2^-50 +/- 1] has a positive imaginary part, but FLINT's
+// comparator, at 30 bits, cannot tell its |Im| from the real root's 0 and
+// falls back to the real parts, so the sort puts the pair before the real
+// root 10.  The re-sort must then keep the input order, not pair the balls.
+int test_initial_isolation_sort_guard() {
+    const slong precision = 128;
+    sflint::AcbVec roots(5);
+    sflint::AcbVec scratch(5);
+    ::acb_set_ui(roots.data() + 0, 1);
+    ::arb_set_ui(acb_imagref(roots.data() + 1), 2);
+    ::acb_conj(roots.data() + 2, roots.data() + 1);
+    ::arb_set_ui(acb_imagref(roots.data() + 3), 1);
+    ::acb_conj(roots.data() + 4, roots.data() + 3);
+    assert(silex::detail::sort_roots_as_full_isolation(
+            roots.data(), scratch.data(), 5, 1));
+    const slong expected_imag[] = {0, 1, -1, 2, -2};
+    for (slong i = 0; i < 5; ++i) {
+        assert((::arb_is_zero(acb_realref(roots.data() + i)) != 0) == (i > 0));
+        assert(::arf_equal_si(arb_midref(acb_imagref(roots.data() + i)),
+                              expected_imag[i]) != 0);
+    }
+
+    sflint::AcbVec near(3);
+    ::acb_set_ui(near.data() + 0, 10);
+    sflint::Arb tiny;
+    ::arb_one(tiny.raw());
+    ::arb_mul_2exp_si(tiny.raw(), tiny.raw(), -50);
+    ::arb_set_d(acb_realref(near.data() + 1), 0.5);
+    ::arb_add_ui(acb_imagref(near.data() + 1), tiny.raw(), 1, precision);
+    ::mag_one(arb_radref(acb_imagref(near.data() + 1)));
+    assert(::arb_is_positive(acb_imagref(near.data() + 1)) != 0);
+    ::acb_conj(near.data() + 2, near.data() + 1);
+    sflint::AcbVec input(3);
+    ::_acb_vec_set(input.data(), near.data(), 3);
+    assert(!silex::detail::sort_roots_as_full_isolation(
+            near.data(), scratch.data(), 3, 1));
+    for (slong i = 0; i < 3; ++i) {
+        assert(::acb_equal(near.data() + i, input.data() + i) != 0);
+    }
+    return 0;
+}
+
+// White-box test of the full-isolation fallback retry.  The previous roots of
+// x^2 - 2 are replaced by disjoint balls that nearly touch:
+//
+//     B0 = [m +/- 3/2], m <= sqrt(2) - eps - 3/2
+//                                           contains -sqrt(2), ends at or
+//                                           below sqrt(2) - eps,
+//     B1 = [sqrt(2) +/- eps/4]              contains sqrt(2),
+//
+// with eps = 2^-400.  A 64-bit isolation of sqrt(2) has radius far above eps,
+// so it overlaps both B0 and B1 and the first match is not unique.  The
+// fallback must retry at higher precision instead of failing, and must return
+// the roots in the order of B0, B1.
 int test_full_isolation_retries_ambiguous_match() {
     const slong eps_exp = -400;
     const slong wide_precision = 1024;
@@ -1356,6 +1411,7 @@ int main() {
     assert(test_refine_precision_cap() == 0);
     assert(test_initial_isolation_matches_full_isolation() == 0);
     assert(test_initial_isolation_fallback() == 0);
+    assert(test_initial_isolation_sort_guard() == 0);
     assert(test_full_isolation_retries_ambiguous_match() == 0);
     assert(test_seed_roots_from_another_context() == 0);
     assert(test_evaluate_all_root_powers_match_product_tree() == 0);

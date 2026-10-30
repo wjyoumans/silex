@@ -671,14 +671,31 @@ for archimedean evaluation.  Hecke v0.38.6 ``src/Misc/acb_root_ctx.jl``
 (``_roots!``) is the source: it refines by calling FLINT
 ``acb_poly_find_roots`` with the previous roots as initial approximations,
 doubling the working precision, and accepts the result once all roots are
-isolated, accurate enough, and pass ``acb_poly_validate_real_roots``.  Silex's
-first isolation, and its fallback, use FLINT
-``arb_fmpz_poly_complex_roots``.  The signature comes from FLINT
-``fmpz_poly_signature`` and is computed when the context is defined.
+isolated, accurate enough, and pass ``acb_poly_validate_real_roots``.  The
+first isolation follows Hecke's constructor ``acb_root_ctx(x, p = 32)``
+(``src/HeckeTypes.jl``): roots isolated at 32 bits, then refined from them by
+``_refine_roots!`` and re-sorted with FLINT ``_acb_vec_sort_pretty``.  The
+fallback uses FLINT ``arb_fmpz_poly_complex_roots``.  The signature comes from
+FLINT ``fmpz_poly_signature`` and is computed when the context is defined.
 
-Silex deviates from the source in five intentional ways:
+Silex deviates from the source in six intentional ways:
 
-* No re-sort after refinement.  Hecke re-sorts with FLINT
+* A different first isolation.  Silex isolates the 32-bit roots with FLINT
+  ``arb_fmpz_poly_complex_roots`` at relative accuracy 32, where Hecke's
+  ``_roots`` calls ``acb_poly_find_roots`` for an absolute tolerance of
+  ``2^-32``.  It then refines them with the checks below, matches each
+  refined ball one-to-one to a 32-bit ball, and re-sorts once, the way FLINT
+  3.6.0 sorts its own output (``arb_fmpz_poly/complex_roots.c``): pairs whose
+  ``|Im|`` differ by less than the refined balls resolve may therefore be
+  ordered differently from FLINT's full isolation, an order FLINT also
+  documents (complex pairs in arbitrary order).  When the sort does not put
+  exactly the real balls first, Silex keeps the refined 32-bit order instead.
+  Requests of at most 32 bits, polynomials in ``x^k`` for ``k > 1`` (FLINT
+  isolates those through the deflated polynomial, which costs less), a zero
+  constant term, and a refinement that does not certify use full isolation
+  with ``arb_fmpz_poly_complex_roots`` at the requested precision.
+
+* No re-sort after later refinements.  Hecke re-sorts with FLINT
   ``_acb_vec_sort_pretty``, whose ``acb_cmp_pretty`` comparator orders by
   ``|Im|`` only when the difference is resolved and otherwise by real part,
   so place indices can change with precision.  Silex matches each refined

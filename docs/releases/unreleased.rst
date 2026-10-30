@@ -145,6 +145,28 @@ Added
 
 Changed
 -------
+- The first root isolation of an ``EmbeddingContext`` above 32 bits now
+  isolates the roots at 32 bits with FLINT ``arb_fmpz_poly_complex_roots``,
+  refines them to the requested precision from those roots with the
+  existing certified refinement, and re-sorts them the way FLINT sorts its
+  own output (as Hecke.jl ``acb_root_ctx`` builds its root contexts).
+  Polynomials in ``x^k`` for ``k > 1``, a zero constant term, and a failed
+  refinement keep full isolation at the requested precision.  Every
+  published ball is still certified, accurate to the request and isolating.
+  Visible change: complex places whose ``|Im|`` differ by less than balls
+  at the requested precision resolve may be ordered differently from
+  before.  The documented place-order contract is unchanged: real places
+  first, each complex place as its upper root followed by the conjugate,
+  indices fixed once set.  No corpus row is affected: the 184 ``grh`` rows
+  and the 179 ``proven`` rows that finish on both builds (five time out on
+  both) give identical outputs with timing keys removed, the fallback
+  never fires and the re-sort never moves a root.  Callgrind instruction
+  counts of the class/unit transaction, ``grh`` mode (busy machine; no
+  timing): ``hexadecic_x16_minus_x_minus_1_proven`` 3.51% fewer and
+  ``nonadecic_x19_minus_x_minus_1_proven`` 3.49% fewer, against
+  ``cyclotomic_12_phi4`` 0.012% and ``pure_x4_minus_7`` 0.001% more;
+  ``degree_one_proven`` gains 415 instructions and polynomials in ``x^k``
+  about 1,000 for the deflation check.
 - When the T2 checks or the exact check reject the one-LLL basis of an
   ideal in the LLL relation search, every later ideal of that order in the
   same class-group context now takes the two-LLL route directly, without

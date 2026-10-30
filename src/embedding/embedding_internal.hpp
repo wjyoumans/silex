@@ -40,6 +40,19 @@ RootRefinementStatus refine_roots_from_initial(
         slong precision,
         const DiagnosticsContext* diagnostics) noexcept;
 
+// Re-sorts certified roots the way FLINT 3.6.0 arb_fmpz_poly_complex_roots
+// orders its own: FLINT _acb_vec_sort_pretty, then real roots first and each
+// conjugate pair as its positive-imaginary root followed by the conjugate.
+// `roots` must already have that layout with `num_real` exactly real balls
+// and exact conjugate pairs, as refine_roots_from_initial returns them;
+// `scratch` holds `degree` entries.  Returns false, with `roots` put back in
+// the order it came in, when the sort does not put exactly the real balls
+// first and leave (degree - num_real) / 2 upper balls after them.
+bool sort_roots_as_full_isolation(acb_ptr roots,
+                                  acb_ptr scratch,
+                                  slong degree,
+                                  slong num_real) noexcept;
+
 // Full root isolation with FLINT arb_fmpz_poly_complex_roots, returned in the
 // place order of `previous` (real places first, then each complex place as
 // its positive-imaginary root followed by the conjugate).
