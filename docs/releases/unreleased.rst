@@ -165,16 +165,16 @@ Changed
   fail can now succeed when the smaller-base attempt completes within them.
 - A ``proven`` paired class/unit transaction of degree three or higher with a
   nonzero ``zeta_bf_max_cutoff`` no longer computes the Belabas--Friedman
-  audit for a certify step that cannot succeed: while the units are not
-  proven, or relation saturation is not verified and no unconditional
-  analytic check is recorded, that step failed and rolled back every
+  audit for a certify step that cannot succeed: while no unconditional
+  analytic check is recorded and either the units are not proven or relation
+  saturation is not verified, that step failed and rolled back every
   certification field, so its audit value was never used.  Results, failure
   cases, labels and proof records are unchanged: ``proven`` outputs of the
   127 corpus rows of degree three or higher and unit rank at least two that
   finish within 30 s, with timing keys removed, are identical.  Callgrind Ir
-  of the whole ``silex-class-unit-instance`` process against commit ff3206f0
+  of the whole ``silex-class-unit-instance`` process against commit ccedbd2f
   (busy machine; no wall timing): ``simplest_cubic_a10`` drops from 68.41M to
-  31.06M (-54.60%), ``pure_x4_minus_2`` from 72.21M to 34.63M (-52.04%), and
+  31.06M (-54.60%), ``pure_x4_minus_2`` from 72.20M to 34.63M (-52.03%), and
   ``quintic_disc11119_proven`` from 101.11M to 67.50M (-33.24%).
 - The exact count of reduced forms of a fundamental imaginary quadratic
   discriminant (the ``proven`` route for ``|D| < 2^54`` and the ``grh`` route
