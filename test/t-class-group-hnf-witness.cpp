@@ -2875,7 +2875,12 @@ bool saturation_matches_general_solve(const sflint::FmpzMat& rows) {
 // saturate_full_row_rank_lattice equals the general solve on small exact
 // cases, on random full-row-rank matrices with a nontrivial saturation index,
 // on the unit-candidate kernel-seed shape [S | -d * I], and fails on the
-// same rank-deficient and too-tall inputs.
+// same rank-deficient and too-tall inputs.  The general-solve fallback and
+// the non-integral failure inside saturate_full_row_rank_lattice are
+// unreachable through the public function: once the rank check passes, the
+// HNF block L is lower triangular with positive diagonal and rows = L * W
+// with W integral (W comes from the unimodular transform of the HNF), so
+// these tests cannot exercise those defensive branches.
 int test_saturate_full_row_rank_lattice_matches_general_solve() {
     {
         // 2 * (1, 2, 3) saturates to (1, 2, 3).

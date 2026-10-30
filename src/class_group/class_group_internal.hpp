@@ -438,7 +438,8 @@ bool solve_unit_candidate_system(flint::FmpzMat& solution,
 // solution of L * out = rows, where L is the leading r x r block of
 // transpose(hnf(transpose(rows))); forward substitution when L is lower
 // triangular with a nonzero diagonal, FLINT's dense solve otherwise.  False
-// when `rows` is not of full row rank r <= n or the solution is not integral.
+// when `rows` is not of full row rank r <= n; the dense-solve fallback and a
+// non-integral solution are defensive only (rows = L * W with W integral).
 bool saturate_full_row_rank_lattice(flint::FmpzMat& out,
                                     flint::FmpzMatConstRef rows) noexcept;
 bool unit_candidate_witnesses(std::vector<FactoredElement>& out,

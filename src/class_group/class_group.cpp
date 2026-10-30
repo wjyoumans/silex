@@ -8861,6 +8861,12 @@ bool saturate_full_row_rank_lattice(
     // t is not divisible by L[i][i], and the routine fails as the general
     // path does; when Y is integral every division is exact and the result
     // is Y.  Both paths therefore return the same matrix or both fail.
+    //
+    // Both the general-solve fallback and the non-integral failure are
+    // defensive and unreachable after the rank check: hnf(rows^T) = U *
+    // rows^T with U unimodular, so rows = L * W with W = (U^-1)^T restricted
+    // to its first r rows, which is integral, and the pivots of a
+    // full-column-rank HNF lie on the diagonal.
     bool lower_triangular = true;
     for (slong i = 0; i < row_count && lower_triangular; ++i) {
         if (::fmpz_is_zero(::fmpz_mat_entry(leading.raw(), i, i))) {
