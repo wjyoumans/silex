@@ -2224,7 +2224,7 @@ FLINT is called only as a library; no FLINT code is ported.  FLINT 3.6.0
 the test oracle: the count equals its number of forms on every fundamental
 ``|D| <= 2e5`` and on fixed rows up to ``|D| = 2^44 - 1``.  Above that, a
 fixed row at ``|D| = 2^44 + 3`` checks it against an independent value, and
-slow tests at ``|D| = 2^44 + 3`` and ``2^50 + 3`` against the class number
+slow tests (``ctest -L slow``) at ``|D| = 2^44 + 3`` and ``2^50 + 3`` against the class number
 formula below.  The sum also
 counts imprimitive forms when ``D`` is not fundamental, so the count is
 gated on ``D`` being fundamental (``D = 1 mod 4`` with ``|D|`` squarefree, or

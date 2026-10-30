@@ -409,6 +409,6 @@ On ``imaginary_quadratic_d100000000000319`` (``proven``), callgrind counts
 363.19G Ir of ``compute_class_unit_transaction`` before the change and 55.29G
 after it (-84.8%), and the full output is unchanged on that row, on
 ``|D| = 18000000000003`` (45 bits) and on ``D = -18014398509481979``.  The
-slow test ``t-zeta-quadratic-l1`` (``SILEX_TEST_SLOW``) checks that the count
+slow test ``t-zeta-quadratic-l1`` (``SILEX_TEST_SLOW``, or ``ctest -L slow``) checks that the count
 and the formula give the same ``h(D)`` at ``D = -(2^44 + 3)`` and
 ``D = -(2^50 + 3)``.

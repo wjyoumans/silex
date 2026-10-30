@@ -1321,6 +1321,12 @@ int main(int argc, char** argv) {
         return run_slow_case(argc == 2 ? argv[1] : nullptr);
     }
 
+    if (slow_tests_enabled()) {
+        std::fprintf(stderr,
+                     "SILEX_TEST_SLOW is set but no case name was given; "
+                     "run the slow cases with `ctest -L slow`\n");
+    }
+
     for (const slong d : {5L, 8L, 12L, 13L, -3L, -4L, -7L, -8L, -23L, -47L,
                           1009L, -1019L, 4012L, -2008L}) {
         check_against_flint_dirichlet(d, 128);

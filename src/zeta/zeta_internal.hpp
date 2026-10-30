@@ -169,9 +169,9 @@ enum class BdfSearchOutcome {
     // The criterion failed at a cutoff at least the stop bound, so the
     // bound the full search would find exceeds the stop bound.
     stopped,
-    // The criterion could not be computed or decided (in the bisection, only
-    // an undecided comparison at a cutoff at least the stop bound ends the
-    // search); `out` is unchanged.
+    // The criterion could not be computed or decided (an undecided
+    // bisection comparison ends the search only at a cutoff at least the
+    // stop bound); `out` is unchanged.
     failed,
 };
 

@@ -2344,7 +2344,7 @@ Changed
   ``4e11`` fail first at the factor-base size limit (next entry), and the
   ``x^2 + x + c`` presentation at ``1e14`` did not finish.  The formula is
   checked directly by the slow test ``t-zeta-quadratic-l1`` (run with
-  ``SILEX_TEST_SLOW``).  Fields with ``|D| < 2^44`` and all labels are
+  ``SILEX_TEST_SLOW``, or ``ctest -L slow``).  Fields with ``|D| < 2^44`` and all labels are
   unchanged.  A later entry
   raises the cutoff to ``2^54`` for fundamental ``D``.
 
