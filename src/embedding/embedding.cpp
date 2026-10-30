@@ -185,6 +185,17 @@ constexpr slong refine_guard_bits = 32;
 // the starting working precision, before falling back to full isolation.
 constexpr slong refine_work_precision_factor = 8;
 
+// Target accuracy of the first, low-precision isolation when roots are first
+// set, before refine_roots_from_initial takes them to the requested
+// precision (see isolate_initial_roots).  A tuning constant, not a
+// correctness condition: the refined roots pass the same checks as any
+// refinement, and a refinement that fails falls back to full isolation.
+// FLINT 3.6.0 arb_fmpz_poly_complex_roots starts at 53 bits of working
+// precision and stops once the roots are isolated and this accurate, so a
+// target of 32 bits usually needs only that first working precision; lower
+// targets cost the same on the measured class-group rows.
+constexpr slong initial_isolation_precision = 32;
+
 // Largest degree evaluated through a table of root powers instead of FLINT's
 // product-tree multipoint evaluation.  A tuning constant, not a correctness
 // condition: both give rigorous enclosures.
@@ -340,6 +351,114 @@ bool isolate_roots_in_previous_order(acb_ptr roots,
 }  // namespace detail
 
 namespace {
+
+// Puts certified roots into the order FLINT arb_fmpz_poly_complex_roots
+// returns: FLINT _acb_vec_sort_pretty, then real roots first and each
+// conjugate pair as the root with positive imaginary part followed by its
+// conjugate, taking the pairs in sorted order.  Those are the steps FLINT
+// 3.6.0 applies to its own isolated roots (arb_fmpz_poly/complex_roots.c).
+//
+// `roots` must be isolated, with exactly `num_real` real balls whose
+// imaginary parts are zero, and the others in exact conjugate pairs whose
+// upper member has a positive imaginary part, as refine_roots_from_initial
+// returns them on success.  Only the order changes; the balls do not.
+void sort_roots_as_full_isolation(acb_ptr roots,
+                                  acb_ptr scratch,
+                                  slong degree,
+                                  slong num_real) noexcept {
+    _acb_vec_sort_pretty(roots, degree);
+    slong upper = 0;
+    for (slong i = num_real; i < degree; ++i) {
+        if (arb_is_positive(acb_imagref(roots + i)) != 0) {
+            acb_swap(scratch + upper, roots + i);
+            ++upper;
+        }
+    }
+    for (slong i = 0; i < upper; ++i) {
+        acb_swap(roots + num_real + 2 * i, scratch + i);
+        acb_conj(roots + num_real + 2 * i + 1, roots + num_real + 2 * i);
+    }
+}
+
+// First isolation of the roots of `numerator`, the numerator of the defining
+// polynomial `polynomial`, to relative accuracy `precision`.
+//
+// The roots are isolated at initial_isolation_precision and then refined to
+// `precision` with refine_roots_from_initial.  Why the result is what full
+// isolation at `precision` would give, up to the balls themselves:
+//
+// * Rigorous and isolating.  On success refine_roots_from_initial has
+//   checked that FLINT acb_poly_find_roots isolated all `degree` roots
+//   (its output balls have rigorous error bounds, and a return value equal
+//   to the degree means every root is found, one in each ball; the
+//   polynomial is squarefree since the field is defined), that every ball has
+//   relative accuracy at least `precision`, that
+//   acb_poly_validate_real_roots certified the real ones, that the balls are
+//   pairwise disjoint, and that each overlaps exactly one low-precision
+//   ball.  The low-precision balls are themselves disjoint and each holds
+//   one root, so the matching is a bijection of roots: the refined vector
+//   holds every root once, each ball enclosing and isolating its root, with
+//   the real roots exactly real and the complex ones in exact conjugate
+//   pairs.
+// * Same place order.  refine_roots_from_initial returns the low-precision
+//   order.  FLINT documents only that real roots come first in ascending
+//   order, conjugate pairs grouped with the upper root first, and the pairs
+//   otherwise in arbitrary order; FLINT 3.6.0 orders the pairs by
+//   _acb_vec_sort_pretty on its final balls.  That comparator decides by
+//   balls enclosing |Im a| - |Im b| (and Re a - Re b on a tie), so its
+//   order can depend on the accuracy of the balls.  Sorting the refined
+//   balls, accurate to `precision`, the way FLINT sorts its own (see
+//   sort_roots_as_full_isolation) gives the order full isolation at
+//   `precision` gives, whenever both decide each comparison: a decided
+//   comparison has the sign of the exact difference.  Real roots are in
+//   ascending order either way.  The orders can differ only when two roots'
+//   |Im| differ by less than balls accurate to `precision` resolve, while
+//   FLINT's own working precision, which can be about twice `precision`,
+//   resolves them (t-embedding, close_imaginary_pairs_field).  The order is
+//   then still one FLINT documents, and it is fixed once set like any other.
+//
+// When `precision` is at most initial_isolation_precision, when the
+// numerator has a zero constant term or is a polynomial in x^k for some
+// k > 1, or when the refinement does not succeed, this is full isolation at
+// `precision`, as before.  For a polynomial in x^k FLINT 3.6.0
+// arb_fmpz_poly_complex_roots isolates the roots of the deflated polynomial
+// and takes k-th roots (arb_fmpz_poly/complex_roots.c), which costs less
+// than refining all roots of the full polynomial; on x^4 - 7 and
+// x^4 - x^2 + 1 the refined route was the slower one.  No roots are
+// published yet, so their order may still be chosen.
+void isolate_initial_roots(acb_ptr roots,
+                           const fmpz_poly_t numerator,
+                           const fmpq_poly_t polynomial,
+                           slong degree,
+                           slong num_real,
+                           slong precision,
+                           const DiagnosticsContext* diagnostics) noexcept {
+    if (precision > initial_isolation_precision &&
+        !fmpz_is_zero(numerator->coeffs) &&
+        arb_fmpz_poly_deflation(numerator) == 1) {
+        {
+            SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::element,
+                                "element.embedding.refine.initial_roots");
+            arb_fmpz_poly_complex_roots(roots, numerator, 0,
+                                        initial_isolation_precision);
+        }
+        flint::AcbVec initial(degree);
+        _acb_vec_set(initial.data(), roots, degree);
+        if (detail::refine_roots_from_initial(roots, initial.data(),
+                                              polynomial, degree, num_real,
+                                              precision, diagnostics) ==
+            RootRefinementStatus::success) {
+            sort_roots_as_full_isolation(roots, initial.data(), degree,
+                                         num_real);
+            return;
+        }
+        SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::element,
+                            "element.embedding.refine.initial_roots_fallback");
+    }
+    SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::element,
+                        "element.embedding.refine.full_roots");
+    arb_fmpz_poly_complex_roots(roots, numerator, 0, precision);
+}
 
 // Source of EmbeddingLogCache versions.  One counter for every cache keeps a
 // version from being reused by a later cache.
@@ -685,10 +804,9 @@ bool EmbeddingContext::refine(
                 return false;
             }
         } else {
-            SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::element,
-                                "element.embedding.refine.full_roots");
-            arb_fmpz_poly_complex_roots(next_roots.data(), numerator.raw(), 0,
-                                        precision);
+            isolate_initial_roots(next_roots.data(), numerator.raw(),
+                                  parent_.raw_flint_field()->pol, degree_,
+                                  sig_.r1(), precision, diagnostics);
         }
     }
 

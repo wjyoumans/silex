@@ -121,6 +121,9 @@ silex::NumberField close_real_roots_field() noexcept {
 struct RefineProfileCounters {
     slong find_roots = 0;
     slong full_roots_fallback = 0;
+    slong initial_roots = 0;
+    slong initial_roots_fallback = 0;
+    slong full_roots = 0;
     slong no_signature = 0;
     slong events = 0;
     slong root_powers_hit = 0;
@@ -151,6 +154,19 @@ void refine_profile_callback(void* user,
         std::strcmp(label, "element.embedding.refine.full_roots_fallback") ==
                 0) {
         ++counters->full_roots_fallback;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label, "element.embedding.refine.initial_roots") == 0) {
+        ++counters->initial_roots;
+    }
+    if (event == silex::ProfileEvent::event &&
+        std::strcmp(label,
+                    "element.embedding.refine.initial_roots_fallback") == 0) {
+        ++counters->initial_roots_fallback;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label, "element.embedding.refine.full_roots") == 0) {
+        ++counters->full_roots;
     }
     if (event == silex::ProfileEvent::event &&
         std::strcmp(label, "element.embedding.refine.no_signature") == 0) {
@@ -733,6 +749,165 @@ int test_refine_precision_cap() {
 // so it overlaps both B0 and B1 and the first match is not unique.  The
 // fallback must retry at higher precision instead of failing, and must return
 // the roots in the order of B0, B1.
+// The roots of `field`'s defining polynomial isolated by FLINT
+// arb_fmpz_poly_complex_roots at `precision`, the first isolation before the
+// low-precision start.
+void full_isolation_roots(sflint::AcbVec& roots,
+                          const silex::NumberField& field,
+                          slong precision) noexcept {
+    sflint::FmpzPoly numerator;
+    ::fmpq_poly_get_numerator(numerator.raw(),
+                              field.raw_flint_field()->pol);
+    ::arb_fmpz_poly_complex_roots(roots.data(), numerator.raw(), 0,
+                                  precision);
+}
+
+// x^n - x - 1.
+silex::NumberField trinomial_field(slong n) noexcept {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_set_coeff_si(polynomial, n, 1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 1, -1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, -1);
+    return field_by_polynomial(polynomial);
+}
+
+// x^n + 1.
+silex::NumberField binomial_plus_one_field(slong n) noexcept {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_set_coeff_si(polynomial, n, 1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, 1);
+    return field_by_polynomial(polynomial);
+}
+
+// x^6 + x^5 + x^4 + x^3 + x^2 + x + 1, the seventh cyclotomic polynomial.
+silex::NumberField cyclotomic_7_field() noexcept {
+    sflint::FmpqPoly polynomial;
+    for (slong i = 0; i <= 6; ++i) {
+        sflint::fmpq_poly_set_coeff_si(polynomial, i, 1);
+    }
+    return field_by_polynomial(polynomial);
+}
+
+enum class InitialRoute { same_order, matched_only, full_isolation };
+
+// The first refine above 32 bits isolates the roots at 32 bits and refines
+// them from there.  The refined roots must be what full isolation at the
+// requested precision gives up to the balls: the same roots, each accurate to
+// the request and apart from every other root's ball, and in the same place
+// order whenever FLINT's sort decides every comparison at that accuracy.
+//
+// close_imaginary_pairs_field is the exception (matched_only): its roots near
+// -1 + i and 4 + i have imaginary parts about 2^-300 apart.  Balls accurate
+// to 264 bits cannot order them by |Im|, so FLINT's sort falls back to the
+// real part, while full isolation works at 512 bits, orders them by |Im|,
+// and puts the pairs the other way round.  Both are orders FLINT documents
+// (complex pairs in arbitrary order); only the matching is checked there.
+//
+// A polynomial in x^k for k > 1, such as x^8 + 1, keeps full isolation, which
+// FLINT does on the deflated polynomial.
+int test_initial_isolation_matches_full_isolation() {
+    const slong precision = 264;
+    struct Case {
+        silex::NumberField field;
+        InitialRoute route;
+    };
+    Case cases[] = {
+            {trinomial_field(19), InitialRoute::same_order},
+            {trinomial_field(16), InitialRoute::same_order},
+            {cyclotomic_7_field(), InitialRoute::same_order},
+            {silex::test::close_imaginary_pairs_field(),
+             InitialRoute::matched_only},
+            {binomial_plus_one_field(8), InitialRoute::full_isolation}};
+    for (const Case& c : cases) {
+        const silex::NumberField& field = c.field;
+        silex::EmbeddingContext embeddings(field);
+        const slong degree = embeddings.degree();
+        const slong num_real = embeddings.signature().r1();
+        const bool refined = c.route != InitialRoute::full_isolation;
+
+        silex::DiagnosticsContext diagnostics;
+        silex::diagnostics_context_init(diagnostics);
+        RefineProfileCounters counters;
+        silex::diagnostics_set_profiling(
+                diagnostics, true,
+                silex::diagnostics_module_bit(
+                        silex::DiagnosticsModule::element),
+                refine_profile_callback, &counters);
+        assert(embeddings.refine(precision, &diagnostics));
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+        // The refined route, not the fallback, with FLINT 3.6.0.
+        assert(counters.initial_roots == (refined ? 1 : 0));
+        assert((counters.find_roots >= 1) == refined);
+        assert(counters.initial_roots_fallback == 0);
+        assert(counters.full_roots == (refined ? 0 : 1));
+#else
+        assert(counters.events == 0);
+#endif
+
+        sflint::AcbVec full(degree);
+        full_isolation_roots(full, field, precision);
+        for (slong i = 0; i < degree; ++i) {
+            sflint::Acb root;
+            assert(embeddings.get_root(sflint::AcbRef(root), i));
+            assert(::acb_rel_accuracy_bits(root.raw()) >= precision);
+            assert((i < num_real) ==
+                   (::arb_is_zero(acb_imagref(root.raw())) != 0));
+            if (!refined) {
+                assert(::acb_equal(root.raw(), full.data() + i) != 0);
+            }
+            slong matches = 0;
+            for (slong j = 0; j < degree; ++j) {
+                const bool overlaps =
+                        ::acb_overlaps(root.raw(), full.data() + j) != 0;
+                matches += overlaps ? 1 : 0;
+                if (c.route != InitialRoute::matched_only) {
+                    assert(overlaps == (i == j));
+                }
+            }
+            assert(matches == 1);
+        }
+    }
+    return 0;
+}
+
+// When the refinement from the 32-bit roots cannot certify, the first refine
+// falls back to full isolation at the requested precision.  The two real
+// roots of close_real_roots_field are 2^-499 apart, so the polynomial rounded
+// to the refinement's working precisions (96 up to 768 bits for a request of
+// 64) merges them, and the refinement stops at its precision cap.
+int test_initial_isolation_fallback() {
+    const slong precision = 64;
+    silex::NumberField field = close_real_roots_field();
+    silex::EmbeddingContext embeddings(field);
+
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    RefineProfileCounters counters;
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(silex::DiagnosticsModule::element),
+            refine_profile_callback, &counters);
+    assert(embeddings.refine(precision, &diagnostics));
+    assert(embeddings.precision() == precision);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    assert(counters.initial_roots == 1);
+    assert(counters.initial_roots_fallback == 1);
+    assert(counters.full_roots == 1);
+#else
+    assert(counters.events == 0);
+#endif
+
+    // The fallback is exactly full isolation at the requested precision.
+    sflint::AcbVec full(2);
+    full_isolation_roots(full, field, precision);
+    for (slong i = 0; i < 2; ++i) {
+        sflint::Acb root;
+        assert(embeddings.get_root(sflint::AcbRef(root), i));
+        assert(::acb_equal(root.raw(), full.data() + i) != 0);
+    }
+    return 0;
+}
+
 int test_full_isolation_retries_ambiguous_match() {
     const slong eps_exp = -400;
     const slong wide_precision = 1024;
@@ -1179,6 +1354,8 @@ int main() {
     assert(test_refine_keeps_accurate_roots() == 0);
     assert(test_refine_from_previous_roots_single_attempt() == 0);
     assert(test_refine_precision_cap() == 0);
+    assert(test_initial_isolation_matches_full_isolation() == 0);
+    assert(test_initial_isolation_fallback() == 0);
     assert(test_full_isolation_retries_ambiguous_match() == 0);
     assert(test_seed_roots_from_another_context() == 0);
     assert(test_evaluate_all_root_powers_match_product_tree() == 0);
