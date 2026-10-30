@@ -145,8 +145,8 @@ Added
 
 Changed
 -------
-- The degree-one saturation candidate search computes the index of the order
-  in the equation order once per auxiliary-prime scan instead of rebuilding
+- The degree-one saturation candidate search computes the index of the
+  equation order in the order once per auxiliary-prime scan instead of rebuilding
   the equation order for every candidate prime.  The same auxiliary primes
   are rejected as index divisors, so candidates and results are unchanged:
   the 184 ``grh`` rows and the 179 ``proven`` rows that finish on both

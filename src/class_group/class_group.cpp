@@ -1575,8 +1575,8 @@ bool defining_polynomial_is_nice(const NumberField& field) noexcept {
     return flint::fmpq_equal_si(flint::FmpqConstRef(coeff), 1);
 }
 
-// The index of the order in the equation order Z[theta], for rejecting
-// auxiliary primes that divide it.  It applies only to a nice (monic
+// The index [O : Z[theta]] of the equation order Z[theta] in the order O,
+// for rejecting auxiliary primes that divide it.  It applies only to a nice (monic
 // integral) defining polynomial; known stays false otherwise, or when the
 // equation order or the index is unavailable, and then no prime is rejected as
 // an index divisor.  The caller computes it once per auxiliary-prime scan.
