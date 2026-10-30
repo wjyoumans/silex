@@ -174,6 +174,25 @@ Changed
   ``simplest_quartic_t10`` 4.35% fewer, ``random_d10_h4_s27_proven`` 4.12%
   fewer, ``cyclotomic_real_q10_c11_deg10`` 2.53% fewer; the largest increase
   is 0.76% (``cyclotomic_real_136_deg32``).
+- In ``proven`` mode (and ``grh`` mode, though no measured ``grh`` row
+  reaches it) the relation screen over a degree-2 maximal order accepts a
+  candidate that is divisible by the missing conjugate over a split prime
+  ``p`` of the base: the candidate ``alpha`` is stored as ``alpha / p^k``
+  with exponent ``-k`` at the base prime, where ``k = v_p(N(alpha))`` minus
+  the exact valuation at the base prime.  The row ideal is unchanged, so
+  class groups, unit groups and certification are unchanged.  The public
+  ``Relation::set_generator`` is unchanged.  On the 178 ``proven`` corpus
+  and fixture rows that finish on both builds (six time out on both under
+  load) outputs match except ``imaginary_quadratic_d1000000000271``
+  (``relation_count`` 29 to 41, ``relation_kernel_unit_count`` 5 to 17,
+  ``relation_sources.search`` 29 to 41); an extra ``x^2 - x + 12345678``
+  row also shows ``relation_count`` 17 to 19 and kernel units 5 to 7.  Seven
+  further imaginary-quadratic rows (including the 1e8 and 1e14 corpus
+  rows) match exactly, as do all 184 ``grh`` rows.  Callgrind
+  instruction counts, ``proven`` mode, process total: ``d10000000799``
+  38.1% fewer, ``d100000031`` 53.5% fewer, ``d1000000000271`` 16.6% fewer;
+  degree-2 real, imaginary small-discriminant and cubic controls change by
+  at most 0.01%.
 - The degree-one saturation candidate search computes the index of the
   equation order in the order once per auxiliary-prime scan instead of rebuilding
   the equation order for every candidate prime.  The same auxiliary primes
