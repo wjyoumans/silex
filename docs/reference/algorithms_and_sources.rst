@@ -2580,7 +2580,8 @@ at most as many relations as the minimum-size base has prime ideals, or the
 requested ``max_relations`` if that is smaller.  If the attempt does not
 publish, for any reason, it is discarded and the transaction runs on the
 minimum-size base exactly as it would without the attempt; only that run's
-outcome is reported.  PARI instead enlarges ``LIMC`` and retries; the
+outcome is reported, but after a fallback the stage timings and the profile
+counters include the discarded attempt.  PARI instead enlarges ``LIMC`` and retries; the
 fallback to the minimum-size base is Silex's.  The analytic index-one
 validation that accepts a ``grh`` result is the same on both bases.  On the
 measured degree-one to degree-three rows the published class group, unit

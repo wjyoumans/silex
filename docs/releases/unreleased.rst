@@ -139,11 +139,22 @@ Changed
   its base.  The attempt may use at most as many relations as the
   minimum-size base has prime ideals; if it does not publish, the
   transaction runs on the minimum-size base exactly as before and reports
-  only that run.  See :doc:`../reference/algorithms_and_sources`.  On 68
+  only that run's outcome (stage timings and profile counters after a
+  fallback include the attempt).  See :doc:`../reference/algorithms_and_sources`.  On 68
   ``grh`` rows (44 of degree one to three, plus controls) every published
   class group, unit rank, regulator, certification and generation record is
   the same as at commit ff3206f0; generators and unit representatives were
-  not compared.  32 rows publish on the smaller base.  Callgrind Ir of the
+  not compared.  32 rows publish on the smaller base, so their
+  presentation (generator, relation and kernel counts) differs from before:
+  ``imaginary_quadratic_34``, ``_46``, ``_66``, ``_185``,
+  ``cyclotomic_3_phi2``, ``imaginary_quadratic_disc3`` and
+  ``_disc3_alternate``, ``cyclotomic_4_phi2``, ``real_quadratic_5``,
+  ``imaginary_quadratic_47``, ``_14``, ``real_quadratic_210``,
+  ``cubic_seeded_h4``, ``cubic_disc23``, ``random_cubic``,
+  ``simplest_cubic`` a0, a1, a2, a4, a5, a6, a8 and a10, ``cubic_disc81``,
+  ``cubic_x3_minus_2``, ``pure_x3_minus_6``, ``_7`` and ``_10``,
+  ``cubic_x3_minus_2x_minus_5``, ``cubic_disc2213``,
+  ``supp_imag_quad_10007`` and ``supp_cubic_x3_x_20``.  Callgrind Ir of the
   transaction against ff3206f0 (busy machine; no wall timing): the geometric
   mean over the 44 small rows is 0.486, for example 0.120 on
   ``imaginary_quadratic_34_grh``; the 34 rows that do not try the smaller

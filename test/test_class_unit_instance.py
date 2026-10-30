@@ -464,15 +464,19 @@ def assert_relation_search_budget_exhausted(exe: Path, root: Path) -> None:
     #   reached the cap.
     # Neither run reaches a unit-group validation, so the detail holds only
     # the cap and no cause.
-    capped_coeffs = "200,1,0,1"
-    for flag, value, cap in (
-        ("--max-candidates", "10", "max_candidates"),
-        ("--max-relations", "1", "max_relations"),
-        ("--max-relations", "42", "max_relations"),
+    # x^2 - 87 does try the smaller base first: with 12 relations the
+    # attempt and the fallback on the minimum-size base both stop at the
+    # cap, and the failure fields of the fallback run are reported with
+    # none left over from the attempt (the audit reset after a failed
+    # attempt).
+    for coeffs, flag, value, cap in (
+        ("200,1,0,1", "--max-candidates", "10", "max_candidates"),
+        ("200,1,0,1", "--max-relations", "1", "max_relations"),
+        ("200,1,0,1", "--max-relations", "42", "max_relations"),
+        ("-87,0,1", "--max-relations", "12", "max_relations"),
     ):
         instance = run_json(
-            [str(exe), "--coeffs", capped_coeffs, "--mode", "grh", flag,
-             value],
+            [str(exe), "--coeffs", coeffs, "--mode", "grh", flag, value],
             root,
         )
         assert instance["success"] is False

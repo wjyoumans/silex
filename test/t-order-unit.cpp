@@ -16261,7 +16261,8 @@ int test_grh_small_field_base_floored_at_generation_requirement() {
 // then 5), [11, 11, 25], [17, 17, 17], and stops at 19 > 17.  So the base
 // is built at 17 (five prime ideals), not at the GRH bound 7, and the
 // transaction publishes h = 1 on it, as the proven plan's nth-ideal bound
-// gives.
+// gives.  The value 17 is worked by hand; the reference 2.17.3 gives the same, as
+// setdebug("bnf",1); bnfinit(x^3-2) prints LIMC = 17.
 int test_grh_small_field_base_raised_to_reference_nth_ideal() {
     const std::vector<slong> cubic = {-2, 0, 0, 1};
     sflint::Fmpz minimum_bound;
