@@ -633,9 +633,9 @@ void count_bdf_failure_logs(void* user,
 }
 
 // The GRH generation bound records only that Bach's bound was used, both
-// when it is below the BDF bound (the search stops, or, after an undecided
-// comparison, returns a bound above Bach's) and when the BDF
-// criterion cannot be computed or decided; only the latter emits a
+// when it is below the BDF bound (the search stops) and when the BDF
+// criterion cannot be computed or decided (including an undecided
+// comparison at a cutoff at least Bach's bound); only the latter emits a
 // class-group log note (when logging is compiled in).  4x^3 + x + 100
 // defines the field of x^3 + x + 200, and the residue-degree route of the
 // BDF criterion needs a monic integral defining polynomial, so for that
@@ -690,6 +690,63 @@ bool check_bdf_failure_note() noexcept {
             return false;
         }
     }
+
+    // An undecided comparison (forced by the test fault) in the bisection.
+    // The full search evaluates 2, 4, 8, 16 (failing), 32, then the
+    // midpoints 24, 20 (holding), 18 (failing) and 19 (holding).  At a
+    // cutoff at least the stop bound 18, at 18 itself or at 20, it ends the
+    // search as `failed` after 8 or 7 evaluations, with `out` unchanged;
+    // the bound is the stop bound and is reported as Bach's, as when the
+    // search went on to return 19 or 21 above the stop, but now with the
+    // note.  Below the stop bound 20, at 18, the search goes on and finds
+    // 19 below the stop, which is the bound, without the note; without a
+    // stop it returns 19 or 21 (a valid bound above the smallest one).
+    struct UndecidedCase {
+        slong stop;  // 0: no stop bound.
+        ulong undecided_cutoff;
+        silex::detail::BdfSearchOutcome outcome;
+        slong found;
+        slong evaluations;
+        slong bound;
+        bool note;
+    };
+    using silex::detail::BdfSearchOutcome;
+    const UndecidedCase undecided_cases[] = {
+            {18, 18, BdfSearchOutcome::failed, 7, 8, 18, true},
+            {18, 20, BdfSearchOutcome::failed, 7, 7, 18, true},
+            {20, 18, BdfSearchOutcome::found, 19, 9, 19, false},
+            {0, 18, BdfSearchOutcome::found, 19, 9, 0, false},
+            {0, 20, BdfSearchOutcome::found, 21, 9, 0, false},
+    };
+    for (const UndecidedCase& c : undecided_cases) {
+        sflint::Fmpz stop;
+        sflint::fmpz_set_si(sflint::FmpzRef(stop), c.stop);
+        sflint::Fmpz searched;
+        sflint::fmpz_set_si(sflint::FmpzRef(searched), 7);
+        slong evaluations = 0;
+        if (TestHookAccess::zeta_bdf_search_with_undecided_cutoff(
+                    sflint::FmpzRef(searched), monic.maximal_order,
+                    c.stop != 0 ? &stop : nullptr, c.undecided_cutoff,
+                    &evaluations) != c.outcome ||
+            !sflint::fmpz_equal_si(searched, c.found) ||
+            evaluations != c.evaluations) {
+            return false;
+        }
+        if (c.stop == 0) {
+            continue;
+        }
+        const slong notes_before = notes;
+        bach_selected = !c.note;
+        if (!TestHookAccess::zeta_grh_factor_base_bound_with_stop(
+                    sflint::FmpzRef(bound), monic.maximal_order, stop,
+                    &diagnostics, &bach_selected, c.undecided_cutoff) ||
+            !sflint::fmpz_equal_si(bound, c.bound) ||
+            bach_selected != (c.bound == c.stop) ||
+            notes - notes_before != (c.note ? expected_notes : 0)) {
+            return false;
+        }
+    }
+    notes = 0;
 
     sflint::FmpqPoly polynomial;
     sflint::fmpq_poly_zero(polynomial);

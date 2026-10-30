@@ -649,9 +649,21 @@ public:
             const Order& order,
             const flint::Fmpz& stop_bound,
             const DiagnosticsContext* diagnostics,
-            bool* bach_selected) noexcept {
+            bool* bach_selected,
+            ulong undecided_cutoff = 0) noexcept {
         return ZetaTestEntry::grh_factor_base_bound_with_stop(
-                out, order, stop_bound, diagnostics, bach_selected);
+                out, order, stop_bound, diagnostics, bach_selected,
+                undecided_cutoff);
+    }
+
+    static BdfSearchOutcome zeta_bdf_search_with_undecided_cutoff(
+            flint::FmpzRef out,
+            const Order& order,
+            const flint::Fmpz* stop_bound,
+            ulong undecided_cutoff,
+            slong* evaluations) noexcept {
+        return ZetaTestEntry::bdf_search_with_undecided_cutoff(
+                out, order, stop_bound, undecided_cutoff, evaluations);
     }
 
     static bool quadratic_afe_gamma_stepped(

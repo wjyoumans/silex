@@ -2861,13 +2861,20 @@ bool factor_base_bound_bdf_right_side(
 // there leaves min(BDF, stop_bound) unchanged.  This is not the literal rule
 // of BDF 2008, Section 3, which stops once the doubled T passes
 // 12 log^2 |D|; that rule can lose a smaller valid T that the bisection
-// would find.
+// would find.  A comparison that cannot be decided at a cutoff at least
+// `stop_bound` ends the search as `failed`, so with a stop bound of at least
+// 2, `found` returns a bound at most `stop_bound`.
+//
+// `undecided_cutoff` is a test fault (0 in production, where no cutoff
+// equals it): at that cutoff the right side is widened to contain the
+// target, so that its comparison cannot be decided.
 detail::BdfSearchOutcome factor_base_bound_bdf_search_impl(
         flint::FmpzRef out,
         const Order& order,
         const flint::Fmpz* stop_bound,
         const DiagnosticsContext* diagnostics,
-        slong& evaluations) noexcept {
+        slong& evaluations,
+        ulong undecided_cutoff) noexcept {
     using detail::BdfSearchOutcome;
     if (out.raw() == nullptr || !order.is_maximal() || order.degree() <= 0) {
         return BdfSearchOutcome::failed;
@@ -2945,16 +2952,27 @@ detail::BdfSearchOutcome factor_base_bound_bdf_search_impl(
         SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                             "class_group.bdf_factor_base_bound.evaluate");
         ++evaluations;
-        return factor_base_bound_bdf_right_side(
-                right_side, order, residue_context, residue_degrees,
-                degree_scratch, residue_degree_cache, order.degree(),
-                signature.r1(), static_cast<double>(t), diagnostics);
+        if (!factor_base_bound_bdf_right_side(
+                    right_side, order, residue_context, residue_degrees,
+                    degree_scratch, residue_degree_cache, order.degree(),
+                    signature.r1(), static_cast<double>(t), diagnostics)) {
+            return false;
+        }
+        if (t == undecided_cutoff) {
+            ::arb_union(right_side.raw(), right_side.raw(), target.raw(),
+                        kFactorBaseBoundPrecision);
+        }
+        return true;
+    };
+    // True when the cutoff t is at least `stop_bound`.
+    const auto past_stop = [&](ulong t) noexcept {
+        return stop_bound != nullptr &&
+               flint::fmpz_cmp_ui(flint::FmpzConstRef(*stop_bound), t) <= 0;
     };
     // True when the criterion fails at the cutoff t just evaluated and that
     // cutoff is at least `stop_bound`.
     const auto failed_past_stop = [&](ulong t) noexcept {
-        return stop_bound != nullptr && flint::arb_lt(right_side, target) &&
-               flint::fmpz_cmp_ui(flint::FmpzConstRef(*stop_bound), t) <= 0;
+        return flint::arb_lt(right_side, target) && past_stop(t);
     };
     constexpr ulong kMaximumCutoff = UWORD(1) << 52;
 
@@ -2990,6 +3008,11 @@ detail::BdfSearchOutcome factor_base_bound_bdf_search_impl(
     // criterion; since the right side does not decrease with the cutoff,
     // `high` ends as the smallest integer cutoff where it holds, unless an
     // undecided comparison (a near-tie at 64 bits) moved `low` past it.
+    // Such a comparison at a cutoff at least `stop_bound` ends the search
+    // (`failed`): continuing would move `low` there and return a bound above
+    // `stop_bound`, so the caller takes `stop_bound` either way, and
+    // `failed` lets it note the undecided comparison.  Below `stop_bound`,
+    // `low` moves past it and the search goes on.
     while (high - low > 1) {
         const ulong middle = low + (high - low) / 2;
         if (!evaluate(middle)) {
@@ -3001,6 +3024,9 @@ detail::BdfSearchOutcome factor_base_bound_bdf_search_impl(
         }
         if (failed_past_stop(middle)) {
             return BdfSearchOutcome::stopped;
+        }
+        if (past_stop(middle)) {
+            return BdfSearchOutcome::failed;
         }
         low = middle;
     }
@@ -3014,13 +3040,15 @@ detail::BdfSearchOutcome factor_base_bound_bdf_search(
         const Order& order,
         const flint::Fmpz* stop_bound,
         const DiagnosticsContext* diagnostics,
-        slong* evaluations = nullptr) noexcept {
+        slong* evaluations = nullptr,
+        ulong undecided_cutoff = 0) noexcept {
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                         "class_group.bdf_factor_base_bound");
     slong count = 0;
     const detail::BdfSearchOutcome outcome =
             factor_base_bound_bdf_search_impl(out, order, stop_bound,
-                                              diagnostics, count);
+                                              diagnostics, count,
+                                              undecided_cutoff);
     if (evaluations != nullptr) {
         *evaluations = count;
     }
@@ -3058,12 +3086,15 @@ bool factor_base_bound_bach(flint::FmpzRef out,
 // The GRH generation bound of `grh_factor_base_bound_impl` (below) once
 // Bach's bound `bach` is known: min(BDF, Bach), or `bach` alone when the BDF
 // criterion cannot be computed or decided.  A test entry passes a value below
-// Bach's bound here (see ZetaTestEntry::grh_factor_base_bound_with_stop).
+// Bach's bound here (see ZetaTestEntry::grh_factor_base_bound_with_stop),
+// and may set the test fault `undecided_cutoff` of the BDF search (0 in
+// production).
 bool grh_factor_base_bound_from_bach(flint::FmpzRef out,
                                      const Order& order,
                                      const flint::Fmpz& bach,
                                      const DiagnosticsContext* diagnostics,
-                                     bool* bach_selected) noexcept {
+                                     bool* bach_selected,
+                                     ulong undecided_cutoff = 0) noexcept {
     flint::Fmpz bdf;
     // Bach's bound alone is used when the Belabas-Diaz y Diaz-Friedman
     // criterion cannot be computed or decided: a non-monic defining
@@ -3074,10 +3105,14 @@ bool grh_factor_base_bound_from_bach(flint::FmpzRef out,
     // Section 3, itself takes Bach's bound once its search passes it.  The
     // search also stops once the criterion fails at a cutoff at least Bach's
     // bound; the BDF bound would then exceed Bach's (see
-    // `factor_base_bound_bdf_search_impl`), so the result is unchanged.
+    // `factor_base_bound_bdf_search_impl`), so the result is unchanged.  A
+    // comparison that cannot be decided at such a cutoff ends the search as
+    // a failure, with the note below, and the result is Bach's bound, as it
+    // would be with any BDF bound the search could still return above it.
     const detail::BdfSearchOutcome bdf_outcome =
             factor_base_bound_bdf_search(flint::FmpzRef(bdf), order, &bach,
-                                         diagnostics);
+                                         diagnostics, nullptr,
+                                         undecided_cutoff);
     const bool bdf_computed = bdf_outcome == detail::BdfSearchOutcome::found;
     // The generation basis records only that Bach's bound was used; this
     // note tells a BDF failure apart from a BDF bound above Bach's.
@@ -5873,9 +5908,21 @@ bool ZetaTestEntry::grh_factor_base_bound_with_stop(
         const Order& order,
         const flint::Fmpz& stop_bound,
         const DiagnosticsContext* diagnostics,
-        bool* bach_selected) noexcept {
+        bool* bach_selected,
+        ulong undecided_cutoff) noexcept {
     return grh_factor_base_bound_from_bach(out, order, stop_bound,
-                                           diagnostics, bach_selected);
+                                           diagnostics, bach_selected,
+                                           undecided_cutoff);
+}
+
+BdfSearchOutcome ZetaTestEntry::bdf_search_with_undecided_cutoff(
+        flint::FmpzRef out,
+        const Order& order,
+        const flint::Fmpz* stop_bound,
+        ulong undecided_cutoff,
+        slong* evaluations) noexcept {
+    return factor_base_bound_bdf_search(out, order, stop_bound, nullptr,
+                                        evaluations, undecided_cutoff);
 }
 
 bool ZetaTestEntry::quadratic_afe_gamma_stepped(flint::ArbVec& out,

@@ -2553,8 +2553,10 @@ criterion cannot be computed or decided, the GRH bound is Bach's bound
 alone, and the generation record names Bach's theorem.  This happens for a
 non-monic defining polynomial, since the criterion's residue-degree route
 needs a monic integral one, for a residue-degree failure, when an interval
-comparison in the doubling cannot be decided, and when the doubling passes
-``2^52``.  The factor base is then built to that GRH bound, doubled until
+comparison in the doubling, or in the bisection at a cutoff at or above
+Bach's bound, cannot be decided, and when the doubling passes ``2^52``.  (In
+the bisection case the search would otherwise return a bound above Bach's,
+so the GRH bound is Bach's either way.)  The factor base is then built to that GRH bound, doubled until
 the base has more than 20 prime ideals.  Bach's theorem
 does not depend on the criterion, and Belabas--Diaz y Diaz--Friedman 2008,
 Section 3, itself takes Bach's bound once its search passes it.  The search also

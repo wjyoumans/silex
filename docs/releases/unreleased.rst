@@ -2427,7 +2427,10 @@ Changed
   fallback also emits a ``detail`` log note in the ``class_group`` module,
   "BDF generation bound could not be computed or decided; using Bach's
   bound", which tells it apart from a Bach bound below the BDF bound (both
-  record ``bach``).  A ``grh`` request on a monic
+  record ``bach``).  An interval comparison that cannot be decided at a
+  bisection cutoff at or above Bach's bound also ends the search with this
+  note; the bound was already Bach's there, and no bound changes.  A ``grh``
+  request on a monic
   presentation whose criterion search cannot be decided used to fail closed
   at policy selection and now uses Bach's bound.  Proven results and the
   failure rules are unchanged; a ``grh`` request on a non-monic presentation

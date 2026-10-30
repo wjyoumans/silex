@@ -169,7 +169,9 @@ enum class BdfSearchOutcome {
     // The criterion failed at a cutoff at least the stop bound, so the
     // bound the full search would find exceeds the stop bound.
     stopped,
-    // The criterion could not be computed or decided; `out` is unchanged.
+    // The criterion could not be computed or decided (in the bisection, only
+    // an undecided comparison at a cutoff at least the stop bound ends the
+    // search); `out` is unchanged.
     failed,
 };
 
@@ -609,12 +611,26 @@ class ZetaTestEntry {
     // BDF bound reaches the case where the search stops (`stopped`) and the
     // stop bound is used without the note of a BDF failure; with Bach's
     // actual bound, real fields reach it only at enormous discriminants.
+    // A nonzero `undecided_cutoff` makes the comparison of the BDF search
+    // undecided at that cutoff (see `bdf_search_with_undecided_cutoff`).
     static bool grh_factor_base_bound_with_stop(
             flint::FmpzRef out,
             const Order& order,
             const flint::Fmpz& stop_bound,
             const DiagnosticsContext* diagnostics,
-            bool* bach_selected) noexcept;
+            bool* bach_selected,
+            ulong undecided_cutoff = 0) noexcept;
+
+    // Test entry: `grh_bdf_factor_base_bound_search` with the comparison at
+    // the cutoff `undecided_cutoff` forced undecided (the right side is
+    // widened to contain the target there), as a near-tie at 64 bits would
+    // leave it.
+    static BdfSearchOutcome bdf_search_with_undecided_cutoff(
+            flint::FmpzRef out,
+            const Order& order,
+            const flint::Fmpz* stop_bound,
+            ulong undecided_cutoff,
+            slong* evaluations) noexcept;
 
     // Test entry for the stepper of `quadratic_dirichlet_l1` alone: writes
     // Gamma(shift / 2, pi n^2 / q) for n = first, ..., first + out.length() - 1
