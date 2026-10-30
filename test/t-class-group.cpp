@@ -4993,6 +4993,74 @@ int test_saturation_candidates_skip_content_prime_of_nonmonic_polynomial() {
     return 0;
 }
 
+// f = x^2 - 605, theta = 11 sqrt(5): Z[theta] has index 22 in the maximal
+// order Z[(1 + sqrt(5)) / 2], whose discriminant is 5.  The auxiliary prime 11
+// splits in Q(sqrt(5)) but divides the equation-order index, so the search
+// from 11 rejects it and uses the inert prime 13: it must match the search
+// from 13 and find no degree-one prime.  The split prime 19 does give two.
+int test_saturation_candidates_skip_equation_order_index_divisor() {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_zero(polynomial);
+    fmpq_poly_set_coeff_si(polynomial.raw(), 0, -605);
+    fmpq_poly_set_coeff_si(polynomial.raw(), 2, 1);
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    // Maximal order Z[(1 + theta / 11) / 2].
+    sflint::FmpqMat basis(2, 2);
+    fmpq_mat_zero(basis.raw());
+    fmpq_set_si(fmpq_mat_entry(basis.raw(), 0, 0), 1, 1);
+    fmpq_set_si(fmpq_mat_entry(basis.raw(), 1, 0), 1, 2);
+    fmpq_set_si(fmpq_mat_entry(basis.raw(), 1, 1), 1, 22);
+    silex::Order input = silex::Order::from_basis(
+            field, sflint::FmpqMatConstRef(basis));
+    assert(input.is_defined());
+    silex::Order order(field);
+    assert(order.maximal_order(input));
+    assert(order.is_maximal());
+
+    std::vector<silex::FactoredElement> relations;
+    for (slong v : {-1, 2}) {
+        silex::Element value(field);
+        assert(value.set_si(v));
+        silex::FactoredElement relation(field);
+        assert(relation.one());
+        assert(relation.push(value, 1));
+        relations.push_back(std::move(relation));
+    }
+
+    auto search_from = [&](slong start, sflint::FmpzMat& candidates,
+                           silex::detail::SaturationCandidateSearchResult&
+                                   search) noexcept {
+        sflint::Fmpz q;
+        fmpz_set_si(q.raw(), start);
+        slong auxiliary_prime_count = 0;
+        const bool ok =
+                silex::detail::saturation_candidates_from_relations_from_prime(
+                        candidates, auxiliary_prime_count, relations, order, 2,
+                        100.0, sflint::FmpzConstRef(q), 1, &search);
+        assert(!ok || auxiliary_prime_count == 1);
+        return ok;
+    };
+
+    sflint::FmpzMat candidates(0, 0);
+    silex::detail::SaturationCandidateSearchResult search;
+    assert(search_from(11, candidates, search));
+    assert(search.auxiliary_prime_count == 1);
+    assert(search.degree_one_prime_count == 0);
+
+    sflint::FmpzMat next_candidates(0, 0);
+    silex::detail::SaturationCandidateSearchResult next_search;
+    assert(search_from(13, next_candidates, next_search));
+    assert(next_search.degree_one_prime_count == 0);
+    assert(sflint::fmpz_mat_equal(candidates, next_candidates));
+
+    sflint::FmpzMat split_candidates(0, 0);
+    silex::detail::SaturationCandidateSearchResult split_search;
+    assert(search_from(19, split_candidates, split_search));
+    assert(split_search.degree_one_prime_count == 2);
+    return 0;
+}
+
 // A defining polynomial with non-integral coefficients, f = 2 (x^2 - 21) / 3:
 // its integer numerator 2 x^2 - 42 keeps the content 2 and theta^2 = 21, as for
 // the integral presentation x^2 - 21.  The search reads the degree-one primes
@@ -10102,6 +10170,7 @@ int main() {
     test_degree_one_quotient_log_row_word_size_matches_general();
     test_saturation_candidates_skip_bad_prime_of_nonmonic_polynomial();
     test_saturation_candidates_skip_content_prime_of_nonmonic_polynomial();
+    test_saturation_candidates_skip_equation_order_index_divisor();
     test_saturation_candidates_accept_nonintegral_polynomial();
     test_relation_saturation_index_bounded_status_needs_unconditional_bound();
     test_validation_exact_index_saturation_status_follows_generation();

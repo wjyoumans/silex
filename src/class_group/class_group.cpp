@@ -1575,25 +1575,25 @@ bool defining_polynomial_is_nice(const NumberField& field) noexcept {
     return flint::fmpq_equal_si(flint::FmpqConstRef(coeff), 1);
 }
 
-bool order_index_divisor(bool& out,
-                               const Order& order,
-                               flint::FmpzConstRef q) noexcept {
-    out = false;
+// The index of the order in the equation order Z[theta], for rejecting
+// auxiliary primes that divide it.  It applies only to a nice (monic
+// integral) defining polynomial; known stays false otherwise, or when the
+// equation order or the index is unavailable, and then no prime is rejected as
+// an index divisor.  The caller computes it once per auxiliary-prime scan.
+void equation_order_index(bool& known, flint::Fmpz& index,
+                          const Order& order) noexcept {
+    known = false;
     const NumberField* field = order.parent();
-    if (field == nullptr || !flint::fmpz_is_prime(q) ||
-        !defining_polynomial_is_nice(*field)) {
-        return true;
+    if (field == nullptr || !defining_polynomial_is_nice(*field)) {
+        return;
     }
 
     Order equation = Order::equation_order(*field);
-    flint::Fmpz index;
     if (!equation.is_defined() ||
         !order_index(flint::FmpzRef(index), equation, order)) {
-        return true;
+        return;
     }
-
-    out = flint::fmpz_divisible(flint::FmpzConstRef(index), q);
-    return true;
+    known = true;
 }
 
 // A multiple of lc(F) * disc(F), where F is the primitive integral multiple of
@@ -1603,7 +1603,7 @@ bool order_index_divisor(bool& out,
 // make the numerator vanish modulo q, and the root search
 // (degree_one_roots_for_auxiliary_prime, which reads the roots of this
 // numerator) rejects a numerator that loses degree modulo q.  Used when the
-// polynomial is not monic integral, where order_index_divisor does not apply.
+// polynomial is not monic integral, where equation_order_index does not apply.
 // For a prime q not dividing it, theta is q-integral and Z_(q)[theta] is
 // q-maximal (its discriminant is disc(F) up to a q-unit), so by
 // Dedekind-Kummer the simple roots r of F modulo q are the degree-one primes
@@ -2030,15 +2030,22 @@ bool saturation_candidates_from_relations(
         return false;
     }
 
+    // The equation-order index is fixed for the scan, so it is computed once
+    // here rather than per auxiliary prime.
+    bool equation_index_known = false;
+    flint::Fmpz equation_index;
+    if (auxiliary_prime_count < max_auxiliary_primes) {
+        equation_order_index(equation_index_known, equation_index, order);
+    }
     while (auxiliary_prime_count < max_auxiliary_primes) {
         SILEX_PROFILE_EVENT(
                 diagnostics, DiagnosticsModule::class_group,
                 "class_group.relation_saturation.auxiliary_prime_candidate");
-        bool is_index_divisor = false;
-        if (!order_index_divisor(is_index_divisor, order,
-                                       flint::FmpzConstRef(q))) {
-            return false;
-        }
+        const bool is_index_divisor =
+                equation_index_known &&
+                flint::fmpz_is_prime(flint::FmpzConstRef(q)) &&
+                flint::fmpz_divisible(flint::FmpzConstRef(equation_index),
+                                      flint::FmpzConstRef(q));
         if (is_index_divisor ||
             flint::fmpz_divisible(flint::FmpzConstRef(discriminant),
                                   flint::FmpzConstRef(q)) ||
@@ -9365,7 +9372,7 @@ bool relation_saturation_candidate_filter_start(
     filter.prepared = prepare_degree_one_residue_inputs(filter.prepared_inputs,
                                                         filter.inputs);
 
-    // order_index_divisor, with the index computed once.
+    // As equation_order_index, computed once for the filter.
     Order equation = Order::equation_order(*field);
     if (!equation.is_defined() ||
         !order_index(flint::FmpzRef(filter.equation_index), equation,
