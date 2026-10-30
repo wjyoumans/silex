@@ -99,8 +99,10 @@ constexpr ulong imaginary_quadratic_count_max_abs_discriminant_bits = 54;
 // about 460 MB just below 2^44 and 1.4 GB at 1e14); there the listing was
 // faster than the formula, measured per decade over |D| from 1e7 to 1e14 in
 // docs/development/class_number_route_cutoff.rst before the count replaced
-// the listing for fundamental D.  A grh class/unit request has its own,
-// lower cutoff, defined below.
+// the listing for fundamental D.  From 2^44 on it is refused: the formula's
+// L(1, chi_D) enclosure assumes a primitive chi_D, which a non-fundamental D
+// does not give.  A grh class/unit request has its own, lower cutoff,
+// defined below.
 constexpr ulong imaginary_quadratic_listing_max_abs_discriminant_bits = 44;
 
 // Accuracy of the first step of the analytic class number ladder below:
@@ -253,21 +255,21 @@ bool imaginary_quadratic_class_number(flint::FmpzRef out,
         !flint::fmpz_fits_si(discriminant)) {
         return false;
     }
-    // From 2^54 on, Dirichlet's formula instead of the reduced forms, whose
-    // memory grows like sqrt|D| and can exhaust the process; FLINT and the
-    // count abort on a failed allocation.
-    const ulong bits = ::fmpz_bits(discriminant.raw());
-    if (bits > imaginary_quadratic_count_max_abs_discriminant_bits) {
-        return imaginary_quadratic_class_number_analytic(out, discriminant);
-    }
-
-    // For fundamental D, h(D) is the number of reduced forms, counted without
-    // building them; reduced_form_count_internal.hpp states the source
-    // chain.  A non-fundamental D keeps FLINT's listing below 2^44 and the
-    // formula from 2^44 on.
+    // |D| < 2^63 and |D| = 2^63 both fit in a ulong.
     const ulong abs_discriminant =
-            static_cast<ulong>(-flint::fmpz_get_si(discriminant));
+            UWORD(0) - static_cast<ulong>(flint::fmpz_get_si(discriminant));
+    const ulong bits = ::fmpz_bits(discriminant.raw());
     if (imaginary_quadratic_discriminant_is_fundamental(abs_discriminant)) {
+        // From 2^54 on, Dirichlet's formula instead of the reduced forms,
+        // whose memory grows like sqrt|D| and can exhaust the process;
+        // FLINT and the count abort on a failed allocation.
+        if (bits > imaginary_quadratic_count_max_abs_discriminant_bits) {
+            return imaginary_quadratic_class_number_analytic(out,
+                                                             discriminant);
+        }
+        // Below it h(D) is the number of reduced forms, counted without
+        // building them; reduced_form_count_internal.hpp states the source
+        // chain.
         ulong count = 0;
         if (!imaginary_quadratic_fundamental_reduced_form_count(
                     count, abs_discriminant) ||
@@ -277,8 +279,12 @@ bool imaginary_quadratic_class_number(flint::FmpzRef out,
         flint::fmpz_set_ui(out, count);
         return true;
     }
+    // A non-fundamental D, which no maximal order has, keeps FLINT's listing
+    // below 2^44 and is refused from 2^44 on: the L(1, chi_D) enclosure of
+    // the formula assumes a primitive chi_D (root number 1, conductor |D|),
+    // so for this D its ball is not a certified enclosure of h(D).
     if (bits > imaginary_quadratic_listing_max_abs_discriminant_bits) {
-        return imaginary_quadratic_class_number_analytic(out, discriminant);
+        return false;
     }
 
     struct ReducedForms {

@@ -455,8 +455,9 @@ Changed
   Callgrind Ir of the class/unit computation of
   ``imaginary_quadratic_d100000000000319`` (``proven``) drops by 84.8% (363.19G to 55.29G).
   A non-fundamental ``D``, which no maximal order has, keeps the listing
-  below ``2^44`` and the formula from ``2^44`` on, which fails closed for it
-  as before.  See
+  below ``2^44`` and from ``2^44`` on gets no ``h(D)``: the internal class
+  number routine refuses it instead of evaluating the formula, whose
+  ``L(1, chi_D)`` enclosure holds only for a fundamental ``D``.  See
   :doc:`../development/class_number_route_cutoff`.
 
 - The class-group relation search no longer factors a generator candidate

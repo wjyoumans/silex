@@ -138,11 +138,14 @@ void check_fixed_rows() noexcept {
     }
 }
 
-// A non-fundamental D is refused by the count and takes FLINT's listing.
-// Above the listing cutoff 2^44 the count also refuses it, so the switch
-// passes it to the class number formula, which gives no h(D) for this value
-// (the slow test t-zeta-quadratic-l1; not a property of the formula): D = -(2^44 + 23) = -3^2 * 59 * 4457 *
-// 7433317.
+// A non-fundamental D is refused by the count and takes FLINT's listing
+// below the listing cutoff 2^44.  From 2^44 on the switch refuses it without
+// evaluating the class number formula, whose L(1, chi_D) enclosure assumes a
+// primitive chi_D: D = -(2^44 + 23) = -3^2 * 59 * 4457 * 7433317 (below the
+// count cutoff 2^54) and D = -(2^60 + 107) = -3^2 * 19 * 197 * 227 *
+// 150768823567 (above it), each the discriminant of the order of conductor 3
+// in an imaginary quadratic field.  The formula takes about a minute at
+// 2^44 and longer above, past this test's time limit.
 void check_non_fundamental_fallback() noexcept {
     {
         ulong count = 0;
@@ -150,6 +153,14 @@ void check_non_fundamental_fallback() noexcept {
                       count, UWORD(17592186044439)),
               "count refuses a non-fundamental D above 2^44",
               -17592186044439L);
+    }
+    for (const slong d : {-17592186044439L, -1152921504606847083L}) {
+        check(!detail::imaginary_quadratic_discriminant_is_fundamental(
+                      static_cast<ulong>(-d)),
+              "row is not fundamental", d);
+        slong h = 0;
+        check(!class_number(h, d),
+              "switch refuses a non-fundamental D above 2^44", d);
     }
     for (const slong d : {-12L, -16L, -40000000012L}) {
         const ulong n = static_cast<ulong>(-d);

@@ -286,6 +286,15 @@ bool fmpq_poly_is_monic_integral(const fmpq_poly_t polynomial) noexcept {
 // (Davenport, Chapters 2 and 9).  The incomplete gamma values used are
 // Gamma(1, z) = exp(-z), Gamma(1/2, z) = sqrt(pi) erfc(sqrt(z)), and
 // Gamma(0, z) = E_1(z) (DLMF 8.4).
+//
+// Caller contract: D must be fundamental; it is not checked here.  For a
+// non-fundamental D the Kronecker symbol (D / n) is an imprimitive
+// character modulo |D|, so neither the functional equation above (conductor
+// |D|) nor W(chi) = 1 applies and the ball returned is not an enclosure of
+// L(1, chi_D).  The only caller, the analytic class number
+// (imaginary_quadratic_class_number_analytic in
+// src/class_group/class_group.cpp), is reached from
+// imaginary_quadratic_class_number for fundamental D only.
 
 class MagValue {
 public:

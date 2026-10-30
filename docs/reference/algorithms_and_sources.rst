@@ -2225,12 +2225,14 @@ counts imprimitive forms when ``D`` is not fundamental, so the count is
 gated on ``D`` being fundamental (``D = 1 mod 4`` with ``|D|`` squarefree, or
 ``D = 4m`` with ``m = 2, 3 mod 4`` squarefree; Cohen, GTM 138, Definition 5.1.2); any other ``D`` keeps
 the listing of ``qfb_reduced_forms``, which returns the primitive forms, for
-``|D| < 2^44``; a non-fundamental ``D`` with ``2^44 <= |D| < 2^54`` goes to
-the class number formula below.  The count needs about 5 bytes per ``a <= sqrt(|D| / 3)``
+``|D| < 2^44`` and gets no ``h(D)`` from ``2^44`` on: the ``L(1, chi_D)``
+enclosure below takes ``chi_D`` to be primitive modulo ``|D|`` with root
+number 1, which holds only for a fundamental ``D``.  No maximal order has
+such a ``D``.  The count needs about 5 bytes per ``a <= sqrt(|D| / 3)``
 (about 390 MB just below ``2^54``) and time growing like ``sqrt(|D|)``; the
 cutoff ``2^54`` bounds that memory (see
-:doc:`../development/class_number_route_cutoff`).  For ``|D| >= 2^54``
-``h(D)`` comes instead from Dirichlet's class number formula
+:doc:`../development/class_number_route_cutoff`).  For a fundamental ``D``
+with ``|D| >= 2^54`` ``h(D)`` comes instead from Dirichlet's class number formula
 ``h(D) = w sqrt(|D|) L(1, chi_D) / (2 pi)``, with ``w = 2`` for ``D < -4``
 (Davenport, *Multiplicative Number Theory*, 3rd ed., Chapter 6), evaluated
 in ball arithmetic from the rigorous ``L(1, chi_D)`` enclosure described

@@ -72,7 +72,9 @@ inline ClassGroupRelationOptions class_group_relation_options(
 // forms for |D| < 2^54, from Dirichlet's class number formula with a
 // rigorous L(1, chi_D) enclosure (imaginary_quadratic_class_number_analytic)
 // above.  A non-fundamental D is listed by FLINT qfb_reduced_forms below
-// 2^44 and passed to the formula from 2^44 on.  Returns false, leaving `out` unspecified, if neither gives h(D).
+// 2^44 and refused from 2^44 on (the formula's L(1, chi_D) enclosure assumes
+// a primitive chi_D).  Returns false, leaving `out` unspecified, if no route
+// gives h(D).
 bool imaginary_quadratic_class_number(
         flint::FmpzRef out,
         flint::FmpzConstRef discriminant) noexcept;

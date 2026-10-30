@@ -696,9 +696,9 @@ void check_class_number_routes_agree(slong d, ulong expected) {
 // D = -(2^44 + 23) = -3^2 * 59 * 4457 * 7433317 is not fundamental (the
 // discriminant of the order of conductor 3 in Q(sqrt(-1954687338271)), which
 // is not a maximal order, so no class/unit computation asks for it).  The
-// count refuses it and the listing stops at 2^44, so the switch passes it to
-// the formula, whose contract is a fundamental D; it gives no h(D) and the
-// switch fails closed, as before the count cutoff was raised.
+// count refuses it and the listing stops at 2^44, and the switch refuses it
+// rather than evaluate the formula, whose L(1, chi_D) enclosure holds only
+// for a fundamental D.
 void check_class_number_above_listing_cutoff() {
     check_class_number_routes_agree(-17592186044419L, 1148064);
     check_class_number_routes_agree(-1125899906842627L, 3622540);

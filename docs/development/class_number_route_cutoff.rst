@@ -395,10 +395,15 @@ been the edge of the measured range, at about 1.1 GB.
 The listing cutoff of a non-fundamental ``D`` stays at ``2^44``
 (``imaginary_quadratic_listing_max_abs_discriminant_bits``).  No maximal
 order has a non-fundamental discriminant, so no class/unit computation
-reaches it; such a ``D`` is listed below ``2^44`` and passed to the formula
-from ``2^44`` on, as before.  The formula's contract is a fundamental ``D``,
-and it gives no ``h(D)`` for ``D = -(2^44 + 23)`` (conductor 3), so the call
-fails closed there, as before; the slow test below checks this.
+reaches it; such a ``D`` is listed below ``2^44`` and refused from ``2^44``
+on, without evaluating the formula.  The formula's ``L(1, chi_D)`` enclosure
+takes ``chi_D`` to be primitive modulo ``|D|`` with root number 1, which
+holds only for a fundamental ``D``, so for any other ``D`` its ball is not a
+certified enclosure.  Before the refusal such a ``D`` was passed to the
+formula, which gave no ``h(D)`` on the rows tried (for example
+``D = -(2^44 + 23)``, conductor 3) but not by any guarantee.
+``t-reduced-form-count`` checks the refusal at ``D = -(2^44 + 23)`` and
+``D = -(2^60 + 107)``.
 
 On ``imaginary_quadratic_d100000000000319`` (``proven``), callgrind counts
 363.19G Ir of ``compute_class_unit_transaction`` before the change and 55.29G
