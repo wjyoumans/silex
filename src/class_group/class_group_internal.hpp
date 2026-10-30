@@ -195,6 +195,15 @@ bool class_group_ideal_relation_witness(
         const Ideal& ideal,
         const ClassGroupIdealRelationWitnessOptions& options = {}) noexcept;
 
+// Returns whether every irreducible factor of the monic squarefree `poly`
+// over Z/pZ has degree at most `threshold`, read from FLINT's
+// distinct-degree factorization; false for a constant `poly`.  `poly` must
+// be monic and squarefree modulo the prime of `ctx`.
+bool compact_squarefree_factor_degrees_within(
+        const flint::FmpzModPoly& poly,
+        slong threshold,
+        const flint::FmpzModCtx& ctx) noexcept;
+
 // One result of compact_field_modulus_mod_p: whether the defining polynomial
 // of the cache's field is usable modulo `prime` for `threshold`, and if so
 // its monic reduction with integer coefficients in [0, prime).  An entry

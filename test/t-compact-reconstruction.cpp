@@ -8,6 +8,7 @@
 #include <silex/flint/fmpz_mat.hpp>
 #include <silex/flint/fmpz_mod_ctx.hpp>
 #include <silex/flint/fmpz_mod_poly.hpp>
+#include <silex/flint/fmpz_mod_poly_factor.hpp>
 #include <silex/flint/fmpz_poly.hpp>
 #include <silex/number_field.hpp>
 #include <silex/order.hpp>
@@ -25,6 +26,8 @@
 #include <flint/fmpq_mat.h>
 #include <flint/fmpz.h>
 #include <flint/fmpz_mat.h>
+#include <flint/fmpz_mod_poly.h>
+#include <flint/fmpz_mod_poly_factor.h>
 #include <flint/nmod_mat.h>
 #include <flint/nmod_poly.h>
 #include <flint/ulong_extras.h>
@@ -1523,6 +1526,87 @@ void shared_log_cache_callback(void* user,
 // compact presentation share one embedding context, so the later embeddings
 // take each base's log from the context's cache, stored at the top rung of
 // the first ladder.  The root must still square to the input.
+// The threshold test of compact_field_modulus_mod_p reads only the
+// distinct-degree factorization.  On random monic squarefree polynomials,
+// some built from small irreducibles so that both outcomes are common, over
+// small, word-size and multiword primes, it must decide exactly as the
+// complete factorization into irreducibles does: accept when every factor
+// has exponent 1 and degree at most the threshold.
+int test_compact_squarefree_factor_degrees_match_full_factorization() {
+    flint_rand_t state;
+    flint_rand_init(state);
+    std::vector<sflint::Fmpz> primes(10);
+    const ulong small_primes[] = {UWORD(2), UWORD(3), UWORD(5), UWORD(7),
+                                  UWORD(101), UWORD(65537)};
+    for (std::size_t i = 0; i < 6; ++i) {
+        fmpz_set_ui(primes[i].raw(), small_primes[i]);
+    }
+    const ulong shifts[] = {UWORD(40), UWORD(62), UWORD(64), UWORD(100)};
+    for (std::size_t i = 0; i < 4; ++i) {
+        fmpz_one(primes[6 + i].raw());
+        fmpz_mul_2exp(primes[6 + i].raw(), primes[6 + i].raw(), shifts[i]);
+        fmpz_nextprime(primes[6 + i].raw(), primes[6 + i].raw(), 1);
+    }
+
+    slong accepted = 0;
+    slong rejected = 0;
+    for (const sflint::Fmpz& prime : primes) {
+        sflint::FmpzModCtx ctx(prime.raw());
+        sflint::FmpzModPoly poly(ctx);
+        sflint::FmpzModPoly factor(ctx);
+        assert(poly.is_initialized() && factor.is_initialized());
+        for (int trial = 0; trial < 80; ++trial) {
+            if (trial % 2 == 0) {
+                const slong degree =
+                        2 + static_cast<slong>(n_randint(state, 23));
+                fmpz_mod_poly_randtest_monic(poly.raw(), state, degree + 1,
+                                             ctx.raw());
+            } else {
+                const slong target =
+                        2 + static_cast<slong>(n_randint(state, 19));
+                fmpz_mod_poly_one(poly.raw(), ctx.raw());
+                while (fmpz_mod_poly_degree(poly.raw(), ctx.raw()) < target) {
+                    const slong factor_degree =
+                            1 + static_cast<slong>(n_randint(state, 5));
+                    fmpz_mod_poly_randtest_monic_irreducible(
+                            factor.raw(), state, factor_degree + 1,
+                            ctx.raw());
+                    fmpz_mod_poly_mul(poly.raw(), poly.raw(), factor.raw(),
+                                      ctx.raw());
+                }
+            }
+            const slong degree = fmpz_mod_poly_degree(poly.raw(), ctx.raw());
+            assert(degree >= 2 &&
+                   fmpz_mod_poly_is_monic(poly.raw(), ctx.raw()) != 0);
+            if (fmpz_mod_poly_is_squarefree(poly.raw(), ctx.raw()) == 0) {
+                continue;
+            }
+
+            sflint::FmpzModPolyFactor full(ctx);
+            fmpz_mod_poly_factor(full.raw(), poly.raw(), ctx.raw());
+            slong largest = 0;
+            for (slong i = 0; i < full.raw()->num; ++i) {
+                assert(full.raw()->exp[i] == 1);
+                largest = std::max(
+                        largest, fmpz_mod_poly_degree(full.raw()->poly + i,
+                                                      ctx.raw()));
+            }
+            for (slong threshold = 1; threshold <= degree; ++threshold) {
+                const bool expected = largest <= threshold;
+                assert(silex::detail::compact_squarefree_factor_degrees_within(
+                               poly, threshold, ctx) == expected);
+                if (threshold < degree) {
+                    (expected ? accepted : rejected) += 1;
+                }
+            }
+        }
+    }
+    // Both outcomes occur below the field-degree shortcut.
+    assert(accepted > 100 && rejected > 100);
+    flint_rand_clear(state);
+    return 0;
+}
+
 int test_compact_unit_power_root_reuses_high_precision_base_logs() {
     const slong coefficients[] = {-2, 0, 1};
     const silex::NumberField field = monic_field(coefficients);
@@ -2905,6 +2989,8 @@ int main() {
     assert(test_coordinate_bound_inverse_norm_index_three_units() == 0);
     assert(test_compact_field_modulus_cache_keys() == 0);
     assert(test_compact_field_modulus_cache_shared_across_calls() == 0);
+    assert(test_compact_squarefree_factor_degrees_match_full_factorization() ==
+           0);
     assert(test_compact_unit_power_root_reuses_high_precision_base_logs() == 0);
     assert(test_compact_unit_power_root_nonunit_small_leftover() == 0);
     assert(test_compact_unit_residual_leftover_norm_prefilter() == 0);

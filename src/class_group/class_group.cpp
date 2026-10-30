@@ -7578,6 +7578,57 @@ bool compact_project_element_mod_p(
     return true;
 }
 
+// Decides the threshold test of compact_field_modulus_mod_p from FLINT's
+// distinct-degree factorization alone, without splitting equal-degree
+// factors.  The decision equals the one read from the complete
+// factorization into irreducibles:
+//
+// - `poly` is monic and squarefree, so its complete factorization is a
+//   product of distinct monic irreducibles, each with exponent 1.  The
+//   complete-factorization test (every exponent 1 and every irreducible of
+//   degree at most `threshold`) therefore reduces to: the largest degree of
+//   an irreducible factor of `poly` is at most `threshold`.
+// - fmpz_mod_poly_factor_distinct_deg documents, for a monic non-constant
+//   squarefree input, that each factor it returns is the product of all the
+//   monic irreducible factors of `poly` of one degree d, with d written to
+//   `degs` in the same order.  The degrees in `degs` are thus exactly the
+//   distinct irreducible-factor degrees of `poly`, and their maximum is the
+//   largest such degree.
+//
+// So "some d in `degs` exceeds `threshold`" holds exactly when some
+// irreducible factor has degree above `threshold`, which is when the
+// complete factorization rejects.  The reference `evaluate_mod` rule
+// compares residue degrees of the primes above p with `threshold`; for a
+// squarefree reduction those are the irreducible-factor degrees (Dedekind),
+// so the rule itself is unchanged.  FLINT 3.6 read:
+// doc/source/fmpz_mod_poly_factor.rst (contract above) and
+// src/fmpz_mod_poly_factor/factor_distinct_deg.c (one `degs` entry per
+// returned factor; a polynomial of degree n has at most n distinct factor
+// degrees, so n + 1 entries always suffice).
+bool compact_squarefree_factor_degrees_within(
+        const flint::FmpzModPoly& poly,
+        slong threshold,
+        const flint::FmpzModCtx& ctx) noexcept {
+    const slong degree = ::fmpz_mod_poly_degree(poly.raw(), ctx.raw());
+    if (degree < 1) {
+        return false;
+    }
+    if (degree <= threshold) {
+        return true;
+    }
+    flint::FmpzModPolyFactor factorization(ctx);
+    std::vector<slong> degrees(static_cast<std::size_t>(degree) + 1);
+    slong* degree_data = degrees.data();
+    ::fmpz_mod_poly_factor_distinct_deg(factorization.raw(), poly.raw(),
+                                        &degree_data, ctx.raw());
+    for (slong i = 0; i < factorization.raw()->num; ++i) {
+        if (degrees[static_cast<std::size_t>(i)] > threshold) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool compact_field_modulus_mod_p(
         flint::FmpzModPoly& modulus,
         const NumberField& field,
@@ -7612,15 +7663,9 @@ bool compact_field_modulus_mod_p(
         return true;
     }
 
-    flint::FmpzModPolyFactor factorization(ctx);
-    ::fmpz_mod_poly_factor(factorization.raw(), raw_modulus.raw(),
-                           ctx.raw());
-    for (slong i = 0; i < factorization.raw()->num; ++i) {
-        if (factorization.raw()->exp[i] != 1 ||
-            ::fmpz_mod_poly_degree(factorization.raw()->poly + i,
-                                   ctx.raw()) > threshold) {
-            return false;
-        }
+    if (!compact_squarefree_factor_degrees_within(raw_modulus, threshold,
+                                                  ctx)) {
+        return false;
     }
 
     ::fmpz_mod_poly_set(modulus.raw(), raw_modulus.raw(), ctx.raw());
