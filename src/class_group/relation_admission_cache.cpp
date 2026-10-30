@@ -784,7 +784,8 @@ bool try_admit_deferred_integral_relation(
         Relation& relation,
         flint::FmpzMatConstRef integral_coordinates,
         bool in_random_relation,
-        bool factor_base_verified) noexcept {
+        bool factor_base_verified,
+        const flint::Fmpz* generator_divisor) noexcept {
     retained = false;
     if (!relation.is_defined() || !context.has_factor_base()) {
         return false;
@@ -891,7 +892,7 @@ bool try_admit_deferred_integral_relation(
     if (!detail::RelationAccess::
                 commit_relation_generator_from_integral_coordinates(
                         relation, integral_coordinates,
-                        context.diagnostics())) {
+                        context.diagnostics(), generator_divisor)) {
         return false;
     }
 

@@ -2075,6 +2075,10 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
             }
             bool relation_set = false;
             bool deferred_integral_relation_row = false;
+            // alpha / deferred_generator_divisor is the deferred relation's
+            // generator (one unless the screen divided out an omitted split
+            // conjugate; see relation_internal.hpp).
+            flint::Fmpz deferred_generator_divisor;
             {
                 SILEX_PROFILE_SCOPE(
                         diagnostics, DiagnosticsModule::class_group,
@@ -2088,7 +2092,8 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                                         flint::FmpzMatConstRef(coordinates),
                                         flint::FmpqConstRef(known_norm),
                                         known_integral_coordinate_polynomial,
-                                        diagnostics)) {
+                                        diagnostics,
+                                        &deferred_generator_divisor)) {
                         return false;
                     }
                     if (handled) {
@@ -2138,7 +2143,8 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                             *relation,
                             flint::FmpzMatConstRef(coordinates),
                             random_relation,
-                            admission_scratch_base_verified);
+                            admission_scratch_base_verified,
+                            &deferred_generator_divisor);
                 } else {
                     admitted = detail::try_admit_relation(
                             context, relation_appended, *admission_cache,

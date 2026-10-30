@@ -59,7 +59,8 @@ private:
                             const fmpq* known_norm,
                             const fmpz_mat_struct* known_integral_coordinates,
                             const fmpz_poly_struct* known_integral_polynomial,
-                            const DiagnosticsContext* diagnostics) noexcept;
+                            const DiagnosticsContext* diagnostics,
+                            bool divide_split_conjugate = false) noexcept;
 
     FactorBase base_;
     Element generator_;

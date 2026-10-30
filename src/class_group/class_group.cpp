@@ -12619,8 +12619,11 @@ bool generator_associate_solution_exists(
 // monic integral with constant term +-1, so gamma^-1 is an integral
 // polynomial in gamma and lies in the order too.  So gamma is a unit, alpha
 // and beta generate the same ideal, and the exponent row of alpha over the
-// factor base, which depends only on that ideal, is beta's stored row.  Any
-// failure only yields -1.
+// factor base, which depends only on that ideal, is beta's stored row.  When
+// the relation path stored beta / g to remove the conjugate of a split prime
+// that the base omits (see relation.cpp), alpha would be stored as alpha / g
+// with the same g, which depends only on the ideal too, so the rows still
+// agree.  Any failure only yields -1.
 slong find_stored_generator_associate(detail::GeneratorAssociateIndex& index,
                                       Order& order,
                                       const FactorBase& base,

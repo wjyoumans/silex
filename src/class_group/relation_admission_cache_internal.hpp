@@ -27,7 +27,8 @@ bool try_admit_deferred_integral_relation(
         Relation& relation,
         flint::FmpzMatConstRef integral_coordinates,
         bool in_random_relation,
-        bool factor_base_verified = false) noexcept;
+        bool factor_base_verified = false,
+        const flint::Fmpz* generator_divisor = nullptr) noexcept;
 
 }  // namespace silex::detail
 

@@ -716,7 +716,127 @@ struct ScreenFallbackCounts {
     // which are non-smooth, split by whether the norm meets the index prime.
     slong uncovered_nonsmooth = 0;
     slong uncovered_nonsmooth_handled = 0;
+    // Elements accepted as alpha / g with g > 1 because the base omits the
+    // conjugate of a split prime dividing alpha.
+    slong split_conjugate_divided = 0;
+    slong split_conjugate_divided_deferred = 0;
 };
+
+// On a quadratic base that keeps one prime P of each split p, the internal
+// relation-search entry points (the generator with its coordinates,
+// set_generator_with_norm, and the deferred row given a divisor) accept an
+// element divisible by the omitted conjugate P' as alpha / g, with g a
+// product of such p^v_P'(alpha), since pO = P P'.  Check that:
+// - an element smooth over the base is accepted unchanged (g = 1);
+// - off the index prime, an element whose norm is smooth over the base's
+//   rational primes is accepted, and no other element is;
+// - the stored generator is alpha / g for a positive integer g, and the
+//   stored row is the exact factorization of its fractional principal
+//   ideal over the base;
+// - all three entry points store the same generator and row.
+void check_split_conjugate_relation(ScreenFallbackCounts& counts,
+                                    const silex::Order& order,
+                                    const silex::FactorBase& base,
+                                    const silex::Element& alpha,
+                                    const sflint::FmpzMat& coordinates,
+                                    const sflint::Fmpq& norm,
+                                    bool expected_smooth,
+                                    bool norm_smooth_over_blocks,
+                                    bool norm_meets_index) noexcept {
+    silex::NumberField field(*order.parent());
+    silex::Relation known(base);
+    const bool accepted =
+            RelationAccess::set_relation_from_integral_coordinates_and_norm(
+                    known, alpha, sflint::FmpzMatConstRef(coordinates),
+                    sflint::FmpqConstRef(norm));
+    silex::Relation with_norm(base);
+    assert(RelationAccess::set_generator_with_norm(
+                   with_norm, alpha, sflint::FmpqConstRef(norm)) ==
+           accepted);
+    if (expected_smooth) {
+        assert(accepted);
+    }
+    if (norm_smooth_over_blocks && !norm_meets_index) {
+        assert(accepted);
+    }
+    if (!norm_smooth_over_blocks) {
+        assert(!accepted);
+    }
+
+    silex::Relation deferred(base);
+    bool handled = false;
+    bool smooth = false;
+    sflint::Fmpz divisor;
+    assert(RelationAccess::factor_relation_row_from_integral_coordinates_and_norm(
+            deferred, handled, smooth, sflint::FmpzMatConstRef(coordinates),
+            sflint::FmpqConstRef(norm), nullptr, nullptr, &divisor));
+    if (handled) {
+        assert(smooth == accepted);
+    }
+    if (!accepted) {
+        return;
+    }
+
+    silex::Element generator(field);
+    sflint::FmpzMat row(1, base.length());
+    assert(known.generator(generator));
+    assert(known.exponents(sflint::FmpzMatRef(row)));
+
+    // alpha / generator is a positive rational integer g.
+    silex::Element inverse(field);
+    silex::Element quotient(field);
+    sflint::FmpqPoly quotient_polynomial;
+    assert(inverse.invert(generator));
+    assert(quotient.multiply(alpha, inverse));
+    assert(quotient.get_fmpq_poly(sflint::FmpqPolyRef(quotient_polynomial)));
+    assert(::fmpq_poly_length(quotient_polynomial.raw()) == 1);
+    assert(::fmpz_is_one(fmpq_poly_denref(quotient_polynomial.raw())) != 0);
+    const fmpz* g = fmpq_poly_numref(quotient_polynomial.raw());
+    assert(::fmpz_sgn(g) > 0);
+    if (expected_smooth) {
+        assert(::fmpz_is_one(g) != 0);
+    } else {
+        assert(::fmpz_is_one(g) == 0);
+        ++counts.split_conjugate_divided;
+    }
+
+    // (generator) = prod P^row exactly, as a fractional ideal.
+    silex::FractionalIdeal principal(order);
+    sflint::FmpzMat exact(1, base.length());
+    assert(principal.set_principal(generator));
+    assert(silex::ideal_factor_over_base(sflint::FmpzMatRef(exact), principal,
+                                         base));
+    assert(sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(exact),
+                                  sflint::FmpzMatConstRef(row)));
+
+    silex::Element other(field);
+    sflint::FmpzMat other_row(1, base.length());
+    assert(with_norm.generator(other));
+    assert(other.equal(generator));
+    assert(with_norm.exponents(sflint::FmpzMatRef(other_row)));
+    assert(sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(other_row),
+                                  sflint::FmpzMatConstRef(row)));
+    if (handled) {
+        // One screen: the divisor comes back with the pending row and the
+        // commit divides the generator by it.
+        assert(sflint::fmpz_equal(sflint::FmpzConstRef(divisor),
+                                  sflint::FmpzConstRef(g)));
+        assert(sflint::fmpz_mat_equal(
+                RelationAccess::pending_relation_exponents_ref(deferred),
+                sflint::FmpzMatConstRef(row)));
+        assert(RelationAccess::commit_relation_generator_from_integral_coordinates(
+                deferred, sflint::FmpzMatConstRef(coordinates), nullptr,
+                &divisor));
+        assert(deferred.generator(other));
+        assert(other.equal(generator));
+        assert(deferred.exponents(sflint::FmpzMatRef(other_row)));
+        assert(sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(other_row),
+                                      sflint::FmpzMatConstRef(row)));
+        if (!expected_smooth) {
+            ++counts.split_conjugate_divided_deferred;
+        }
+    }
+}
 
 // Every element with order coordinates in [-range, range]^n is factored
 // three ways: through the integral-coordinate screen (with its handled flag),
@@ -827,7 +947,8 @@ void check_screen_matches_ideal_fallback(ScreenFallbackCounts& counts,
             } else if (expected_smooth && norm_meets_index) {
                 ++counts.fallback_index_smooth;
             }
-            if (norm_bounded && !expected_smooth) {
+            bool norm_smooth_over_blocks = expected_smooth;
+            if ((norm_bounded || retain_one_split) && !expected_smooth) {
                 sflint::Fmpz rest;
                 sflint::Fmpz block_prime;
                 sflint::fmpz_abs(
@@ -847,6 +968,8 @@ void check_screen_matches_ideal_fallback(ScreenFallbackCounts& counts,
                                 sflint::FmpzConstRef(block_prime));
                     }
                 }
+                norm_smooth_over_blocks =
+                        sflint::fmpz_is_one(sflint::FmpzConstRef(rest));
                 if (sflint::fmpz_is_one(sflint::FmpzConstRef(rest))) {
                     ++counts.uncovered_nonsmooth;
                     if (handled) {
@@ -870,10 +993,22 @@ void check_screen_matches_ideal_fallback(ScreenFallbackCounts& counts,
             // The generator together with its coordinates: the screen
             // reuses alpha instead of converting the coordinates again.
             silex::Relation known_relation(base);
-            assert(RelationAccess::set_relation_from_integral_coordinates_and_norm(
-                           known_relation, alpha,
-                           sflint::FmpzMatConstRef(coordinates),
-                           sflint::FmpqConstRef(norm)) == expected_smooth);
+            const bool known_set =
+                    RelationAccess::set_relation_from_integral_coordinates_and_norm(
+                            known_relation, alpha,
+                            sflint::FmpzMatConstRef(coordinates),
+                            sflint::FmpqConstRef(norm));
+            if (retain_one_split) {
+                // This entry point also accepts alpha / g for the omitted
+                // split conjugates; the public set_generator above does not.
+                assert(known_set || !expected_smooth);
+                check_split_conjugate_relation(
+                        counts, order, base, alpha, coordinates, norm,
+                        expected_smooth, norm_smooth_over_blocks,
+                        norm_meets_index);
+            } else {
+                assert(known_set == expected_smooth);
+            }
             if (expected_smooth) {
                 assert(coordinate_relation.exponents(
                         sflint::FmpzMatRef(actual)));
@@ -1039,6 +1174,12 @@ int test_non_equation_maximal_screen_matches_ideal_fallback() {
                                             true);
         assert(bounded.uncovered_nonsmooth > 0);
         assert(bounded.uncovered_nonsmooth_handled ==
+               bounded.uncovered_nonsmooth);
+        // The relation-search entry points accept those elements as
+        // alpha / g, through the full and the deferred path alike.
+        assert(bounded.split_conjugate_divided ==
+               bounded.uncovered_nonsmooth);
+        assert(bounded.split_conjugate_divided_deferred ==
                bounded.uncovered_nonsmooth);
     }
     return 0;

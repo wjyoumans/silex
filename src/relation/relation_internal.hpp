@@ -61,6 +61,13 @@ public:
             const flint::FmpzPoly* integral_coordinate_polynomial = nullptr,
             const DiagnosticsContext* diagnostics = nullptr) noexcept;
 
+    // Screens the integral element with these coordinates into the pending
+    // row of `out` without setting its generator.  With a non-null
+    // `generator_divisor`, a quadratic base that omits the conjugate of a
+    // split prime may describe alpha / g instead of rejecting alpha (see
+    // factor_integral_data_over_base_by_residue_screen in relation.cpp);
+    // when the result is smooth, `generator_divisor` receives g (one when
+    // nothing was divided) and must be passed to the commit below.
     static bool factor_relation_row_from_integral_coordinates_and_norm(
             Relation& out,
             bool& handled,
@@ -68,12 +75,16 @@ public:
             flint::FmpzMatConstRef integral_coordinates,
             flint::FmpqConstRef norm,
             const flint::FmpzPoly* integral_coordinate_polynomial = nullptr,
-            const DiagnosticsContext* diagnostics = nullptr) noexcept;
+            const DiagnosticsContext* diagnostics = nullptr,
+            flint::Fmpz* generator_divisor = nullptr) noexcept;
 
+    // Sets the generator of `out` to the element with these coordinates,
+    // divided by `generator_divisor` when given, and commits the pending row.
     static bool commit_relation_generator_from_integral_coordinates(
             Relation& out,
             flint::FmpzMatConstRef integral_coordinates,
-            const DiagnosticsContext* diagnostics = nullptr) noexcept;
+            const DiagnosticsContext* diagnostics = nullptr,
+            const flint::Fmpz* generator_divisor = nullptr) noexcept;
 
     static flint::FmpzMatConstRef pending_relation_exponents_ref(
             const Relation& relation) noexcept;

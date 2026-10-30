@@ -20,6 +20,7 @@
 #include <flint/fmpz.h>
 #include <flint/fmpz_mod_poly.h>
 #include <flint/fmpz_poly.h>
+#include <flint/nf_elem.h>
 #include <flint/nmod.h>
 #include <flint/ulong_extras.h>
 
@@ -109,6 +110,33 @@ private:
     fmpz_mat_struct* row_ = nullptr;
     bool committed_ = false;
 };
+
+// out *= p^exponent, for exponent > 0.
+void multiply_by_prime_power(fmpz* out, const fmpz* p,
+                             slong exponent) noexcept {
+    flint::Fmpz power;
+    fmpz_pow_ui(power.raw(), p, static_cast<ulong>(exponent));
+    fmpz_mul(out, out, power.raw());
+}
+
+// out = input / divisor for a nonzero integer divisor.
+bool divide_element_by_fmpz(Element& out,
+                            const Element& input,
+                            const fmpz* divisor) noexcept {
+    if (!out.is_defined() || !out.has_same_parent(input) ||
+        fmpz_is_zero(divisor) != 0) {
+        return false;
+    }
+    Element quotient(*out.parent());
+    if (!quotient.is_defined()) {
+        return false;
+    }
+    nf_elem_scalar_div_fmpz(quotient.raw_flint_element(),
+                            input.raw_flint_element(), divisor,
+                            out.parent()->raw_flint_field());
+    out.swap(quotient);
+    return true;
+}
 
 struct ResidueReductionBlockScratch {
     std::optional<flint::FmpzModCtx> ctx;
@@ -539,7 +567,8 @@ bool factor_integral_data_over_base_by_residue_screen(
         const DiagnosticsContext* diagnostics,
         bool uncovered_prime_is_nonsmooth,
         bool deduce_last_hit_valuation = true,
-        slong* deduced_hit_valuations = nullptr) noexcept {
+        slong* deduced_hit_valuations = nullptr,
+        fmpz* split_conjugate_divisor = nullptr) noexcept {
     // reference fb_int_doit first handles integral elements by residue-polynomial
     // membership.  If one residue hit per factor does not account for the
     // whole p-adic norm valuation, it then computes exact valuations only for
@@ -551,9 +580,34 @@ bool factor_integral_data_over_base_by_residue_screen(
     // generator itself.  It does not hold for the numerator of a
     // non-integral generator: there the denominator can cancel such a
     // prime, so those callers pass false and keep the exact ideal fallback.
+    //
+    // `split_conjugate_divisor`, when given, lets a quadratic base that keeps
+    // one prime P over a split p (the oriented imaginary quadratic base,
+    // reference `buch1.c:FBquad`) account for the conjugate P' it omits.  On
+    // a maximal order of degree 2, a prime P over p with e = f = 1 leaves
+    // e f = 1 for the rest, since the e f over p sum to the degree (Cohen,
+    // GTM 138, Section 4.8), so pO = P P' with P' != P (Cohen, GTM 138,
+    // Proposition 5.1.4 for quadratic fields).  When v_P'(alpha) = k > 0 is
+    // the only p-valuation the base cannot carry, the row describes
+    // alpha / p^k instead of rejecting alpha:
+    //   (alpha / p^k) = P^(v_P(alpha) - k) P'^0 (other primes unchanged),
+    // because (p^k) = P^k P'^k and p is prime to every other prime.  So the
+    // entry at P becomes v_P(alpha) - k, as in reference
+    // `buch1.c:sub_fact/add_fact`, where the omitted conjugate is the
+    // negative exponent of the kept prime.  The divisor receives the
+    // product of those p^k (one when nothing was divided); only a smooth
+    // status makes it meaningful, and then the row is the exact
+    // factorization of the fractional ideal (alpha / divisor), so the
+    // caller must store alpha / divisor as the generator.  The exact
+    // relation checks downstream (for instance the fractional principal
+    // ideal comparison of class_relation_hnf_witness.cpp) see an ordinary
+    // relation.  When it is null, alpha is rejected as before.
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::relation,
                         "relation.factor_over_base_integral_element");
     status = ElementFactorOverBaseStatus::unsupported;
+    if (split_conjugate_divisor != nullptr) {
+        fmpz_one(split_conjugate_divisor);
+    }
 
     const Order* parent = base.parent();
     if (!valid_base(base) || parent == nullptr ||
@@ -985,8 +1039,37 @@ bool factor_integral_data_over_base_by_residue_screen(
                 uncovered_prime_is_nonsmooth && parent->is_maximal() &&
                 !p_divides_index && direct_primes.empty() &&
                 covered_degree_ok && covered_degree < degree;
+        // The missing prime is the split conjugate P' of the block's single
+        // prime P (see `split_conjugate_divisor` above).  Degree 2 with a
+        // well-formed covered degree of 1 means P has e = f = 1, so p is
+        // split, not inert or ramified, and pO = P P'.  The exactness of
+        // the residue test (block_misses_primes_over_p) gives v_P(alpha)
+        // exactly, and v_P'(alpha) = v_p(N(alpha)) - v_P(alpha).
+        const bool divide_split_conjugate =
+                split_conjugate_divisor != nullptr &&
+                block_misses_primes_over_p && degree == 2 && length == 1 &&
+                covered_degree == 1;
         if (hits.empty() && direct_primes.empty()) {
             // No block prime contains alpha, and v_p(N(alpha)) > 0.
+            if (divide_split_conjugate) {
+                // v_P(alpha) = 0 and v_P'(alpha) = block_vp: the row is
+                // that of alpha / p^block_vp, with -block_vp at P.
+                slong index = -1;
+                if (!base.rational_prime_block_index(index, block_index, 0)) {
+                    SILEX_RELATION_PROFILE_RETURN(
+                            diagnostics,
+                            "relation.factor_over_base_integral.error_prime_block_index",
+                            false);
+                }
+                SILEX_RELATION_PROFILE_EVENT(
+                        diagnostics,
+                        "relation.factor_over_base_integral.split_conjugate_divided_no_hits");
+                fmpz_set_si(fmpz_mat_entry(candidate.row(), 0, index),
+                            -block_vp);
+                multiply_by_prime_power(split_conjugate_divisor, p.raw(),
+                                        block_vp);
+                continue;
+            }
             if (block_misses_primes_over_p) {
                 SILEX_RELATION_PROFILE_EVENT(
                         diagnostics,
@@ -1179,6 +1262,21 @@ bool factor_integral_data_over_base_by_residue_screen(
             // when the block holds every prime over p, and then it leaves no
             // remainder.  A positive remainder is p-valuation that no base
             // prime over p carries.
+            if (exact_remaining_vp > 0 && divide_split_conjugate &&
+                hits.size() == 1) {
+                // The single hit is P, valued exactly as v_P(alpha) > 0 and
+                // stored above; the remainder is v_P'(alpha).  The row is
+                // that of alpha / p^remainder, so P's entry drops by it.
+                SILEX_RELATION_PROFILE_EVENT(
+                        diagnostics,
+                        "relation.factor_over_base_integral.split_conjugate_divided_hit");
+                fmpz* entry = fmpz_mat_entry(candidate.row(), 0,
+                                             hits.front().index);
+                fmpz_sub_si(entry, entry, exact_remaining_vp);
+                multiply_by_prime_power(split_conjugate_divisor, p.raw(),
+                                        exact_remaining_vp);
+                continue;
+            }
             if (exact_remaining_vp > 0 && block_misses_primes_over_p) {
                 SILEX_RELATION_PROFILE_EVENT(
                         diagnostics,
@@ -1220,11 +1318,13 @@ bool factor_integral_element_over_base_by_residue_screen(
         const fmpz_mat_struct* known_integral_coordinates,
         const fmpz_poly_struct* known_integral_polynomial,
         const DiagnosticsContext* diagnostics,
-        bool uncovered_prime_is_nonsmooth) noexcept {
+        bool uncovered_prime_is_nonsmooth,
+        fmpz* split_conjugate_divisor = nullptr) noexcept {
     return factor_integral_data_over_base_by_residue_screen(
             status, exponents, &alpha, base, known_norm,
             known_integral_coordinates, known_integral_polynomial,
-            diagnostics, uncovered_prime_is_nonsmooth);
+            diagnostics, uncovered_prime_is_nonsmooth, true, nullptr,
+            split_conjugate_divisor);
 }
 
 bool factor_integral_coordinates_over_base_by_residue_screen(
@@ -1234,14 +1334,15 @@ bool factor_integral_coordinates_over_base_by_residue_screen(
         flint::FmpqConstRef norm,
         flint::FmpzMatConstRef integral_coordinates,
         const flint::FmpzPoly* integral_coordinate_polynomial,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        fmpz* split_conjugate_divisor = nullptr) noexcept {
     return factor_integral_data_over_base_by_residue_screen(
             status, exponents, nullptr, base, norm.raw(),
             integral_coordinates.raw(),
             integral_coordinate_polynomial == nullptr
                     ? nullptr
                     : integral_coordinate_polynomial->raw(),
-            diagnostics, true);
+            diagnostics, true, true, nullptr, split_conjugate_divisor);
 }
 
 bool subtract_rational_denominator_row(
@@ -1533,7 +1634,7 @@ bool RelationAccess::set_relation_from_integral_coordinates_and_norm(
                                   integral_coordinate_polynomial == nullptr
                                           ? nullptr
                                           : integral_coordinate_polynomial->raw(),
-                                  diagnostics);
+                                  diagnostics, true);
 }
 
 bool RelationAccess::set_relation_from_integral_coordinates_and_norm(
@@ -1619,7 +1720,8 @@ bool RelationAccess::factor_relation_row_from_integral_coordinates_and_norm(
         flint::FmpzMatConstRef integral_coordinates,
         flint::FmpqConstRef norm,
         const flint::FmpzPoly* integral_coordinate_polynomial,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        flint::Fmpz* generator_divisor) noexcept {
     handled = false;
     smooth = false;
     const Order* parent = out.parent();
@@ -1640,7 +1742,9 @@ bool RelationAccess::factor_relation_row_from_integral_coordinates_and_norm(
         if (!factor_integral_coordinates_over_base_by_residue_screen(
                     factor_status, flint::FmpzMatRef(out.scratch_exponents_),
                     out.base_, norm, integral_coordinates,
-                    integral_coordinate_polynomial, diagnostics)) {
+                    integral_coordinate_polynomial, diagnostics,
+                    generator_divisor == nullptr ? nullptr
+                                                 : generator_divisor->raw())) {
             return false;
         }
     }
@@ -1717,7 +1821,8 @@ bool RelationAccess::linear_root_residue_paths(
 bool RelationAccess::commit_relation_generator_from_integral_coordinates(
         Relation& out,
         flint::FmpzMatConstRef integral_coordinates,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        const flint::Fmpz* generator_divisor) noexcept {
     const Order* parent = out.parent();
     if (!out.is_defined() || parent == nullptr ||
         parent->parent() == nullptr ||
@@ -1732,7 +1837,11 @@ bool RelationAccess::commit_relation_generator_from_integral_coordinates(
             "relation.set_generator_integral_coordinates_commit");
     if (!next_generator.is_defined() ||
         !set_element_from_integral_coordinates(next_generator, *parent,
-                                               integral_coordinates)) {
+                                               integral_coordinates) ||
+        (generator_divisor != nullptr &&
+         fmpz_is_one(generator_divisor->raw()) == 0 &&
+         !divide_element_by_fmpz(next_generator, next_generator,
+                                 generator_divisor->raw()))) {
         SILEX_LOG(diagnostics, DiagnosticsModule::relation,
                   LogLevel::detail,
                   "integral-coordinate relation generator copy failed");
@@ -1757,7 +1866,7 @@ bool RelationAccess::set_generator_with_norm(
         flint::FmpqConstRef norm,
         const DiagnosticsContext* diagnostics) noexcept {
     return out.set_generator_impl(alpha, norm.raw(), nullptr, nullptr,
-                                  diagnostics);
+                                  diagnostics, true);
 }
 
 }  // namespace detail
@@ -1882,7 +1991,8 @@ bool Relation::set_generator_impl(
         const fmpq* known_norm,
         const fmpz_mat_struct* known_integral_coordinates,
         const fmpz_poly_struct* known_integral_polynomial,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        bool divide_split_conjugate) noexcept {
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::relation,
                         "relation.set_generator");
     if (!is_defined() || parent() == nullptr ||
@@ -1901,16 +2011,27 @@ bool Relation::set_generator_impl(
 
     ElementFactorOverBaseStatus factor_status =
             ElementFactorOverBaseStatus::unsupported;
+    // With `divide_split_conjugate`, the screen may describe alpha / g for
+    // an integer g that removes the omitted split conjugates (see
+    // factor_integral_data_over_base_by_residue_screen); the relation then
+    // stores alpha / g, whose ideal is exactly the row.
+    flint::Fmpz split_conjugate_divisor;
     {
         SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::relation,
                             "relation.set_generator_integral_screen");
         if (!factor_integral_element_over_base_by_residue_screen(
                     factor_status, flint::FmpzMatRef(scratch_exponents_),
                     alpha, base_, known_norm, known_integral_coordinates,
-                    known_integral_polynomial, diagnostics, true)) {
+                    known_integral_polynomial, diagnostics, true,
+                    divide_split_conjugate ? split_conjugate_divisor.raw()
+                                           : nullptr)) {
             return false;
         }
     }
+    const bool divide_generator =
+            factor_status == ElementFactorOverBaseStatus::smooth &&
+            divide_split_conjugate &&
+            fmpz_is_one(split_conjugate_divisor.raw()) == 0;
 
     if (factor_status == ElementFactorOverBaseStatus::unsupported) {
         SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::relation,
@@ -2006,7 +2127,10 @@ bool Relation::set_generator_impl(
     {
         SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::relation,
                             "relation.set_generator_commit");
-        if (!next_generator.set(alpha)) {
+        if (divide_generator
+                    ? !divide_element_by_fmpz(next_generator, alpha,
+                                              split_conjugate_divisor.raw())
+                    : !next_generator.set(alpha)) {
             SILEX_LOG(diagnostics, DiagnosticsModule::relation,
                       LogLevel::detail, "relation generator copy failed");
             return false;
