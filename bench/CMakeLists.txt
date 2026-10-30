@@ -140,6 +140,10 @@ silex_add_benchmark(b-silex-zeta_grh_factor_base_bound
         zeta/b-grh_factor_base_bound.cpp)
 target_include_directories(b-silex-zeta_grh_factor_base_bound
         PRIVATE ${PROJECT_SOURCE_DIR}/src)
+silex_add_benchmark(b-silex-zeta_quadratic_dirichlet_l1
+        zeta/b-quadratic_dirichlet_l1.cpp)
+target_include_directories(b-silex-zeta_quadratic_dirichlet_l1
+        PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 # Release semantic coverage is intentionally explicit.  The role audit below
 # compares this classification with each executable's --benchmark_list_tests
@@ -366,6 +370,9 @@ silex_benchmark_release_rows(b-silex-zeta_bf_linear_factor_count
 silex_benchmark_release_rows(b-silex-zeta_grh_factor_base_bound
     BM_grh_factor_base_bound_bach_fallback
     BM_grh_factor_base_bound_bdf_control)
+silex_benchmark_release_rows(b-silex-zeta_quadratic_dirichlet_l1
+    BM_quadratic_dirichlet_l1_real_d99999989
+    BM_quadratic_dirichlet_l1_imaginary_d99999971)
 silex_benchmark_release_rows(b-silex-zeta_bf_prime_scratch
     BM_bf_prime_scratch/cubic_blocker_per_prime
     BM_bf_prime_scratch/cubic_blocker_per_term

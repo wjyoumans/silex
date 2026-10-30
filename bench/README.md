@@ -94,6 +94,8 @@ Current targets:
 - `b-silex-zeta_bf_prime_scratch`: per-prime zeta scratch kernels.
 - `b-silex-zeta_grh_factor_base_bound`: GRH generation bound, Bach fallback
   (BDF not computable) and BDF control rows.
+- `b-silex-zeta_quadratic_dirichlet_l1`: L(1, chi_D) by the approximate
+  functional equation at |D| about 1e8, real and imaginary rows.
 
 For timing, build or preserve the baseline before implementation and use
 separate fresh Release trees with identical compiler, dependency, and option
