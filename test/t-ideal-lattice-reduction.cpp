@@ -999,6 +999,59 @@ int test_rounded_embedding_rejection_kept_per_order() {
     return 0;
 }
 
+// On an order switched to the two-LLL route, an ideal whose two-LLL build
+// fails still gets its one-LLL attempt.  The build is made to fail at the
+// precision cap (kIdealLatticeLllMaxPrecision, 2^18): the warm precision is
+// set there and the order Gram cached for that attempt is scaled by 2^64,
+// so the T2 checks reject the basis and the schedule cannot advance.  On
+// x^3 + x + 200 the one-LLL basis of P^4, P above 5 of degree one, is
+// accepted.
+int test_rounded_embedding_two_lll_order_failure_keeps_one_lll() {
+    namespace rs = silex::detail::relation_search;
+    constexpr slong kMaxPrecision = WORD(1) << 18;
+    FieldSetup skew = cubic_x3_plus_x_plus_200();
+    const silex::Order& order = skew.maximal_order;
+    silex::Ideal prime(order);
+    silex::Ideal square(order);
+    silex::Ideal fourth(order);
+    assert(degree_one_prime_ideal_above_five(prime, order));
+    assert(square.multiply(prime, prime));
+    assert(fourth.multiply(square, square));
+
+    rs::IdealLatticeRoundedEmbeddingCache cache;
+    rs::IdealLatticeLllData one_lll_data;
+    assert(rs::build_ideal_lattice_rounded_embedding_lll_data(
+            one_lll_data, fourth, kReductionPrecision, cache));
+    assert(cache.route_checked && !cache.use_two_lll_route);
+    sflint::FmpzMat one_lll_fourth(0, 0);
+    assert(one_lll_basis_from_cache(one_lll_fourth, fourth, cache));
+    assert(sflint::fmpz_mat_equal(
+            sflint::FmpzMatConstRef(one_lll_fourth),
+            sflint::FmpzMatConstRef(one_lll_data.basis)));
+
+    rs::IdealLatticeLllData capped;
+    assert(rs::build_ideal_lattice_lll_data(capped, fourth, kMaxPrecision,
+                                            &cache));
+    assert(cache.two_lll_warm_precision == kMaxPrecision);
+    assert(!cache.two_lll_order_grams.empty() &&
+           cache.two_lll_order_grams.back().precision == kMaxPrecision);
+    sflint::FmpzMat& poisoned = cache.two_lll_order_grams.back().order_gram;
+    ::fmpz_mat_scalar_mul_2exp(poisoned.raw(), poisoned.raw(), 64);
+    rs::IdealLatticeLllData failed;
+    assert(!rs::build_ideal_lattice_lll_data(failed, fourth,
+                                             kReductionPrecision, &cache));
+
+    // Switch the order as a rejected one-LLL basis would.
+    cache.use_two_lll_route = true;
+    rs::IdealLatticeLllData data;
+    assert(rs::build_ideal_lattice_rounded_embedding_lll_data(
+            data, fourth, kReductionPrecision, cache));
+    assert(cache.use_two_lll_route);
+    assert(rounded_embedding_data_has_contract(data, fourth));
+    assert(same_lll_data(data, one_lll_data));
+    return 0;
+}
+
 // The two-LLL route reuses the order T2 Gram numerator of an attempt from
 // the rounded-embedding cache.  At each (embedding precision, precision)
 // pair its schedule uses from kReductionPrecision on the real subfield of
@@ -2694,6 +2747,8 @@ int main() {
     assert(test_rounded_embedding_lll_contracts() == 0);
     assert(test_rounded_embedding_route_check_for_badly_rounded_order() == 0);
     assert(test_rounded_embedding_rejection_kept_per_order() == 0);
+    assert(test_rounded_embedding_two_lll_order_failure_keeps_one_lll() ==
+           0);
     assert(test_rounded_embedding_route_check_boundary() == 0);
     assert(test_two_lll_order_gram_reuse_matches_recomputation() == 0);
     assert(test_two_lll_warm_start_matches_cold_build_at_warm_precision() ==

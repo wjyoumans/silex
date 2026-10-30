@@ -1377,13 +1377,19 @@ bool build_ideal_lattice_rounded_embedding_lll_data(
         return false;
     }
 
-    if (cache.use_two_lll_route && cache.has_order &&
-        cache.order.has_same_data(*order)) {
+    // When the two-LLL build of a switched order fails for an ideal, that
+    // ideal still gets its one-LLL attempt, so the switch never leaves an
+    // ideal without a basis that the one-LLL route would have accepted.
+    const bool two_lll_order = cache.use_two_lll_route && cache.has_order &&
+                               cache.order.has_same_data(*order);
+    if (two_lll_order) {
         SILEX_PROFILE_SCOPE(
                 diagnostics, DiagnosticsModule::class_group,
                 "class_group.ideal_lattice_reduction.rounded_embedding."
                 "two_lll_order");
-        return build_ideal_lattice_lll_data(out, ideal, precision, &cache);
+        if (build_ideal_lattice_lll_data(out, ideal, precision, &cache)) {
+            return true;
+        }
     }
 
     if (ideal_lattice_fill_rounded_embedding_cache(cache, *order,
@@ -1394,7 +1400,7 @@ bool build_ideal_lattice_rounded_embedding_lll_data(
         if (ideal_lattice_rounded_embedding_lll_reduce(
                     basis, scaled_gram, original_basis, ideal, *order, cache,
                     diagnostics) == IdealLatticeReductionStatus::success) {
-            if (!cache.route_checked) {
+            if (!two_lll_order && !cache.route_checked) {
                 // The first accepted one-LLL basis of the order is compared
                 // with the two-LLL basis of the same ideal; when that fails,
                 // this and every later ideal of the order take the two-LLL
@@ -1433,6 +1439,10 @@ bool build_ideal_lattice_rounded_embedding_lll_data(
         // order take the two-LLL route, so the order data, the integer LLL
         // and the Gram product are not formed again for each ideal.
         cache.use_two_lll_route = true;
+    }
+    if (two_lll_order) {
+        // The two-LLL build of this ideal already failed above.
+        return false;
     }
 
     // The T2 checks rejected the one-LLL basis, or the order data could not

@@ -42,7 +42,8 @@ struct IdealLatticeTwoLllOrderGram {
 // order was compared with the two-LLL basis of the same ideal, and
 // `use_two_lll_route` that the comparison failed or that a one-LLL basis of
 // the order failed its T2 checks (or its exact check), so every further
-// ideal of the order is reduced by build_ideal_lattice_lll_data.
+// ideal of the order is reduced by build_ideal_lattice_lll_data, and by the
+// one-LLL route only when that build fails.
 // `two_lll_order_grams` holds the order data of that two-LLL route (see
 // IdealLatticeTwoLllOrderGram), cleared with the rest when the order changes.
 // `two_lll_warm_precision` is the precision at which the last two-LLL build
@@ -153,7 +154,8 @@ lat::detail::CertifiedLllRoute ideal_lattice_rounded_embedding_integer_lll(
 // when the result fails that route's T2 reduction-quality checks, and then
 // for every later ideal of the order; also for every ideal of an order whose
 // first accepted one-LLL basis has a T2 diagonal product above 2^degree
-// times that of the two-LLL basis.
+// times that of the two-LLL basis.  An ideal of such an order whose two-LLL
+// build fails is reduced by the one-LLL route.
 bool build_ideal_lattice_rounded_embedding_lll_data(
         IdealLatticeLllData& out,
         const Ideal& ideal,

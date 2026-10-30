@@ -145,14 +145,15 @@ Added
 
 Changed
 -------
-- When the T2 checks reject the one-LLL basis of an ideal in the LLL
-  relation search, every later ideal of that order in the same class-group
-  context now takes the two-LLL route directly, without first repeating the
-  one-LLL reduction, its Gram product and its checks.  Before, each ideal
-  made its own one-LLL attempt, so an order outside the corpus whose later
-  one-LLL basis passes the checks may now get a different, equally valid
-  two-LLL reduced basis.  On the 184 ``grh`` corpus rows
-  (``cyclotomic_real_163_deg81`` not run) no order has a one-LLL basis
+- When the T2 checks or the exact check reject the one-LLL basis of an
+  ideal in the LLL relation search, every later ideal of that order in the
+  same class-group context now takes the two-LLL route directly, without
+  first repeating the one-LLL reduction, its Gram product and its checks;
+  only an ideal whose two-LLL reduction fails still makes a one-LLL attempt.
+  Before, each ideal made its own one-LLL attempt, so an order outside the
+  corpus whose later one-LLL basis passes the checks may now get a
+  different, equally valid two-LLL reduced basis.  On the 184 ``grh`` corpus
+  rows (``cyclotomic_real_163_deg81`` not run) no order has a one-LLL basis
   accepted after a rejection; the reduced bases, Gram matrices and
   published outputs (timing keys removed) are identical.  Five rows skip
   repeated attempts.  Callgrind instruction counts of the class/unit

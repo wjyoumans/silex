@@ -1388,6 +1388,11 @@ the Hecke route's checks, on ``|b_1|^2`` and on the product of the
 ``|b_i|^2``.  It skips the ``LLL.jl:_lll`` check on the size of the Gram
 transform, as this route has no Gram transform.  When a check fails, or the
 order data cannot be formed, the ideal is reduced by the Hecke route above.
+After a one-LLL basis is rejected (by the T2 checks or by the exact check),
+every later ideal of the order in the class-group context is reduced by the
+Hecke route without a one-LLL attempt, and gets its one-LLL attempt only
+when its Hecke reduction fails.  This order-level switch is a Silex
+scheduling choice that is in neither source.
 Because Silex's order basis is not reduced, its rounded rows can be too
 coarse to steer the LLL: on a badly conditioned basis the reduced basis
 passes the two diagonal bounds yet is far longer than the Hecke route's.
@@ -1400,7 +1405,8 @@ average a factor 2 per entry), that ideal and every later ideal of the order
 are reduced by the Hecke route.  When the Hecke reduction of that ideal
 fails, the one-LLL basis is used and the check waits for the next ideal;
 when the comparison inputs are malformed, the order is switched to the
-Hecke route.
+Hecke route.  On a switched order, an ideal whose Hecke reduction fails is
+reduced by the one-LLL route.
 
 The one integer LLL of this route takes the certified first LLL phase
 described with ``Lat::lll_reduce`` (above): for at least two rows and
