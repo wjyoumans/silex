@@ -83,6 +83,28 @@ inline bool order_has_parented_basis(const Order& order) noexcept {
     return order.is_defined() && order.has_basis() && order.parent() != nullptr;
 }
 
+// Whether two orders are defined, have bases, and lie in the same field
+// (same parent field data and the same positive degree).
+inline bool orders_share_field(const Order& left, const Order& right) noexcept {
+    return left.is_defined() && right.is_defined() && left.has_basis() &&
+           right.has_basis() && left.parent() != nullptr &&
+           right.parent() != nullptr &&
+           left.parent()->has_same_data(*right.parent()) &&
+           left.degree() == right.degree() && left.degree() > 0;
+}
+
+// `basis_matrix(sub) * basis_mat_inv(over)`: the basis of `sub` in
+// coordinates of `over`, as an n x n integer matrix.  Fails, leaving `out`
+// unchanged, unless the result is integral, that is, unless `sub` is
+// contained in `over`: the reference's containment check `isone(t.den)` in
+// v0.38.6 src/NumFieldOrd/NfOrd/NfOrd.jl:1488 `conductor` and
+// `@assert M.den == 1` in Ideal/Arithmetic.jl:952 `contract`, and its
+// assumption "order(A) \subseteq O" in Ideal/Arithmetic.jl:920 `extend`.
+// The caller checks orders_share_field first.  Defined in conductor.cpp.
+bool suborder_basis_in_overorder(flint::FmpzMat& out,
+                                 const Order& sub,
+                                 const Order& over) noexcept;
+
 // Noninstalled access to Order internals.
 class OrderAccess {
 public:

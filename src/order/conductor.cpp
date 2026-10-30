@@ -38,19 +38,6 @@
 
 namespace silex::detail {
 
-namespace {
-
-bool orders_share_field(const Order& left, const Order& right) noexcept {
-    return left.is_defined() && right.is_defined() && left.has_basis() &&
-           right.has_basis() && left.parent() != nullptr &&
-           right.parent() != nullptr &&
-           left.parent()->has_same_data(*right.parent()) &&
-           left.degree() == right.degree() && left.degree() > 0;
-}
-
-// `basis_matrix(sub) * basis_mat_inv(over)`: the basis of `sub` in
-// coordinates of `over`.  Fails unless the result is integral, which is the
-// reference's containment check `isone(t.den)` / `@assert M.den == 1`.
 bool suborder_basis_in_overorder(flint::FmpzMat& out,
                                  const Order& sub,
                                  const Order& over) noexcept {
@@ -72,8 +59,6 @@ bool suborder_basis_in_overorder(flint::FmpzMat& out,
     out.swap(integral);
     return true;
 }
-
-}  // namespace
 
 bool order_conductor(Ideal& out,
                      const Order& order,

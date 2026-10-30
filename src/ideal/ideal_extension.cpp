@@ -26,11 +26,9 @@
 
 #include "ideal_extension_internal.hpp"
 
-#include <flint/fmpq_mat.h>
 #include <flint/fmpz.h>
 #include <flint/fmpz_mat.h>
 
-#include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpz_mat.hpp>
 #include <silex/ideal.hpp>
 #include <silex/order.hpp>
@@ -40,47 +38,13 @@
 
 namespace silex::detail {
 
-namespace {
-
-// `basis_matrix(sub) * basis_mat_inv(over)`: the basis of `sub` in
-// coordinates of `over`.  Fails unless the result is integral, that is,
-// unless `sub` is contained in `over` (the reference's assumption
-// "order(A) \subseteq O", checked here).
-bool suborder_basis_in_overorder(flint::FmpzMat& out,
-                                 const Order& sub,
-                                 const Order& over) noexcept {
-    const slong n = sub.degree();
-    flint::FmpqMat sub_basis(n, n);
-    flint::FmpqMat over_basis(n, n);
-    flint::FmpqMat over_basis_inv(n, n);
-    flint::FmpqMat product(n, n);
-    flint::FmpzMat integral(n, n);
-    if (!sub.get_basis(flint::FmpqMatRef(sub_basis)) ||
-        !over.get_basis(flint::FmpqMatRef(over_basis)) ||
-        ::fmpq_mat_inv(over_basis_inv.raw(), over_basis.raw()) == 0) {
-        return false;
-    }
-    ::fmpq_mat_mul(product.raw(), sub_basis.raw(), over_basis_inv.raw());
-    if (::fmpq_mat_get_fmpz_mat(integral.raw(), product.raw()) == 0) {
-        return false;
-    }
-    out.swap(integral);
-    return true;
-}
-
-}  // namespace
-
 bool ideal_extend(Ideal& out,
                   const Ideal& ideal,
                   const Order& overorder) noexcept {
     if (!out.is_defined() || out.parent() == nullptr ||
         !out.parent()->has_same_data(overorder) || !ideal.is_defined() ||
         ideal.parent() == nullptr || !ideal.has_hnf() ||
-        !order_has_parented_basis(overorder) ||
-        !order_has_parented_basis(*ideal.parent()) ||
-        !ideal.parent()->parent()->has_same_data(*overorder.parent()) ||
-        ideal.parent()->degree() != overorder.degree() ||
-        overorder.degree() <= 0) {
+        !orders_share_field(*ideal.parent(), overorder)) {
         return false;
     }
 
