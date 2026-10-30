@@ -1176,8 +1176,8 @@ void check_stepping_matches_direct(const StepComparisonCase& c) {
 void check_stepping_before_after() {
     // D = -4 * 2 * 3 * 5 * ... * 19 = -38798760 and D = 4 * 3 * 5 * ... * 23
     // = 446185740 have chi(n) = 0 at about 83% of the indices n, so blocks
-    // start at, and carry their anchors to, indices with chi(n) = 0, which
-    // the sums otherwise skip.
+    // are expected to start at, and carry their anchors to, indices with
+    // chi(n) = 0, which the sums otherwise skip.  No assertion checks this.
     const std::initializer_list<StepComparisonCase> fast_cases = {
             {-1019, 64, 1},      {-100003, 128, 1}, {100049, 192, 2},
             {-99999971, 64, 2},  {-111546435, 64, 2},
