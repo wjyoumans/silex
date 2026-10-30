@@ -5230,6 +5230,84 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
             certified = true;
         }
 
+        // grh small-field attempt only (ClassUnitTransactionContext::
+        // grh_small_field_attempt), once its relation search can add nothing
+        // more (the two stall exits below): with a full-rank candidate whose
+        // last grh validation failed with an index bound idx, 1 < idx < 20,
+        // saturate the units at the primes p < 2 idx, in increasing order
+        // until one saturates, rebuild the presentation and run the same grh
+        // validation again, repeating while the index bound decreases.  This
+        // is the small-index loop of reference v0.38.6
+        // Clgp.jl:_class_unit_group (lines 267-281; the unknown-mode port is
+        // detail::unknown_small_index_saturation).  The reference runs it
+        // after every failed validation; run there it made attempts that
+        // publish without it up to five times slower, so Silex runs it only
+        // where the attempt would otherwise be discarded.  Saturation only
+        // proposes units and class relations; the validation that accepts
+        // is unchanged.  Where the reference asserts (no prime saturates, or
+        // the index bound does not decrease) the loop stops and the attempt
+        // fails as before, falling back to the minimum-size base.
+        auto small_field_small_index_saturation =
+                [&](bool& validated) noexcept {
+            validated = false;
+            if (!candidate_units_ready || !rank_complete ||
+                options.requested_certification != CertificationMode::grh ||
+                candidate_class_group.class_unit_transaction_context_ ==
+                        nullptr ||
+                !candidate_class_group.class_unit_transaction_context_
+                         ->grh_small_field_attempt ||
+                !candidate_class_group.has_presentation() ||
+                !flint::fmpz_fits_si(flint::FmpzConstRef(
+                        validate_summary.last_index_bound))) {
+                return true;
+            }
+            SILEX_PROFILE_SCOPE(
+                    active_diagnostics, DiagnosticsModule::unit_group,
+                    "unit_group.grh_small_field_small_index_saturation");
+            constexpr double kSmallIndexStable = 3.5;
+            slong index_bound = flint::fmpz_get_si(
+                    flint::FmpzConstRef(validate_summary.last_index_bound));
+            while (index_bound > 1 && index_bound < 20) {
+                bool saturated = false;
+                detail::SaturationCandidateProcessingResult last_result;
+                for (slong p = 2; !saturated && p < 2 * index_bound;) {
+                    if (!detail::saturate_class_unit_context(
+                                saturated, last_result,
+                                candidate_class_group, candidate_units,
+                                embeddings, relation_unit_state, p,
+                                kSmallIndexStable, precision)) {
+                        return false;
+                    }
+                    if (!saturated && !detail::next_prime_slong(p, p)) {
+                        return false;
+                    }
+                }
+                if (!saturated) {
+                    return true;
+                }
+                if (!detail::rebuild_saturated_presentation(
+                            candidate_class_group)) {
+                    return false;
+                }
+                if (validate_candidate()) {
+                    validated = true;
+                    return true;
+                }
+                if (!flint::fmpz_fits_si(flint::FmpzConstRef(
+                            validate_summary.last_index_bound))) {
+                    return true;
+                }
+                const slong next_index_bound = flint::fmpz_get_si(
+                        flint::FmpzConstRef(
+                                validate_summary.last_index_bound));
+                if (next_index_bound >= index_bound) {
+                    return true;
+                }
+                index_bound = next_index_bound;
+            }
+            return true;
+        };
+
         bool saturation_at_two_rebuilt = false;
         if (!certified && candidate_units_ready && rank_complete &&
             options.requested_certification == CertificationMode::unknown) {
@@ -5280,24 +5358,24 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
             }
         }
 
-        if (certified &&
-            options.requested_certification == CertificationMode::grh) {
-            SILEX_PROFILE_SCOPE(
-                    active_diagnostics, DiagnosticsModule::unit_group,
-                    "unit_group.compute_with_relation_class_group.publish_grh_labels");
-            // reference Clgp.jl:_class_unit_group publishes this completed pair
-            // after analytic index-one validation and skips only the later
-            // unconditional class- and unit-group proof passes.  Silex also
-            // requires computed torsion before the grh labels and fails
-            // closed otherwise; the caller's objects are not touched.
-            if (!detail::ClassGroupCertificationAccess::publish_grh_labels(
-                        candidate_class_group, candidate_units,
-                        active_diagnostics)) {
-                return false;
+        // Publishes the certified candidate pair into the caller's objects.
+        auto publish_certified = [&]() noexcept {
+            if (options.requested_certification == CertificationMode::grh) {
+                SILEX_PROFILE_SCOPE(
+                        active_diagnostics, DiagnosticsModule::unit_group,
+                        "unit_group.compute_with_relation_class_group.publish_grh_labels");
+                // reference Clgp.jl:_class_unit_group publishes this
+                // completed pair after analytic index-one validation and
+                // skips only the later unconditional class- and unit-group
+                // proof passes.  Silex also requires computed torsion before
+                // the grh labels and fails closed otherwise; the caller's
+                // objects are not touched.
+                if (!detail::ClassGroupCertificationAccess::publish_grh_labels(
+                            candidate_class_group, candidate_units,
+                            active_diagnostics)) {
+                    return false;
+                }
             }
-        }
-
-        if (certified) {
             {
                 SILEX_PROFILE_SCOPE(
                         active_diagnostics, DiagnosticsModule::unit_group,
@@ -5311,6 +5389,9 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                           VerboseLevel::progress,
                           "class/unit computation finished");
             return true;
+        };
+        if (certified) {
+            return publish_certified();
         }
 
         const slong relation_count_before =
@@ -5382,6 +5463,13 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                       LogLevel::detail,
                       "class/unit continuation did not add a relation "
                       "slice");
+            bool saturation_validated = false;
+            if (!small_field_small_index_saturation(saturation_validated)) {
+                return false;
+            }
+            if (saturation_validated) {
+                return publish_certified();
+            }
             record_relation_search_budget_cap();
             return false;
         }
@@ -5390,6 +5478,13 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                       LogLevel::detail,
                       "class/unit continuation made no relation "
                       "progress");
+            bool saturation_validated = false;
+            if (!small_field_small_index_saturation(saturation_validated)) {
+                return false;
+            }
+            if (saturation_validated) {
+                return publish_certified();
+            }
             record_relation_search_budget_cap();
             return false;
         }

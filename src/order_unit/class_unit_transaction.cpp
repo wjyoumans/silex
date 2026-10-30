@@ -549,6 +549,8 @@ enum class ClassUnitAttemptOutcome : unsigned char {
 // defined, is the norm-bounded base built at `bound` while selecting it and
 // is taken over by the strict search-base build.  The proven generation
 // requirement kept in `requirement`, when computed, seeds the run context.
+// `grh_small_field_attempt` marks the run context of the attempt on the
+// small-field base (ClassUnitTransactionContext::grh_small_field_attempt).
 // On `published` the candidates are swapped into `units` and
 // `class_group`; otherwise neither is touched and the run context's report
 // fields in `audit` name the failure.
@@ -562,11 +564,13 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
         const ClassGroupComputeOptions& options,
         RelationFactorBasePlan* relation_factor_base_plan,
         slong precision,
-        ClassUnitTransactionReport& audit) noexcept {
+        ClassUnitTransactionReport& audit,
+        bool grh_small_field_attempt) noexcept {
     ClassGroupContext candidate_class_group;
     OrderUnitGroup candidate_units;
     ClassUnitTransactionContext transaction_context{
             audit, relation_factor_base_plan, {}, {}, false};
+    transaction_context.grh_small_field_attempt = grh_small_field_attempt;
     if (base.is_defined()) {
         transaction_context.grh_norm_bounded_base = &base;
         transaction_context.grh_norm_bounded_base_bound = &bound;
@@ -682,7 +686,7 @@ bool compute_class_unit_transaction(
         outcome = run_class_unit_attempt(
                 units, class_group, order, grh_small_field.bound,
                 grh_small_field.base, grh_small_field, small_field_options,
-                run_plan, precision, audit);
+                run_plan, precision, audit, true);
         if (outcome != ClassUnitAttemptOutcome::published) {
             SILEX_PROFILE_EVENT(options.diagnostics,
                                 DiagnosticsModule::class_group,
@@ -705,7 +709,7 @@ bool compute_class_unit_transaction(
         outcome = run_class_unit_attempt(
                 units, class_group, order, transaction_factor_base_bound,
                 grh_norm_bounded_base, grh_small_field, transaction_options,
-                run_plan, precision, audit);
+                run_plan, precision, audit, false);
     }
     if (outcome == ClassUnitAttemptOutcome::computation_failed) {
         audit.failure_stage = ClassUnitStage::total;

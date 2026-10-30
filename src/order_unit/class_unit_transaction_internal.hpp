@@ -208,6 +208,11 @@ struct ClassUnitTransactionContext {
     // (ClassUnitTransactionReport::relation_search_budget_cap).
     RelationSearchBudgetCap relation_search_budget_cap_reached =
             RelationSearchBudgetCap::none;
+    // True for the grh transaction's first attempt on the small-field base
+    // (GrhSmallFieldBase) only.  After a failed grh validation with a small
+    // index bound, that attempt saturates its units at small primes and
+    // repeats the validation (compute_with_relation_class_group_).
+    bool grh_small_field_attempt = false;
 };
 
 // Notes in the run `context`, if any, that `cap` stopped one of its

@@ -2617,6 +2617,29 @@ rank, regulator, certification and generation records are the same as
 with the minimum-size base alone, the regulator up to the radius of its
 enclosure; class-group generators and unit representatives come from a
 different base and were not compared.
+Before that fallback, once the attempt's relation search can add nothing
+more (an extension slice fails or appends no relation, for example because
+the relation budget is spent) and its last validation of a full-rank
+candidate failed with an index bound ``idx``, ``1 < idx < 20``, the attempt
+saturates its units at the primes ``p < 2 idx``, in increasing order until
+one saturates (``saturate!`` with ``stable = 3.5``, see the unconditional
+unit proof below), rebuilds the presentation and runs the same ``grh``
+validation again, repeating while the index bound decreases.  This is the
+small-index loop of Hecke v0.38.6
+``src/NumFieldOrd/NfOrd/Clgp.jl:_class_unit_group`` (lines 267-281), which
+``unknown`` requests already run in ``src/order_unit/compute.cpp``.  The
+reference runs it after every failed validation and asserts that some prime
+saturates and that the index bound decreases; Silex runs it in ``grh`` mode
+only at that stall of the smaller-base attempt, where the attempt would
+otherwise be discarded, and stops the loop, and so falls back, where the
+reference asserts.  Run after every failed validation, it made 12 of 112
+measured ``grh`` rows that publish on the smaller base without it 1.3 to 5
+times slower in callgrind Ir.  Saturation only proposes units and class
+relations; the validation that accepts is unchanged.  On
+``x^3 - 12x^2 - 15x - 1`` the attempt (bound 13) stops at its relation
+budget with candidate ``hR = 2R`` and index bound 3; saturation at 2 adds
+the missing unit and the attempt publishes, where it fell back to the
+minimum-size bound 144 before.
 In degree three and higher and for real quadratic fields, factor-base
 generation may rest on GRH.  The grh base contains every prime ideal of norm
 at most its build bound, inert primes and both primes of a split pair

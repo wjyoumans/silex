@@ -225,6 +225,21 @@ Changed
   are within 0.002%.
   Inputs whose ``max_relations`` or candidate caps made such a ``grh`` run
   fail can now succeed when the smaller-base attempt completes within them.
+  When the smaller-base attempt's relation search stalls after a failed
+  validation with index bound ``idx``, ``1 < idx < 20``, the attempt now
+  saturates its units at the primes below ``2 idx`` and repeats the same
+  validation before falling back (the small-index loop of Hecke v0.38.6
+  ``Clgp.jl:_class_unit_group``, until now run only for ``unknown``
+  requests).  Measured on the same 112 ``grh`` rows against commit
+  8057d1c1: every published class group, unit rank, regulator midpoint,
+  certification and generation record is the same.  Three rows that fell
+  back now publish on the smaller base, so their presentation (generator,
+  relation, kernel and saturation-relation counts) and factor base bound
+  differ, and on ``simplest_cubic_a12`` the regulator radius:
+  ``simplest_cubic_a12``, ``pure_x6_minus_3`` and ``pure_x4_minus_3``.
+  Their callgrind Ir ratios are 0.389, 0.805 and 0.734 (busy machine; no
+  wall timing); the other 109 rows give identical outputs and Ir within
+  0.004%.
 - A ``proven`` paired class/unit transaction of degree three or higher with a
   nonzero ``zeta_bf_max_cutoff`` no longer computes the Belabas--Friedman
   audit for a certify step that cannot succeed: while no unconditional

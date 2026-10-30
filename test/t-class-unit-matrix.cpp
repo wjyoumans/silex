@@ -2633,6 +2633,89 @@ int test_grh_small_field_budget_completes_rank_deficient_cubic() {
     return 0;
 }
 
+// The grh small-field attempt saturates its units at small primes once its
+// relation search stalls (compute_with_relation_class_group_, after
+// reference v0.38.6 Clgp.jl:_class_unit_group, lines 267-281).  On
+// x^3 - 12x^2 - 15x - 1 (simplest cubic, a = 12; field discriminant 49,
+// totally real) the attempt on the small base (bound 13) stops at its
+// relation budget with candidate hR = 2R, index bound 3, and without the
+// saturation it fell back to the minimum-size bound 144.  Saturation at 2
+// finds the missing unit, the same grh validation then accepts, and the
+// transaction publishes on the small base: trivial class group, unit rank 2,
+// regulator 0.52545468212257238833882604544832450954...
+// GP 2.17: bnf = bnfinit(x^3 - 12*x^2 - 15*x - 1, 1); bnf.cyc; bnf.reg;
+// bnfcertify(bnf) (= 1).
+int test_grh_small_field_saturation_publishes_small_base() {
+    namespace detail = silex::detail;
+    const slong coefficients[] = {-1, -15, -12};
+    FieldSetup setup = setup_from_coefficients(coefficients, 3);
+    sflint::Fmpz minimum_bound;
+    detail::GrhSmallFieldBase small_field;
+    if (!detail::grh_factor_base_bound(minimum_bound, setup.maximal_order,
+                                       nullptr, nullptr, nullptr, nullptr,
+                                       &small_field) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 144) ||
+        !small_field.selected ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 13)) {
+        std::cerr << "grh small-field saturation: unexpected small base\n";
+        return 1;
+    }
+
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::grh)) {
+        std::cerr << "grh small-field saturation: options unavailable\n";
+        return 1;
+    }
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    if (!detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                audit) ||
+        !audit.final_result_published) {
+        std::cerr << "grh small-field saturation: transaction failed\n";
+        return 1;
+    }
+    // The fallback restores the minimum-size bound, so the small bound here
+    // means the attempt published.
+    if (!sflint::fmpz_equal_si(
+                sflint::FmpzConstRef(audit.policy.selected_factor_base_bound),
+                13)) {
+        std::cerr << "grh small-field saturation: not published on the "
+                     "small base\n";
+        return 1;
+    }
+    if (class_group.certification_status() != silex::CertificationMode::grh ||
+        units.certification_status() != silex::CertificationMode::grh) {
+        std::cerr << "grh small-field saturation: unexpected label\n";
+        return 1;
+    }
+    sflint::Fmpz class_order;
+    if (!class_group.order(sflint::FmpzRef(class_order)) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(class_order), 1) ||
+        class_group.invariant_count() != 0 || units.free_rank() != 2) {
+        std::cerr << "grh small-field saturation: unexpected group "
+                     "structure\n";
+        return 1;
+    }
+    sflint::Arb reference;
+    const auto regulator = units.regulator();
+    if (::arb_set_str(reference.raw(),
+                      "0.52545468212257238833882604544832450954 +/- 1e-37",
+                      128) != 0 ||
+        !regulator.has_value() ||
+        ::arb_rel_accuracy_bits(regulator->raw()) < 100 ||
+        ::arb_overlaps(regulator->raw(), reference.raw()) == 0) {
+        std::cerr << "grh small-field saturation: unexpected regulator\n";
+        return 1;
+    }
+    return 0;
+}
+
 // A grh request of positive unit rank may take factor-base generation from
 // GRH: its base contains every prime ideal of norm at most the GRH bound
 // min(BDF, Bach) (Bach 1990, Thm 4; Belabas-Diaz y Diaz-Friedman 2008,
@@ -2948,7 +3031,7 @@ int test_quintic_disc11119_proven_prepass_route() {
     }
     sflint::Fmpz class_order;
     if (!class_group.order(sflint::FmpzRef(class_order)) ||
-        !sflint::fmpz_is_one(sflint::FmpzConstRef(class_order)) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(class_order), 1) ||
         !units.is_set() || units.free_rank() != 3 ||
         class_group.certification_status() !=
                 silex::CertificationMode::proven ||
@@ -3651,6 +3734,7 @@ int main() {
     status |= test_imaginary_quadratic_grh_refine_uses_exact_index();
     status |= test_grh_generation_below_minkowski_bound();
     status |= test_grh_small_field_budget_completes_rank_deficient_cubic();
+    status |= test_grh_small_field_saturation_publishes_small_base();
     status |= test_real_quadratic_h_gt_one_proven_saturation();
     status |= test_quintic_disc11119_proven_prepass_route();
     status |= test_real_quadratic_proven_saturation_aux_prime_above_1000();
