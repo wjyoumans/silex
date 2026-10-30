@@ -537,12 +537,20 @@ bool factor_integral_data_over_base_by_residue_screen(
         const fmpz_mat_struct* known_integral_coordinates,
         const fmpz_poly_struct* known_integral_polynomial,
         const DiagnosticsContext* diagnostics,
+        bool uncovered_prime_is_nonsmooth,
         bool deduce_last_hit_valuation = true,
         slong* deduced_hit_valuations = nullptr) noexcept {
     // reference fb_int_doit first handles integral elements by residue-polynomial
     // membership.  If one residue hit per factor does not account for the
     // whole p-adic norm valuation, it then computes exact valuations only for
     // the residue factors that divide the element.
+    //
+    // `uncovered_prime_is_nonsmooth` says that a prime outside the factor
+    // base dividing the screened element makes the caller's element
+    // non-smooth.  That holds when the screened element is the relation
+    // generator itself.  It does not hold for the numerator of a
+    // non-integral generator: there the denominator can cancel such a
+    // prime, so those callers pass false and keep the exact ideal fallback.
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::relation,
                         "relation.factor_over_base_integral_element");
     status = ElementFactorOverBaseStatus::unsupported;
@@ -952,7 +960,41 @@ bool factor_integral_data_over_base_by_residue_screen(
             continue;
         }
 
+        // An exact non-smooth decision when the base primes over p cannot
+        // carry the p-part of the norm.  For alpha in the maximal order O_K,
+        // v_p(N(alpha)) = sum over P | p of f(P/p) v_P(alpha) (Cohen, GTM
+        // 138, Section 4.8), and the factor base keeps every one of its
+        // primes over p in this block.  If the block primes account for
+        // less than block_vp, some prime over p outside the factor base
+        // divides alpha, so alpha is not smooth over the base.  This is the
+        // test `ideal_factor_over_base_direct` (ideal_factorization.cpp)
+        // applies to the principal ideal on a maximal order: a positive
+        // remainder of the p-valuation after valuing every block prime is
+        // non-smooth.  The decision is taken only when the block primes'
+        // valuations are known exactly:
+        // - the order is maximal (also required above), so a prime screened
+        //   by its residue polynomial g that is not a hit has valuation zero
+        //   (Cohen, GTM 138, Theorem 4.8.13; see the deduction comment
+        //   below);
+        // - p does not divide [O : Z[theta]] and no block prime lacks a
+        //   residue polynomial, so every block prime was residue-screened
+        //   or is in the exactly valued hit list;
+        // - the block's sum of e*f is well formed and below the degree, so
+        //   a prime over p outside the base exists.
+        const bool block_misses_primes_over_p =
+                uncovered_prime_is_nonsmooth && parent->is_maximal() &&
+                !p_divides_index && direct_primes.empty() &&
+                covered_degree_ok && covered_degree < degree;
         if (hits.empty() && direct_primes.empty()) {
+            // No block prime contains alpha, and v_p(N(alpha)) > 0.
+            if (block_misses_primes_over_p) {
+                SILEX_RELATION_PROFILE_EVENT(
+                        diagnostics,
+                        "relation.factor_over_base_integral.nonsmooth_uncovered_prime_no_hits");
+                status = ElementFactorOverBaseStatus::nonsmooth;
+                flint::fmpz_mat_zero(exponents);
+                return true;
+            }
             SILEX_RELATION_PROFILE_RETURN(
                     diagnostics,
                     "relation.factor_over_base_integral.fallback_no_residue_hits",
@@ -1133,6 +1175,18 @@ bool factor_integral_data_over_base_by_residue_screen(
         }
 
         if (exact_remaining_vp != 0) {
+            // Every hit was valued exactly: the deduction above runs only
+            // when the block holds every prime over p, and then it leaves no
+            // remainder.  A positive remainder is p-valuation that no base
+            // prime over p carries.
+            if (exact_remaining_vp > 0 && block_misses_primes_over_p) {
+                SILEX_RELATION_PROFILE_EVENT(
+                        diagnostics,
+                        "relation.factor_over_base_integral.nonsmooth_uncovered_prime_vp_leftover");
+                status = ElementFactorOverBaseStatus::nonsmooth;
+                flint::fmpz_mat_zero(exponents);
+                return true;
+            }
             SILEX_RELATION_PROFILE_RETURN(
                     diagnostics,
                     "relation.factor_over_base_integral.fallback_exact_vp_leftover",
@@ -1165,11 +1219,12 @@ bool factor_integral_element_over_base_by_residue_screen(
         const fmpq* known_norm,
         const fmpz_mat_struct* known_integral_coordinates,
         const fmpz_poly_struct* known_integral_polynomial,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        bool uncovered_prime_is_nonsmooth) noexcept {
     return factor_integral_data_over_base_by_residue_screen(
             status, exponents, &alpha, base, known_norm,
             known_integral_coordinates, known_integral_polynomial,
-            diagnostics);
+            diagnostics, uncovered_prime_is_nonsmooth);
 }
 
 bool factor_integral_coordinates_over_base_by_residue_screen(
@@ -1186,7 +1241,7 @@ bool factor_integral_coordinates_over_base_by_residue_screen(
             integral_coordinate_polynomial == nullptr
                     ? nullptr
                     : integral_coordinate_polynomial->raw(),
-            diagnostics);
+            diagnostics, true);
 }
 
 bool subtract_rational_denominator_row(
@@ -1380,9 +1435,12 @@ bool factor_nonintegral_element_over_base_by_denominator_split(
     flint::FmpzMat candidate(1, base.length());
     ElementFactorOverBaseStatus numerator_status =
             ElementFactorOverBaseStatus::unsupported;
+    // A prime outside the base that divides the numerator can be cancelled
+    // by the denominator, so the screen must not call the numerator
+    // non-smooth for that reason alone.
     if (!factor_integral_element_over_base_by_residue_screen(
                 numerator_status, flint::FmpzMatRef(candidate), numerator,
-                base, nullptr, nullptr, nullptr, diagnostics)) {
+                base, nullptr, nullptr, nullptr, diagnostics, false)) {
         return false;
     }
     if (numerator_status != ElementFactorOverBaseStatus::smooth) {
@@ -1609,7 +1667,7 @@ bool RelationAccess::residue_screen_row(
             ElementFactorOverBaseStatus::unsupported;
     if (!factor_integral_data_over_base_by_residue_screen(
                 status, exponents, nullptr, base, norm.raw(),
-                integral_coordinates.raw(), nullptr, nullptr,
+                integral_coordinates.raw(), nullptr, nullptr, true,
                 deduce_last_hit_valuation, deduced_hit_valuations)) {
         return false;
     }
@@ -1849,7 +1907,7 @@ bool Relation::set_generator_impl(
         if (!factor_integral_element_over_base_by_residue_screen(
                     factor_status, flint::FmpzMatRef(scratch_exponents_),
                     alpha, base_, known_norm, known_integral_coordinates,
-                    known_integral_polynomial, diagnostics)) {
+                    known_integral_polynomial, diagnostics, true)) {
             return false;
         }
     }

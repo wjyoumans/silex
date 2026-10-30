@@ -1116,6 +1116,132 @@ int test_residue_screen_deduced_last_valuation() {
     return 0;
 }
 
+// When the factor-base primes over p carry less than v_p(N(alpha)), a prime
+// over p outside the base divides alpha, and the residue screen decides
+// alpha non-smooth itself instead of sending it to the principal-ideal
+// factorization.  In Q(2^(1/3)), 5 = P Q with N(P) = 5 and N(Q) = 25, and a
+// norm-bounded base with bound 5 is {P2, P3, P} with the block {P} over 5.
+// 4 - 2x + x^2 generates P2^2 Q (norm 100): P is not a residue hit.
+// 5 = P Q (norm 125): P is a hit of valuation one, leaving 2 of v_5 = 3.
+// Every element in a coordinate box whose norm is smooth over the base's
+// rational primes is decided by the screen, with the principal-ideal answer.
+int test_residue_screen_uncovered_prime_nonsmooth() {
+    silex::NumberField field = cubic_field();
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order maximal(field);
+    assert(maximal.maximal_order(equation));
+    assert(maximal.is_equation_order());
+    const slong degree = maximal.degree();
+
+    sflint::Fmpz bound;
+    assert(set_fmpz_si(bound, 5));
+    silex::FactorBase base(maximal);
+    assert(base.build_prime_ideal_norm_bounded(sflint::FmpzConstRef(bound)));
+    assert(base.length() == 3);
+
+    sflint::FmpzMat coordinates(1, degree);
+    sflint::FmpzMat row(1, base.length());
+    sflint::FmpzMat expected(1, base.length());
+    silex::OrderElement element(maximal);
+    silex::Element alpha(field);
+    sflint::Fmpq norm;
+    sflint::Fmpz leftover;
+    sflint::Fmpz block_prime;
+    // Returns whether the screen handled alpha; checks its answer against
+    // the principal-ideal factorization and the relation entry points.
+    auto check = [&](bool& expected_smooth,
+                     bool& norm_smooth_over_base) noexcept -> bool {
+        assert(element.set_coordinates(sflint::FmpzMatConstRef(coordinates)));
+        assert(element.get_element(alpha));
+        assert(alpha.norm(sflint::FmpqRef(norm)));
+        silex::Ideal principal(maximal);
+        assert(principal.set_principal(element));
+        expected_smooth = silex::ideal_factor_over_base(
+                sflint::FmpzMatRef(expected), principal, base);
+
+        bool handled = false;
+        bool smooth = false;
+        assert(silex::detail::TestHookAccess::residue_screen_row(
+                sflint::FmpzMatRef(row), handled, smooth, base,
+                sflint::FmpzMatConstRef(coordinates),
+                sflint::FmpqConstRef(norm), true, nullptr));
+        if (handled) {
+            assert(smooth == expected_smooth);
+            if (smooth) {
+                assert(sflint::fmpz_mat_equal(
+                        sflint::FmpzMatConstRef(row),
+                        sflint::FmpzMatConstRef(expected)));
+            }
+        }
+        silex::Relation coordinate_relation(base);
+        assert(RelationAccess::set_relation_from_integral_coordinates_and_norm(
+                       coordinate_relation,
+                       sflint::FmpzMatConstRef(coordinates),
+                       sflint::FmpqConstRef(norm), nullptr) ==
+               expected_smooth);
+        silex::Relation generator_relation(base);
+        assert(generator_relation.set_generator(alpha) == expected_smooth);
+
+        sflint::fmpz_abs(sflint::FmpzRef(leftover),
+                         sflint::fmpq_num_ref(sflint::FmpqConstRef(norm)));
+        for (slong block = 0; block < base.rational_prime_block_count();
+             ++block) {
+            slong length = 0;
+            assert(base.rational_prime_block_data(
+                    sflint::FmpzRef(block_prime), length, block));
+            while (sflint::fmpz_divisible(sflint::FmpzConstRef(leftover),
+                                          sflint::FmpzConstRef(block_prime))) {
+                sflint::fmpz_divexact(sflint::FmpzRef(leftover),
+                                      sflint::FmpzConstRef(leftover),
+                                      sflint::FmpzConstRef(block_prime));
+            }
+        }
+        norm_smooth_over_base =
+                sflint::fmpz_is_one(sflint::FmpzConstRef(leftover));
+        return handled;
+    };
+    auto set_coordinates = [&](slong c0, slong c1, slong c2) noexcept {
+        const slong values[3] = {c0, c1, c2};
+        for (slong j = 0; j < degree; ++j) {
+            sflint::fmpz_set_si(sflint::fmpz_mat_entry(coordinates, 0, j),
+                                values[j]);
+        }
+    };
+
+    bool expected_smooth = true;
+    bool norm_smooth_over_base = false;
+    // No residue hit over 5.
+    set_coordinates(4, -2, 1);
+    assert(check(expected_smooth, norm_smooth_over_base));
+    assert(!expected_smooth);
+    assert(norm_smooth_over_base);
+    // A residue hit over 5 leaves part of v_5(N(alpha)).
+    set_coordinates(5, 0, 0);
+    assert(check(expected_smooth, norm_smooth_over_base));
+    assert(!expected_smooth);
+    assert(norm_smooth_over_base);
+
+    slong uncovered_nonsmooth = 0;
+    for (slong a = -5; a <= 5; ++a) {
+        for (slong b = -5; b <= 5; ++b) {
+            for (slong c = -5; c <= 5; ++c) {
+                if (a == 0 && b == 0 && c == 0) {
+                    continue;
+                }
+                set_coordinates(a, b, c);
+                const bool handled =
+                        check(expected_smooth, norm_smooth_over_base);
+                if (norm_smooth_over_base && !expected_smooth) {
+                    assert(handled);
+                    ++uncovered_nonsmooth;
+                }
+            }
+        }
+    }
+    assert(uncovered_nonsmooth > 0);
+    return 0;
+}
+
 int test_relation_matrix() {
     silex::NumberField field = degree_one_field();
     silex::Order order = silex::test::equation_order(field);
@@ -1541,6 +1667,7 @@ int main() {
     assert(test_generic_cubic_relation() == 0);
     assert(test_non_equation_maximal_screen_matches_ideal_fallback() == 0);
     assert(test_residue_screen_deduced_last_valuation() == 0);
+    assert(test_residue_screen_uncovered_prime_nonsmooth() == 0);
     assert(test_relation_matrix() == 0);
     assert(test_relation_matrix_to_abelian_group() == 0);
     assert(test_cross_parent_copy_swap() == 0);
