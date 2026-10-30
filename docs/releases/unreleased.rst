@@ -145,6 +145,18 @@ Added
 
 Changed
 -------
+- Unit-kernel saturation in the class/unit transaction solves the
+  lower-triangular leading block of the transposed Hermite normal form by
+  exact forward substitution instead of FLINT's dense rational solve; any
+  other block shape still takes the dense solve.  Both return the same
+  integral solution or both fail, so results are unchanged: the 184
+  ``grh`` rows and the 175 ``proven`` rows that finish on both builds
+  (nine time out at 90 s on both) give identical outputs with timing keys
+  removed.  Callgrind instruction counts of the class/unit transaction,
+  ``grh`` mode (no timing): ``simplest_quartic_t10`` 15.5% fewer,
+  ``pure_x4_minus_7`` 10.0% fewer, ``simplest_cubic_a12`` 5.8% fewer and
+  ``simplest_quartic_t6`` 5.2% fewer; 70 rows drop by more than 1% and
+  none rises.
 - The degree-one saturation candidate search computes the index of the
   equation order in the order once per auxiliary-prime scan instead of rebuilding
   the equation order for every candidate prime.  The same auxiliary primes
