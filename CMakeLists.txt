@@ -239,6 +239,7 @@ add_library(silex
     src/order_unit/class_unit_transaction.cpp
     src/order_unit/compact_reconstruction_bound.cpp
     src/order_unit/compute.cpp
+    src/order_unit/non_maximal.cpp
     src/order_unit/order_unit.cpp
     src/order_unit/hnf_relation_coefficient_reduction.cpp
     src/order_unit/hnf_relation_coefficient_logs.cpp

@@ -15228,19 +15228,52 @@ int test_positive_rank_failure_preserves_output() {
     assert(group.compute(degree_one_order));
     assert(check_rank_zero_group(group, degree_one_order, 2));
 
+    // compute() has no standalone route for a real cubic field (rank 1).
+    silex::NumberField real_cubic = cubic_field(0, -2);
+    silex::Order cubic_order;
+    cubic_order = silex::test::equation_order(real_cubic);
+    assert(!group.compute(cubic_order));
+    assert(check_rank_zero_group(group, degree_one_order, 2));
+
+    // Z[sqrt 5] is not maximal: compute() publishes its unit group from the
+    // units of Z[(1 + sqrt 5)/2].  Reference GP 2.17.4: quadunit(20) =
+    // 2 + w with w = sqrt 5, quadregulator(20) = 1.44363547517881034249...
     silex::NumberField real_quadratic = quadratic_field(5);
     silex::Order real_order;
     real_order = silex::test::equation_order(real_quadratic);
     assert(!real_order.is_maximal());
-    assert(!group.compute(real_order));
-    assert(check_rank_zero_group(group, degree_one_order, 2));
+    assert(group.compute(real_order));
+    silex::Element expected(real_quadratic);
+    assert(set_quadratic_coeffs(expected, 2, 1, 1, 1));
+    assert(check_real_quadratic_group(group, real_order, expected));
+    sflint::Arb published;
+    sflint::Arb reference;
+    assert(group.regulator(sflint::ArbRef(published)));
+    arb_set_str(reference.raw(),
+                "1.443635475178810342493276740273 +/- 1e-25", 128);
+    assert(arb_overlaps(published.raw(), reference.raw()));
 
     return 0;
 }
 
-// A monic integral x^2+b*x+c whose equation order is not maximal: compute()
-// publishes the continued-fraction unit for the maximal order only, and the
-// equation order (which does not contain that unit) keeps today's failure.
+bool check_free_generator_and_regulator(const silex::OrderUnitGroup& group,
+                                        const silex::Element& expected,
+                                        const char* regulator) noexcept {
+    sflint::Arb published;
+    sflint::Arb reference;
+    if (!check_first_free_generator(group, expected) ||
+        !group.regulator(sflint::ArbRef(published))) {
+        return false;
+    }
+    arb_set_str(reference.raw(), regulator, 128);
+    return arb_overlaps(published.raw(), reference.raw()) != 0;
+}
+
+// A monic integral x^2+b*x+c whose equation order Z[theta] is not maximal:
+// compute() publishes the continued-fraction unit for the maximal order.
+// Every prime over the conductor of Z[theta] divides the index of the
+// polynomial, and the residue unit groups have no residue field there (the
+// prime has no residue polynomial), so Z[theta] keeps today's failure.
 void assert_nonmaximal_monic_quadratic_units(slong linear,
                                              slong constant,
                                              slong constant_num,
@@ -15260,35 +15293,21 @@ void assert_nonmaximal_monic_quadratic_units(slong linear,
     assert(!equation_order.is_maximal());
     assert(maximal_order.is_maximal());
 
-    silex::OrderUnitGroup nonmaximal;
-    assert(!nonmaximal.compute(equation_order));
-    assert(!nonmaximal.is_set());
-
     silex::OrderUnitGroup maximal;
     assert(maximal.compute(maximal_order));
     assert(maximal.free_rank() == 1);
     assert(maximal.certification_status() == silex::CertificationMode::proven);
-
-    silex::FactoredElement generator(field);
-    silex::Element value(field);
     silex::Element expected(field);
-    sflint::FmpqPoly expected_polynomial;
-    sflint::Fmpq coefficient;
-    sflint::fmpq_set_si(coefficient, constant_num, constant_den);
-    sflint::fmpq_poly_set_coeff_fmpq(expected_polynomial, 0, coefficient);
-    sflint::fmpq_set_si(coefficient, linear_num, linear_den);
-    sflint::fmpq_poly_set_coeff_fmpq(expected_polynomial, 1, coefficient);
-    assert(expected.set_fmpq_poly(
-            sflint::FmpqPolyConstRef(expected_polynomial)));
-    assert(maximal.free_generator(generator, 0));
-    assert(generator.evaluate(value));
-    assert(value.equal(expected));
+    assert(set_quadratic_coeffs(expected, constant_num, constant_den,
+                                linear_num, linear_den));
+    assert(check_free_generator_and_regulator(maximal, expected, regulator));
 
-    sflint::Arb published;
-    sflint::Arb reference;
-    assert(maximal.regulator(sflint::ArbRef(published)));
-    arb_set_str(reference.raw(), regulator, 128);
-    assert(arb_overlaps(published.raw(), reference.raw()));
+    silex::OrderUnitGroup nonmaximal;
+    assert(!nonmaximal.compute(equation_order));
+    assert(!nonmaximal.is_set());
+    assert(!nonmaximal.compute_from_maximal_order_units(equation_order,
+                                                        maximal));
+    assert(!nonmaximal.is_set());
 }
 
 int test_nonmaximal_monic_quadratic_units() {
@@ -15301,6 +15320,247 @@ int test_nonmaximal_monic_quadratic_units() {
     // x^2 + 2x - 44: D = 180, index 6; unit (1 + sqrt 5)/2 = (theta + 4)/6.
     assert_nonmaximal_monic_quadratic_units(
             2, -44, 2, 3, 1, 6, "0.4812118250596034474977589134 +/- 1e-25");
+    return 0;
+}
+
+// The order of conductor f in Q(sqrt d) on the explicit quadratic backend:
+// compute() and compute_from_maximal_order_units publish the fundamental
+// unit of the order.  Reference GP 2.17.4: quadunit(f^2 D_K) = a + b*w with
+// w = sqrt(D)/2 or (1 + sqrt(D))/2, written below as
+// (num + linear * sqrt d) / den, and quadregulator(f^2 D_K).
+void assert_quadratic_conductor_units(slong radicand,
+                                      slong conductor,
+                                      slong constant_num,
+                                      slong linear_num,
+                                      ulong den,
+                                      const char* order_regulator) noexcept {
+    silex::NumberField field = quadratic_field(radicand);
+    sflint::Fmpz f;
+    sflint::fmpz_set_si(sflint::FmpzRef(f), conductor);
+    silex::Order order =
+            silex::Order::quadratic_order(field, sflint::FmpzConstRef(f));
+    assert(order.is_defined());
+    assert(!order.is_maximal());
+    silex::Order maximal_order(field);
+    assert(maximal_order.maximal_order(order));
+    silex::OrderUnitGroup maximal;
+    assert(maximal.compute(maximal_order));
+
+    silex::Element expected(field);
+    assert(set_quadratic_coeffs(expected, constant_num, den, linear_num,
+                                den));
+    silex::OrderUnitGroup units;
+    assert(units.compute(order));
+    assert(check_real_quadratic_group(units, order, expected));
+    assert(check_free_generator_and_regulator(units, expected,
+                                              order_regulator));
+
+    silex::OrderUnitGroup from_maximal;
+    assert(from_maximal.compute_from_maximal_order_units(order, maximal));
+    assert(check_real_quadratic_group(from_maximal, order, expected));
+    assert(check_free_generator_and_regulator(from_maximal, expected,
+                                              order_regulator));
+}
+
+int test_quadratic_conductor_units() {
+    // Z[2 sqrt 3], D = 48: quadunit(48) = 7 + 2*w, w = sqrt 12, so
+    // 7 + 4 sqrt 3; quadregulator(48) = 2.63391579384963341725...
+    assert_quadratic_conductor_units(
+            3, 2, 7, 4, 1, "2.633915793849633417250092694 +/- 1e-25");
+    // Conductor 3 in Q(sqrt 5), D = 45: quadunit(45) = 3 + w,
+    // w = (1 + sqrt 45)/2, so (7 + 3 sqrt 5)/2;
+    // quadregulator(45) = 1.92484730023841378999...
+    assert_quadratic_conductor_units(
+            5, 3, 7, 3, 2, "1.924847300238413789991035654 +/- 1e-25");
+    // Conductor 6 in Q(sqrt 5), D = 180: quadunit(180) = 161 + 24*w,
+    // w = sqrt 45, so 161 + 72 sqrt 5;
+    // quadregulator(180) = 5.77454190071524136997...
+    assert_quadratic_conductor_units(
+            5, 6, 161, 72, 1, "5.774541900715241369973106961 +/- 1e-25");
+    // Z[sqrt 18] = Z[3 sqrt 2], D = 72: quadunit(72) = 17 + 4*w,
+    // w = sqrt 18, so 17 + 12 sqrt 2;
+    // quadregulator(72) = 3.52549434807817210093...
+    assert_quadratic_conductor_units(
+            2, 3, 17, 12, 1, "3.525494348078172100930437300 +/- 1e-25");
+    // Z[sqrt 5], D = 20: quadunit(20) = 2 + w, w = sqrt 5;
+    // quadregulator(20) = 1.44363547517881034249...
+    assert_quadratic_conductor_units(
+            5, 2, 2, 1, 1, "1.443635475178810342493276740 +/- 1e-25");
+    return 0;
+}
+
+// compute_from_maximal_order_units accepts only a set, proven unit group of
+// the maximal order of the order's field; every other input fails and
+// leaves the output unchanged.
+int test_compute_from_maximal_order_units_failures() {
+    silex::NumberField degree_one = degree_one_field();
+    silex::Order degree_one_order = silex::test::equation_order(degree_one);
+    silex::OrderUnitGroup group;
+    assert(group.compute(degree_one_order));
+    assert(check_rank_zero_group(group, degree_one_order, 2));
+
+    silex::NumberField field = quadratic_field(5);
+    silex::Order equation_order = silex::test::equation_order(field);
+    silex::Order maximal_order(field);
+    assert(maximal_order.maximal_order(equation_order));
+    assert(!equation_order.is_maximal());
+
+    // Unset input.
+    silex::OrderUnitGroup unset;
+    assert(!group.compute_from_maximal_order_units(equation_order, unset));
+    assert(check_rank_zero_group(group, degree_one_order, 2));
+
+    // GRH-certified maximal-order units.
+    sflint::Fmpz bound;
+    assert(set_fmpz_si(bound, 2));
+    silex::ClassGroupComputeOptions options;
+    options.max_candidates = 256;
+    options.max_relations = 48;
+    options.requested_certification = silex::CertificationMode::grh;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup grh_units;
+    assert(grh_units.compute_with_class_group(class_group, maximal_order,
+                                              sflint::FmpzConstRef(bound),
+                                              options, 160));
+    assert(grh_units.certification_status() == silex::CertificationMode::grh);
+    assert(!group.compute_from_maximal_order_units(equation_order,
+                                                   grh_units));
+    assert(check_rank_zero_group(group, degree_one_order, 2));
+
+    // Units with unknown certification (set_units).
+    silex::OrderUnitGroup proven_units;
+    assert(proven_units.compute(maximal_order));
+    silex::FactoredElement generator(field);
+    assert(proven_units.free_generator(generator, 0));
+    silex::EmbeddingContext embeddings(field);
+    silex::OrderUnitGroup unknown_units;
+    assert(unknown_units.set_units(maximal_order,
+                                   silex::FactoredElementSpan(&generator, 1),
+                                   embeddings, 128));
+    assert(unknown_units.certification_status() !=
+           silex::CertificationMode::proven);
+    assert(!group.compute_from_maximal_order_units(equation_order,
+                                                   unknown_units));
+    assert(check_rank_zero_group(group, degree_one_order, 2));
+
+    // Proven units of a non-maximal order.
+    // Z[3 sqrt 5] lies in Z[sqrt 5], but Z[sqrt 5] is not maximal.
+    sflint::Fmpz three;
+    sflint::fmpz_set_si(sflint::FmpzRef(three), 3);
+    silex::Order index_six_order =
+            silex::Order::quadratic_order(field, sflint::FmpzConstRef(three));
+    assert(index_six_order.is_defined());
+    silex::OrderUnitGroup nonmaximal_units;
+    assert(nonmaximal_units.compute(equation_order));
+    assert(nonmaximal_units.certification_status() ==
+           silex::CertificationMode::proven);
+    assert(!group.compute_from_maximal_order_units(index_six_order,
+                                                   nonmaximal_units));
+    assert(check_rank_zero_group(group, degree_one_order, 2));
+
+    // Maximal-order units of a different field.
+    silex::NumberField other_field = quadratic_field(2);
+    silex::Order other_maximal = silex::test::equation_order(other_field);
+    assert(other_maximal.is_maximal());
+    silex::OrderUnitGroup other_units;
+    assert(other_units.compute(other_maximal));
+    assert(!group.compute_from_maximal_order_units(equation_order,
+                                                   other_units));
+    assert(check_rank_zero_group(group, degree_one_order, 2));
+
+    // The same call with the proven maximal-order units succeeds.
+    // Reference GP 2.17.4: quadunit(20) = 2 + w with w = sqrt 5.
+    silex::Element expected(field);
+    assert(set_quadratic_coeffs(expected, 2, 1, 1, 1));
+    assert(group.compute_from_maximal_order_units(equation_order,
+                                                  proven_units));
+    assert(check_real_quadratic_group(group, equation_order, expected));
+    return 0;
+}
+
+// Real cubic Q(2^(1/3)): Z[3 theta] = Z + 3 theta Z + 9 theta^2 Z has index
+// 27 in the maximal order Z[theta].  The maximal-order units come from
+// compute_with_class_group (proven).  Reference GP 2.17.4: K =
+// bnfinit(x^3 - 2, 1) has K.fu = [-x + 1] and K.reg =
+// 1.34737734832938410091...; the least k with u^k in Z[3x] is k = 9, u^9 =
+// -180*x^2 + 99*x + 161 and u^-9 = -38781*x^2 - 48861*x - 61561, so the
+// regulator of Z[3 theta] is 12.1263961349644569082...
+// (The equation order of x^3 - 19 is not used: 3 divides the index of that
+// polynomial, and the residue unit groups have no residue field there.)
+bool set_cubic_coeffs(silex::Element& out,
+                      slong c0,
+                      slong c1,
+                      slong c2) noexcept {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_set_coeff_si(polynomial, 2, c2);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 1, c1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, c0);
+    return out.set_fmpq_poly(sflint::FmpqPolyConstRef(polynomial));
+}
+
+int test_nonmaximal_cubic_units_from_class_group() {
+    silex::NumberField field = cubic_field(0, -2);
+    silex::Order equation_order = silex::test::equation_order(field);
+    silex::Order maximal_order(field);
+    assert(maximal_order.maximal_order(equation_order));
+    assert(maximal_order.is_maximal());
+    sflint::FmpqMat basis(3, 3);
+    fmpq_set_si(fmpq_mat_entry(basis.raw(), 0, 0), 1, 1);
+    fmpq_set_si(fmpq_mat_entry(basis.raw(), 1, 1), 3, 1);
+    fmpq_set_si(fmpq_mat_entry(basis.raw(), 2, 2), 9, 1);
+    silex::Order order = silex::Order::from_basis(
+            field, sflint::FmpqMatConstRef(basis));
+    assert(order.is_defined());
+    assert(!order.is_maximal());
+
+    sflint::Fmpz bound;
+    assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                maximal_order));
+    if (sflint::fmpz_cmp_ui(sflint::FmpzConstRef(bound), 2) < 0) {
+        sflint::fmpz_set_ui(sflint::FmpzRef(bound), 2);
+    }
+    silex::ClassGroupComputeOptions options;
+    options.max_candidates = 256;
+    options.max_relations = 64;
+    options.requested_certification = silex::CertificationMode::proven;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup maximal_units;
+    assert(maximal_units.compute_with_class_group(
+            class_group, maximal_order, sflint::FmpzConstRef(bound), options,
+            160));
+    assert(maximal_units.certification_status() ==
+           silex::CertificationMode::proven);
+    assert(maximal_units.free_rank() == 1);
+
+    silex::OrderUnitGroup units;
+    assert(units.compute_from_maximal_order_units(order, maximal_units));
+    assert(units.is_set());
+    assert(silex::same_order_parent(units.parent(), &order));
+    assert(units.free_rank() == 1);
+    assert(units.certification_status() == silex::CertificationMode::proven);
+    sflint::Fmpz torsion_order;
+    assert(units.torsion_order(sflint::FmpzRef(torsion_order)));
+    assert(sflint::fmpz_equal_si(torsion_order, 2));
+
+    silex::FactoredElement compact(field);
+    silex::Element value(field);
+    assert(units.free_generator(compact, 0));
+    assert(compact.evaluate(value));
+    silex::Element power(field);
+    silex::Element inverse_power(field);
+    assert(set_cubic_coeffs(power, 161, 99, -180));
+    assert(set_cubic_coeffs(inverse_power, -61561, -48861, -38781));
+    silex::Element negated(field);
+    assert(negated.negate(value));
+    assert(value.equal(power) || value.equal(inverse_power) ||
+           negated.equal(power) || negated.equal(inverse_power));
+
+    sflint::Arb published;
+    sflint::Arb reference;
+    assert(units.regulator(sflint::ArbRef(published)));
+    arb_set_str(reference.raw(),
+                "12.12639613496445690826369102 +/- 1e-24", 128);
+    assert(arb_overlaps(published.raw(), reference.raw()));
     return 0;
 }
 
@@ -17683,6 +17943,9 @@ int main() {
     test_nonmaximal_torsion_filtering();
     test_positive_rank_failure_preserves_output();
     test_nonmaximal_monic_quadratic_units();
+    test_quadratic_conductor_units();
+    test_compute_from_maximal_order_units_failures();
+    test_nonmaximal_cubic_units_from_class_group();
     test_group_keeps_parent_order_alive();
     test_set_move_and_access_failures();
     test_transform_factored_units_wide_exponents();

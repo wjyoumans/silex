@@ -155,9 +155,26 @@ public:
                                slong precision) const noexcept;
 
     // Computes a proven full unit group when an exact standalone route is
-    // available; see the release support matrix. Failure preserves the
-    // current object.
+    // available; see the release support matrix.  For an order that is not
+    // known to be maximal in a real quadratic field, this computes the
+    // maximal order and its proven unit group and then calls
+    // compute_from_maximal_order_units.  Failure preserves the current
+    // object.
     bool compute(const Order& order) noexcept;
+    // Computes the proven unit group of `order` from the proven unit group
+    // of the maximal order of its field, in any degree, as the kernel of
+    // O_K^x -> (O_K/F)^x/(O/F)^x with F the conductor of `order`.
+    // `maximal_order_units` must be set with proven certification on a
+    // maximal order of the same field that contains `order`; any other
+    // input, including grh or unknown certification, fails.  It also fails
+    // when a prime of the maximal order over F has no residue polynomial
+    // (a prime over an index divisor of a polynomial-defined field, as for
+    // every prime over the conductor of a non-maximal equation order).  The
+    // free generators are products of the given generators and torsion
+    // generator.  Failure preserves the current object.
+    bool compute_from_maximal_order_units(
+            const Order& order,
+            const OrderUnitGroup& maximal_order_units) noexcept;
     // Publishes both groups atomically at the requested proven/GRH level.
     bool compute_with_class_group(ClassGroupContext& class_group,
                                   const Order& order,

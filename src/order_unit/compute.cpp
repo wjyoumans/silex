@@ -4813,9 +4813,18 @@ bool OrderUnitGroup::compute(const Order& order) noexcept {
         // `quadratic_fundamental_unit` accepts the explicit quadratic
         // backend and any polynomial-defined field with monic integral
         // x^2+bx+c of positive nonsquare discriminant.
-        if (rank != 1 || !order.is_maximal() ||
-            order.degree() != 2) {
+        if (rank != 1 || order.degree() != 2) {
             return false;
+        }
+        if (!order.is_maximal()) {
+            // Reference `unit_group_non_maximal` (PicardGroup.jl:24): the
+            // units of the maximal order, then `_unit_group_non_maximal`.
+            Order maximal(*order.parent());
+            OrderUnitGroup maximal_units;
+            maximal_units.set_diagnostics(diagnostics_);
+            return maximal.maximal_order(order) && maximal.is_maximal() &&
+                   maximal_units.compute(maximal) &&
+                   compute_from_maximal_order_units(order, maximal_units);
         }
 
         Element epsilon(*order.parent());

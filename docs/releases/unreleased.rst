@@ -12,6 +12,19 @@ that release is prepared.
 Added
 -----
 
+- ``OrderUnitGroup::compute_from_maximal_order_units(order,
+  maximal_order_units)`` publishes the ``proven`` unit group of an order from
+  a ``proven`` unit group of the maximal order of the same field, in any
+  degree, as the kernel of ``O_K^x -> (O_K/F)^x / (O/F)^x`` with ``F`` the
+  conductor (Hecke ``_unit_group_non_maximal``).  ``grh`` or ``unknown``
+  inputs, a non-maximal parent, and units of another field are refused
+  without changing the output.  ``OrderUnitGroup::compute`` now uses it for
+  non-maximal orders of real quadratic fields, which it previously refused.
+  Orders whose conductor lies over an index divisor of a polynomial-defined
+  field, including every non-maximal equation order of such a field, still
+  fail closed: the residue unit groups need a residue polynomial at each
+  prime over the conductor.  See :doc:`../reference/class_units_compact`.
+
 - ``compute_sunit_groups`` accepts ``grh`` class-group and ordinary-unit
   inputs.  The new option ``SUnitComputeOptions::requested_certification``
   (default ``proven``) states the accepted label: a ``proven`` request fails
