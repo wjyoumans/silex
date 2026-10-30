@@ -1689,7 +1689,8 @@ bool capped_cyclotomic_image_field(ClassGroupContext& context,
 // these counters; other readers of the plain counts include images).
 //
 // Below galois_image_min_degree the step runs only when `capped` is set: a
-// field defined by exactly Phi_n or psi_n that passes
+// field defined by exactly Phi_n or psi_n (or, with small_field_images, a
+// field with automorphisms on the grh small-field retry) that passes
 // detail::capped_galois_images_selected.  There a kernel image does count
 // toward the kernel-unit target (it is counted in
 // galois_image_capped_kernel_relations instead), and within one relation
@@ -1706,7 +1707,8 @@ bool capped_cyclotomic_image_field(ClassGroupContext& context,
 // later cap and kernel-unit target treat them as on the generator path.
 //
 // Does nothing unless the field is exactly Phi_n or psi_n (degree at least
-// 4) and every rational-prime block of the factor base is complete, which
+// 4), or small_field_images is set (the grh small-field retry on a field with
+// automorphisms found by the internal finder), and every rational-prime block of the factor base is complete, which
 // makes the base Galois-stable.
 bool add_cyclotomic_galois_image_relations(
         ClassGroupContext& context,

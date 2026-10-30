@@ -78,10 +78,12 @@ namespace silex::detail {
 // degree, so the reference requires a factor base stable under the
 // automorphisms.  Both references take the automorphisms from a general
 // automorphism routine (buch2.c:automorphism_matrices, line 2724, through
-// galoisconj).  Silex has no general automorphism algorithm, so this route
-// covers only a field whose defining polynomial is exactly the cyclotomic
-// polynomial Phi_n, or exactly psi_n, the minimal polynomial of
-// 2 cos(2 pi / n).  On Phi_n, K = Q(zeta_n) with zeta_n = x, and Gal(K/Q)
+// galoisconj).  Silex has no general automorphism algorithm for the cyclotomic
+// routes: they cover only a field whose defining polynomial is exactly the
+// cyclotomic polynomial Phi_n, or exactly psi_n, the minimal polynomial of
+// 2 cos(2 pi / n).  The grh small-field retry (small_field_images) instead
+// takes the automorphisms from the internal finder of
+// cyclotomic_galois_images.cpp.  On Phi_n, K = Q(zeta_n) with zeta_n = x, and Gal(K/Q)
 // is (Z/nZ)^* acting by sigma_k(x) = x^k for k coprime to n (Washington,
 // Introduction to Cyclotomic Fields, 2nd ed., Theorem 2.5).  On psi_n,
 // K = Q(zeta_n)^+ with x = zeta_n + zeta_n^-1, Gal(K/Q) is the quotient
@@ -101,7 +103,9 @@ namespace silex::detail {
 //
 // Factor-base stability.  A field automorphism maps a prime P above p to a
 // prime above the same p with the same residue degree, and it permutes the
-// primes above p (Neukirch, Algebraic Number Theory, Proposition I.9.1);
+// primes above p (Neukirch, Algebraic Number Theory, Proposition I.9.1 for a
+// Galois extension; for a field that is not Galois the same holds because
+// sigma is a ring automorphism of O_K fixing pO_K, so it preserves e and f);
 // moreover v_{sigma(P)}(sigma(alpha)) = v_P(alpha).  So if the factor base
 // contains every prime ideal above each rational prime it uses, it is stable
 // under every automorphism, and the image of a relation that is smooth over

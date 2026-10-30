@@ -1140,9 +1140,13 @@ correction of the bound, and a Silex lifting-precision budget in place of
 ``_lifting_expo``.  These only decide which automorphisms are found; every
 kept map is checked exactly.  The images are tried only on the retry of the
 small-field ``grh`` attempt after it stalls on relation rank, and only when
-every rational prime of the small base has all its prime ideals in the base
-(the stability condition ``FB_aut_perm`` of ``buch2.c`` lines 197-249
-needs); on any other base the retry could add nothing and does not run.
+every rational prime of the small base has all its prime ideals in the base.
+This complete-block condition is Silex's own sufficient condition for a base
+stable under the automorphisms, the one its image step uses; it is not the
+reference's.  ``FB_aut_perm`` of ``buch2.c`` lines 197-249 only needs each
+(p, f) group of the base to be closed, and the strictly norm-bounded base of
+``FBgen`` (lines 654-690) always is, since the norm is preserved by
+automorphisms.  On a base that is not complete the retry does not run.
 
 Every Smith form of a finite abelian presentation (``FiniteAbelianGroup``,
 including the class group presentation published from the relation HNF
