@@ -145,6 +145,26 @@ Added
 
 Changed
 -------
+- The relation residue screen on a maximal order decides a candidate
+  generator non-smooth when the factor-base primes over a rational prime
+  ``p`` carry less than ``v_p`` of its norm: a prime over ``p`` outside the
+  base then divides it.  Such candidates no longer go through a second
+  screen, the principal-ideal Hermite normal form and the ideal
+  factorization, which reached the same answer by the same leftover test.
+  Blocks over a divisor of ``[O : Z[theta]]``, blocks with a prime that has
+  no residue polynomial, and the numerator of a non-integral generator keep
+  the previous path.  Published results are unchanged: ``proven`` outputs
+  (165 corpus rows; seven time out on both builds) and ``grh`` outputs (171
+  rows; one times out on both), with timing keys removed, are identical.
+  Whole-process callgrind Ir of ``proven`` (busy machine; no wall timing)
+  drops against commit d60e93ae by 14.75% on
+  ``imaginary_quadratic_d10000000799``, 22.50% on
+  ``imaginary_quadratic_d100000031``, 2.97% on
+  ``imaginary_quadratic_d1000000000271`` and 1.61% on
+  ``imaginary_quadratic_d100000000000319``; no other measured row (115
+  ``proven`` and 116 ``grh`` rows of degree at most eight) rises by more
+  than 0.04%.
+
 - A ``grh`` class/unit transaction on a maximal order of degree two to
   eight first runs on a smaller factor base: the GRH bound raised to PARI's
   ``nthideal`` of the degree and to the proven generation requirement, with
