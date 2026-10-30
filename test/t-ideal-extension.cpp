@@ -229,7 +229,7 @@ int test_conductor_round_trip_quadratic() {
 
 // The conductor is an ideal of O_K, so F O_K = F as a lattice and
 // contraction returns F.  For x^3 - 54, F = 9 O_K; for x^3 - x - 216 it is
-// the O_K-ideal of norm 2 checked in t-order.cpp.
+// the ideal checked in t-order.cpp, of norm 4 in O_K (2 in Z[alpha]).
 int test_conductor_round_trip_cubic() {
     const slong polynomials[2][4] = {{-54, 0, 0, 1}, {-216, -1, 0, 1}};
     for (const slong* coefficients : polynomials) {
@@ -268,7 +268,9 @@ int test_conductor_round_trip_cubic() {
 
 // Primes P = (p, g(alpha)) of an equation order Z[alpha] extended to O_K,
 // against the external reference GP 2.17.4.  Every P below has norm
-// p^deg(g), so Z[alpha]/P = F_p[x]/(g) is a field and P is prime.  The gp
+// p^deg(g), so g divides f mod p and Z[alpha]/P = F_p[x]/(g); g is also
+// irreducible mod p (it is linear, or x^2 - x + 1 mod 5, whose discriminant
+// -3 = 2 is not a square mod 5), so Z[alpha]/P is a field and P is prime.  The gp
 // values were computed with
 //   pb(nf,I)={my(n=poldegree(nf.pol),
 //       B=matrix(n,n,i,j,polcoeff(lift(nfbasistoalg(nf,I[,j])),i-1)),
@@ -400,8 +402,11 @@ int test_prime_extension_cubic() {
 // Invariants on pseudorandom ideals I of O and J of O_K:
 //   contract(extend(I)) contains I, extend(contract(J)) is contained in J,
 //   extend(I1 I2) = extend(I1) extend(I2), and, for I coprime to the
-//   conductor F, contract(extend(I)) = I (Neukirch, Algebraic Number
-//   Theory, Ch. I, Prop. 12.10).
+//   conductor F, contract(extend(I)) = I.  The last follows by localization
+//   from Neukirch, Algebraic Number Theory, Ch. I, Prop. 12.10 (a prime p of
+//   O not dividing F is regular, and then O_p = (O_K)_p): a prime p
+//   containing I does not divide F, so both sides localize to I_p; at the
+//   other primes both sides localize to O_p.
 void check_pseudorandom_invariants(const silex::Order& order,
                                    slong rounds) noexcept {
     silex::Order maximal = maximal_order_of(order);
@@ -477,6 +482,58 @@ int test_pseudorandom_invariants() {
     return 0;
 }
 
+// Z + 9 O_K inside the non-maximal overorder Z + 3 O_K of Q(sqrt(2)).
+// Z + 9 O_K = Z + 3 (Z + 3 O_K), so its conductor in Z + 3 O_K is
+// F = 3 (Z + 3 O_K), of index 3 in Z + 9 O_K; F extends to 3 (Z + 3 O_K)
+// and contracts back to F.  Extension is transitive:
+// (I (Z + 3 O_K)) O_K = I O_K.
+int test_extension_to_non_maximal_overorder() {
+    silex::NumberField field = silex::test::quadratic_field(2);
+    sflint::Fmpz nine;
+    sflint::Fmpz three;
+    sflint::fmpz_set_si(sflint::FmpzRef(nine), 9);
+    sflint::fmpz_set_si(sflint::FmpzRef(three), 3);
+    silex::Order order =
+            silex::Order::quadratic_order(field, sflint::FmpzConstRef(nine));
+    silex::Order middle =
+            silex::Order::quadratic_order(field, sflint::FmpzConstRef(three));
+    assert(order.is_defined() && middle.is_defined());
+    silex::Order maximal = maximal_order_of(order);
+
+    silex::Ideal conductor(order);
+    assert(silex::detail::order_conductor(conductor, order, middle));
+    sflint::Fmpz norm;
+    assert(conductor.norm(sflint::FmpzRef(norm)));
+    assert(sflint::fmpz_equal_si(norm, 3));
+    silex::Ideal extended(middle);
+    assert(silex::detail::ideal_extend(extended, conductor, middle));
+    assert(extended.parent()->has_same_data(middle));
+    assert(extended.equal(scalar_ideal(middle, 3)));
+    silex::Ideal contracted(order);
+    assert(silex::detail::ideal_contract(contracted, extended, order));
+    assert(contracted.equal(conductor));
+
+    silex::Ideal scalar(middle);
+    assert(silex::detail::ideal_extend(scalar, scalar_ideal(order, 6),
+                                       middle));
+    assert(scalar.equal(scalar_ideal(middle, 6)));
+
+    for (slong t = 0; t < 8; ++t) {
+        silex::Ideal ideal = pseudorandom_ideal(order, t);
+        silex::Ideal to_middle(middle);
+        assert(silex::detail::ideal_extend(to_middle, ideal, middle));
+        silex::Ideal back(order);
+        assert(silex::detail::ideal_contract(back, to_middle, order));
+        assert(back.contains(ideal));
+        silex::Ideal via_middle(maximal);
+        assert(silex::detail::ideal_extend(via_middle, to_middle, maximal));
+        silex::Ideal direct(maximal);
+        assert(silex::detail::ideal_extend(direct, ideal, maximal));
+        assert(via_middle.equal(direct));
+    }
+    return 0;
+}
+
 int test_extension_identities_and_failures() {
     const slong polynomial[3] = {-5, 0, 1};
     silex::NumberField field = field_from_coefficients(polynomial, 3);
@@ -526,6 +583,29 @@ int test_extension_identities_and_failures() {
     silex::Ideal other_ideal = scalar_ideal(other_order, 3);
     assert(!silex::detail::ideal_extend(kept, other_ideal, maximal));
     assert(kept.equal(kept_before));
+
+    // Z + 2 O_K and Z + 3 O_K in Q(sqrt(2)): both proper, and neither
+    // contains the other (2 sqrt(2) lies only in the first, 3 sqrt(2) only
+    // in the second), so neither order's ideals extend to the other.
+    sflint::Fmpz two_f;
+    sflint::Fmpz three_f;
+    sflint::fmpz_set_si(sflint::FmpzRef(two_f), 2);
+    sflint::fmpz_set_si(sflint::FmpzRef(three_f), 3);
+    silex::Order by_two =
+            silex::Order::quadratic_order(other, sflint::FmpzConstRef(two_f));
+    silex::Order by_three = silex::Order::quadratic_order(
+            other, sflint::FmpzConstRef(three_f));
+    assert(by_two.is_defined() && by_three.is_defined());
+    silex::Ideal in_three = scalar_ideal(by_three, 5);
+    silex::Ideal in_three_before = scalar_ideal(by_three, 5);
+    assert(!silex::detail::ideal_extend(in_three, scalar_ideal(by_two, 7),
+                                        by_three));
+    assert(in_three.equal(in_three_before));
+    silex::Ideal in_two = scalar_ideal(by_two, 5);
+    silex::Ideal in_two_before = scalar_ideal(by_two, 5);
+    assert(!silex::detail::ideal_extend(in_two, scalar_ideal(by_three, 7),
+                                        by_two));
+    assert(in_two.equal(in_two_before));
     return 0;
 }
 
@@ -538,6 +618,7 @@ int main() {
     status |= test_prime_extension_quadratic();
     status |= test_prime_extension_cubic();
     status |= test_pseudorandom_invariants();
+    status |= test_extension_to_non_maximal_overorder();
     status |= test_extension_identities_and_failures();
     if (status == 0) {
         std::puts("t-ideal-extension: ok");
