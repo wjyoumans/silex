@@ -2586,12 +2586,17 @@ are the numbers of prime ideals in the smaller and the minimum-size base,
 relation count at which PARI 2.17.3 ``buch2.c:Buchall_param`` stops its
 small-norm relation search (line 3905, with ``RELSUP`` at line 28 and
 ``RU`` at line 3785); Silex's ``small_norm_relation_cap`` uses the same
-count.  The floor ``L`` keeps the earlier budget, which left the relation
+count.  PARI uses that count only to stop its small-norm search and keeps
+adding random relations afterwards; using it, with the floor ``L``, as the
+total relation cap of the attempt is a Silex choice, not a reference rule.
+The floor ``L`` keeps the earlier budget, which left the relation
 matrix rank-deficient on some fields (``x^3 - 11x^2 - 5x + 16``: rank 12
-of 17 after 22 relations).  Each LLL slice of the attempt may also test at
-most eight candidates per budgeted relation.  This candidate budget is a
-measured Silex budget, not a reference rule: the largest use measured on the
-corpus rows was about four candidates per budgeted relation.  Each budget is
+of 17 after 22 relations).  The attempt may also test at most eight
+candidates per budgeted relation; this candidate cap bounds the main
+relation search and each LLL slice.  It is a measured Silex budget, not a
+reference rule: the largest use measured on the corpus rows in an LLL slice
+was about four candidates per budgeted relation (the main search was
+checked only against a five-times cap, which gave equal output).  Each budget is
 lowered to the requested ``max_relations`` or ``max_candidates`` when that
 is smaller.  If the attempt does not
 publish, for any reason, it is discarded and the transaction runs on the

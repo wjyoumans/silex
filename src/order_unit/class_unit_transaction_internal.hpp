@@ -319,12 +319,11 @@ slong grh_small_field_relation_budget(slong base_length,
                                       slong fallback_base_length,
                                       slong unit_rank) noexcept;
 
-// Candidates the small-field attempt may test in one relation search
-// slice, per relation of its relation budget.  This is a Silex resource
+// Candidates the small-field attempt may test, per relation of its relation budget.  This is a Silex resource
 // budget, not a reference rule: it bounds the work of an attempt whose
 // candidates keep failing on a small base, independently of the caller's
-// max_candidates.  On the measured degree-two to degree-eight grh rows a
-// slice used at most 4.13 candidates per budgeted relation.
+// max_candidates.  The cap bounds the main relation search and each LLL
+// slice.  On the measured degree-two to degree-eight grh rows an LLL slice used at most 4.13 candidates per budgeted relation.
 inline constexpr slong kGrhSmallFieldCandidatesPerRelation = 8;
 
 // Candidate budget (max_candidates) of the small-field attempt:

@@ -140,8 +140,9 @@ Changed
   relations, where ``KC`` and ``L`` are the numbers of prime ideals in the
   smaller and the minimum-size base and ``RU = r1 + r2`` (PARI 2.17.3
   ``buch2.c`` line 3905 stops its small-norm relation search at
-  ``2 KC + 2 RU + 5`` relations), and each LLL slice may test at most eight
-  candidates per budgeted relation, a measured Silex budget; if it does not publish, the
+  ``2 KC + 2 RU + 5`` relations), and the attempt's candidate cap, eight per budgeted
+  relation, bounds the main relation search and each LLL slice (a measured
+  Silex budget); if it does not publish, the
   transaction runs on the minimum-size base exactly as before and reports
   only that run's outcome (stage timings and profile counters after a
   fallback include the attempt).  See :doc:`../reference/algorithms_and_sources`.  On 68

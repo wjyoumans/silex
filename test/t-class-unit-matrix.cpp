@@ -2625,6 +2625,7 @@ int test_grh_small_field_budget_completes_rank_deficient_cubic() {
                       "+/- 1e-45",
                       128) != 0 ||
         !regulator.has_value() ||
+        ::arb_rel_accuracy_bits(regulator->raw()) < 100 ||
         ::arb_overlaps(regulator->raw(), reference.raw()) == 0) {
         std::cerr << "grh small-field budgets: unexpected regulator\n";
         return 1;
