@@ -1,6 +1,7 @@
 #pragma once
 
 #include "class_group_storage_internal.hpp"
+#include "relation_candidate_split_prime_memo_internal.hpp"
 #include <silex/flint/arf.hpp>
 #include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
@@ -65,6 +66,12 @@ struct SplitPrimeResultant {
     slong last_prime_count = 0;
     bool enabled = false;
     bool search_exhausted = false;
+    // Borrowed memo of the fields whose search ended with no split prime
+    // (see SplitPrimeSearchMemo), or nullptr for none; it must outlive the
+    // evaluator's searches.  The search consults it before testing the
+    // first prime after a reset with a new f and records f in it when the
+    // search ends at its budget with no split prime.
+    SplitPrimeSearchMemo* search_memo = nullptr;
     // Certified upper bound for lambda_max(G) / n, computed on the first
     // call after a reset with a new f.
     T2BoundState t2_bound_state = T2BoundState::not_computed;
@@ -235,10 +242,14 @@ void coordinates_from_lattice_combination(
         flint::FmpzMatConstRef coefficients,
         flint::FmpzMatConstRef basis) noexcept;
 
+// `split_prime_search_memo` is the memo of the class-group context the
+// prefilter serves (or nullptr for none); see SplitPrimeSearchMemo.
 bool build_norm_prefilter(NormPrefilter& out,
                           const FactorBase& base,
                           flint::FmpzConstRef factor_base_bound,
-                          bool allow_large_prime) noexcept;
+                          bool allow_large_prime,
+                          SplitPrimeSearchMemo* split_prime_search_memo =
+                                  nullptr) noexcept;
 
 // Smoothness screen on the norm held in prefilter.norm_scratch: accepts
 // unless the norm is a nonzero integer with a prime factor outside the

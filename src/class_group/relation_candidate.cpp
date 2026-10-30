@@ -428,12 +428,39 @@ void SplitPrimeResultant::reset(
 
 bool SplitPrimeResultant::add_next_split_prime() noexcept {
     const auto n = static_cast<std::size_t>(degree);
+    // The search is deterministic in f.  After a reset with a new f it
+    // starts from last_tested_prime = kSplitPrimeSearchStart with no prime
+    // tested or found; each step takes the next prime p with n_nextprime,
+    // and whether p is kept as a split prime is decided exactly from f and
+    // p alone (the closed form and the discriminant screen below skip only
+    // primes the generic test rejects, so they change neither the primes
+    // kept nor tested_primes); the budget depends only on deg f and the
+    // number found.  So every search on an equal f tests the same primes
+    // and keeps the same ones, and a search that once ended at its budget
+    // with none found ends there again on every later NormPrefilter of the
+    // same f.  The memo records that outcome and lets a later evaluator set
+    // search_exhausted without testing the primes: it then returns false
+    // here and on every later call, as the repeated search would, so the
+    // callers fall back to fmpz_poly_resultant for exactly the candidates
+    // they would have anyway.  The fields the skipped search would have
+    // set (tested_primes, last_tested_prime, the discriminant and the
+    // closed form) are read only inside this loop, which no longer runs
+    // once search_exhausted is set.
+    if (!search_exhausted && moduli.empty() && tested_primes == 0 &&
+        search_memo != nullptr &&
+        search_memo->contains(field_polynomial.raw())) {
+        search_exhausted = true;
+        return false;
+    }
     while (!search_exhausted) {
         const auto found = static_cast<slong>(moduli.size());
         if (moduli.size() >= kMaxSplitPrimes ||
             tested_primes >=
                     kSplitPrimeSearchFactor * degree * (found + 1)) {
             search_exhausted = true;
+            if (found == 0 && search_memo != nullptr) {
+                search_memo->record(field_polynomial.raw());
+            }
             break;
         }
         const ulong p = n_nextprime(last_tested_prime, 1);
@@ -1158,8 +1185,11 @@ void integral_coordinates_to_polynomial(
 bool build_norm_prefilter(NormPrefilter& out,
                           const FactorBase& base,
                           flint::FmpzConstRef factor_base_bound,
-                          bool allow_large_prime) noexcept {
+                          bool allow_large_prime,
+                          SplitPrimeSearchMemo* split_prime_search_memo)
+        noexcept {
     out.valid = false;
+    out.split_prime_resultant.search_memo = split_prime_search_memo;
     out.allow_large_prime = allow_large_prime;
     out.rejected_count = 0;
     out.has_equation_order_norm_polynomial = false;

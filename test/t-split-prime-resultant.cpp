@@ -1315,6 +1315,130 @@ int test_split_prime_crt_matches_fmpz_crt() {
     return 0;
 }
 
+// Runs the same candidates through every evaluator and checks that they
+// all make the same decision (handled or not) and, when handled, give the
+// exact resultant.  Returns the number handled, or -1 on a difference.
+slong compare_decisions(
+        const std::vector<relation_search::SplitPrimeResultant*>& evaluators,
+        const sflint::FmpzPoly& field,
+        ulong seed,
+        slong count) noexcept {
+    const slong degree = fmpz_poly_degree(field.raw());
+    ulong state = seed;
+    sflint::FmpzPoly coordinate;
+    sflint::Fmpz expected;
+    sflint::Fmpz actual;
+    slong handled_count = 0;
+    for (slong k = 0; k < count; ++k) {
+        const slong length =
+                1 + static_cast<slong>(next_random(state) %
+                                       static_cast<ulong>(degree));
+        set_random_polynomial(coordinate, state, length, 20);
+        fmpz_poly_resultant(expected.raw(), field.raw(), coordinate.raw());
+        bool first_handled = false;
+        for (std::size_t i = 0; i < evaluators.size(); ++i) {
+            bool handled = false;
+            evaluators[i]->resultant(handled, actual.raw(), coordinate.raw());
+            if (i == 0) {
+                first_handled = handled;
+            }
+            if (handled != first_handled ||
+                (handled && !fmpz_equal(expected.raw(), actual.raw()))) {
+                return -1;
+            }
+        }
+        handled_count += first_handled ? 1 : 0;
+    }
+    return handled_count;
+}
+
+int test_search_memo_skips_repeated_empty_search() {
+    relation_search::SplitPrimeSearchMemo memo;
+
+    // x^16 - x - 1 has Galois group S_16: the search of the first
+    // prefilter ends at its budget with no split prime and is recorded.
+    // A second prefilter on the same f, sharing the memo, starts with the
+    // search exhausted and tests no prime; it makes the same decisions as
+    // the first and as a prefilter without the memo.
+    sflint::FmpzPoly field;
+    fmpz_poly_set_coeff_si(field.raw(), 0, -1);
+    fmpz_poly_set_coeff_si(field.raw(), 1, -1);
+    fmpz_poly_set_coeff_si(field.raw(), 16, 1);
+    relation_search::NormPrefilter first;
+    relation_search::NormPrefilter second;
+    relation_search::NormPrefilter unshared;
+    first.split_prime_resultant.search_memo = &memo;
+    second.split_prime_resultant.search_memo = &memo;
+    first.split_prime_resultant.reset(field.raw());
+    unshared.split_prime_resultant.reset(field.raw());
+    if (compare_decisions({&first.split_prime_resultant,
+                           &unshared.split_prime_resultant},
+                          field, 31, 10) != 0 ||
+        !first.split_prime_resultant.search_exhausted ||
+        first.split_prime_resultant.tested_primes != 4 * 16 ||
+        !memo.contains(field.raw()) ||
+        memo.exhausted_without_split_prime.size() != 1) {
+        return 1;
+    }
+    // A reset with the same f keeps the exhausted search.
+    first.split_prime_resultant.reset(field.raw());
+    second.split_prime_resultant.reset(field.raw());
+    if (compare_decisions({&first.split_prime_resultant,
+                           &second.split_prime_resultant,
+                           &unshared.split_prime_resultant},
+                          field, 37, 10) != 0 ||
+        !second.split_prime_resultant.enabled ||
+        !second.split_prime_resultant.search_exhausted ||
+        second.split_prime_resultant.tested_primes != 0 ||
+        !second.split_prime_resultant.moduli.empty() ||
+        second.split_prime_resultant.discriminant_computed ||
+        unshared.split_prime_resultant.tested_primes != 4 * 16 ||
+        memo.exhausted_without_split_prime.size() != 1) {
+        return 1;
+    }
+
+    // Another f is not covered by the entry: its search runs.
+    sflint::FmpzPoly other;
+    fmpz_poly_set_coeff_si(other.raw(), 0, 1);
+    fmpz_poly_set_coeff_si(other.raw(), 1, -1);
+    fmpz_poly_set_coeff_si(other.raw(), 16, 1);
+    relation_search::NormPrefilter third;
+    third.split_prime_resultant.search_memo = &memo;
+    third.split_prime_resultant.reset(other.raw());
+    if (memo.contains(other.raw()) ||
+        compare_decisions({&third.split_prime_resultant}, other, 41, 1) !=
+                0 ||
+        third.split_prime_resultant.tested_primes == 0 ||
+        !third.split_prime_resultant.search_exhausted) {
+        return 1;
+    }
+
+    // Phi_17 splits at the primes p = 1 mod 17: a search that finds
+    // primes is not recorded, and a second prefilter repeats it with the
+    // same primes and decisions.
+    sflint::FmpzPoly cyclotomic;
+    set_prime_cyclotomic(cyclotomic, 17);
+    relation_search::NormPrefilter found_first;
+    relation_search::NormPrefilter found_second;
+    found_first.split_prime_resultant.search_memo = &memo;
+    found_second.split_prime_resultant.search_memo = &memo;
+    found_first.split_prime_resultant.reset(cyclotomic.raw());
+    found_second.split_prime_resultant.reset(cyclotomic.raw());
+    if (compare_decisions({&found_first.split_prime_resultant,
+                           &found_second.split_prime_resultant},
+                          cyclotomic, 43, 20) != 20 ||
+        memo.contains(cyclotomic.raw()) ||
+        found_first.split_prime_resultant.moduli.size() !=
+                found_second.split_prime_resultant.moduli.size() ||
+        found_first.split_prime_resultant.tested_primes !=
+                found_second.split_prime_resultant.tested_primes) {
+        return 1;
+    }
+
+    memo.clear();
+    return memo.contains(field.raw()) ? 1 : 0;
+}
+
 int main() {
     return test_cyclotomic_matches_resultant() != 0 ||
                    test_screened_search_matches_unscreened_search() != 0 ||
@@ -1322,6 +1446,7 @@ int main() {
                    test_real_abelian_matches_resultant() != 0 ||
                    test_constant_and_zero_polynomials() != 0 ||
                    test_disabled_and_exhausted_cases() != 0 ||
+                   test_search_memo_skips_repeated_empty_search() != 0 ||
                    test_reset_keeps_split_primes_for_same_field() != 0 ||
                    test_t2_bound_matches_resultant_on_tight_candidates() !=
                            0 ||

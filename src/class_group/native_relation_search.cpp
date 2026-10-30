@@ -1372,7 +1372,8 @@ bool ClassGroupContext::run_native_experimental_relation_route_(
                             "class_group.build_norm_prefilter");
     }
     if (!build_norm_prefilter(norm_prefilter, base_, factor_base_bound,
-                              private_storage_->use_partial_relations)) {
+                              private_storage_->use_partial_relations,
+                              &private_storage_->split_prime_search_memo)) {
         return false;
     }
 

@@ -13,6 +13,7 @@
 #include "ideal_lattice_lll_internal.hpp"
 #include "../abelian_group/abelian_group_internal.hpp"
 #include "cyclotomic_galois_images_internal.hpp"
+#include "relation_candidate_split_prime_memo_internal.hpp"
 #include "relation_completion_scheduler_internal.hpp"
 #include "relation_search_budget_internal.hpp"
 #include "../factor_base/generation_different_route_internal.hpp"
@@ -584,6 +585,10 @@ struct ClassGroupContextStorage {
     // check runs once per order and not once per relation-route slice.
     relation_search::IdealLatticeRoundedEmbeddingCache
             lll_rounded_embedding_cache;
+    // Field polynomials whose split-prime search ended with no split prime,
+    // shared by the NormPrefilter objects every relation pass of this
+    // context builds (see relation_search::SplitPrimeSearchMemo).
+    relation_search::SplitPrimeSearchMemo split_prime_search_memo;
     // Two-element forms of the factor-base primes the LLL relation route
     // multiplies by (the random-walk base ideals and the pivot primes),
     // entry i for factor-base index i, found once and kept across the
@@ -805,6 +810,7 @@ struct ClassGroupContextStorage {
         native_post_finite_reduced_lattices.clear();
         lll_rounded_embedding_cache =
                 relation_search::IdealLatticeRoundedEmbeddingCache();
+        split_prime_search_memo.clear();
         lll_prime_forms_order.clear();
         lll_prime_forms.clear();
         generator_relation_row_capture = nullptr;

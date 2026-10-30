@@ -528,7 +528,8 @@ bool ClassGroupContext::run_relation_search_route_(
                             "class_group.norm_prefilter");
         if (!build_norm_prefilter(
                     norm_prefilter, base_,
-                    flint::FmpzConstRef(active_factor_base_bound), false)) {
+                    flint::FmpzConstRef(active_factor_base_bound), false,
+                    &private_storage_->split_prime_search_memo)) {
             return false;
         }
     }
@@ -641,7 +642,8 @@ bool ClassGroupContext::run_relation_search_route_(
             subfb_state.subfactor_base.empty() ||
             !build_norm_prefilter(
                     norm_prefilter, base_,
-                    flint::FmpzConstRef(active_factor_base_bound), false)) {
+                    flint::FmpzConstRef(active_factor_base_bound), false,
+                    &private_storage_->split_prime_search_memo)) {
             return false;
         }
         small_multiplier.assign(static_cast<std::size_t>(base_.length()), 0);

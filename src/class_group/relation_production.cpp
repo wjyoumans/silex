@@ -157,7 +157,8 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         active_diagnostics, DiagnosticsModule::class_group,
                         "class_group.contract_prepass_norm_prefilter");
                 prepass_ready = build_norm_prefilter(
-                        norm_prefilter, *base, factor_base_bound, false);
+                        norm_prefilter, *base, factor_base_bound, false,
+                        &execution_storage.split_prime_search_memo);
             }
             if (prepass_ready) {
                 RelationSearchControlState route_state;

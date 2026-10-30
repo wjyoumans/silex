@@ -1605,7 +1605,8 @@ bool ClassGroupContext::run_lll_relation_route_(
                 active_diagnostics, DiagnosticsModule::class_group,
                 "class_group.route.build_norm_prefilter");
         if (!build_norm_prefilter(norm_prefilter, base_, factor_base_bound,
-                                  route_storage.use_partial_relations)) {
+                                  route_storage.use_partial_relations,
+                                  &route_storage.split_prime_search_memo)) {
             return false;
         }
     }
