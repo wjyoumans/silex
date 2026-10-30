@@ -2905,11 +2905,11 @@ void count_unready_extraction_log(void* user,
 // no images.
 // x^6 - 28x^4 + 93x^3 - 92x^2 + 23x - 1 (signature (4, 1), field
 // discriminant -450124, trivial automorphism group, class number 1, unit
-// rank 4).  The first attempt makes kGrhSmallFieldEarlyStallExtractions
-// or more unit extractions below full rank before it publishes (8 when written); the count is read
-// from the detail log of the extraction.  It depends on the defining
-// polynomial through the embedding and relation order, so the polynomial is
-// part of the fixture.
+// rank 4).  The first attempt makes at least
+// kGrhSmallFieldEarlyStallExtractions (8 when written) unit extractions
+// below full rank before it publishes; the count is read from the detail
+// log of the extraction.  It depends on the defining polynomial through the
+// embedding and relation order, so the polynomial is part of the fixture.
 // GP 2.17: P = x^6 - 28*x^4 + 93*x^3 - 92*x^2 + 23*x - 1;
 // nfdisc(P) (= -450124); #nfgaloisconj(P) (= 1); bnf = bnfinit(P, 1);
 // bnf.cyc (= []); bnf.reg; bnfcertify(bnf) (= 1).
@@ -2936,6 +2936,12 @@ int test_grh_small_field_early_stall_without_automorphisms() {
                 &diagnostics)) {
         std::cerr << "grh early stall without automorphisms: result "
                      "changed\n";
+        return 1;
+    }
+    if (!sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 13)) {
+        std::cerr << "grh early stall without automorphisms: the first "
+                     "attempt on the small base (bound 13) did not "
+                     "publish\n";
         return 1;
     }
     if (unready < silex::detail::kGrhSmallFieldEarlyStallExtractions) {
