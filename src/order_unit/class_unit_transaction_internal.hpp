@@ -220,12 +220,51 @@ struct ClassUnitTransactionContext {
     // unit group of less than full rank; read by
     // compute_class_unit_transaction to choose the Galois-image retry.
     bool grh_small_field_rank_stalled = false;
+    // grh small-field first attempt only, when the Galois-image retry is
+    // possible before the attempt runs (stable base, degree at least
+    // kSmallFieldGaloisImageMinDegree): storage, owned by
+    // compute_class_unit_transaction, into which
+    // grh_small_field_early_rank_stall prepares the automorphism data once;
+    // nullptr otherwise and once that call has prepared it.
+    CyclotomicGaloisImages* grh_small_field_early_stall_images = nullptr;
+    // The attempt's unit extractions that left the unit group below full
+    // rank, counted by grh_small_field_early_rank_stall.
+    slong grh_small_field_unready_extractions = 0;
+    // Set by grh_small_field_early_rank_stall when it prepared the
+    // automorphism data; `ready` is true when the preparation succeeded and
+    // found automorphisms (prepare_field_automorphism_images, `available`).
+    bool grh_small_field_images_prepared = false;
+    bool grh_small_field_images_ready = false;
     // The automorphism data of the order (prepare_field_automorphism_images)
     // on the grh small-field Galois-image retry only, nullptr otherwise; not
     // owned.  The LLL route hands it to the relation search's Galois-image
     // step (ClassGroupRelationSearchAccess::small_field_galois_images).
     CyclotomicGaloisImages* grh_small_field_galois_images = nullptr;
 };
+
+// Unit extractions below full rank after which a grh small-field first
+// attempt that can take the Galois-image retry stops as rank-stalled
+// (grh_small_field_early_rank_stall).  Silex's limit, not the reference's:
+// on the degree 4 to 8 grh class/unit corpus rows measured, the longest run
+// of such extractions in a first attempt that publishes is 5.
+inline constexpr slong kGrhSmallFieldEarlyStallExtractions = 8;
+
+// Called by the grh class/unit loop (compute_with_relation_class_group_)
+// after each unit extraction that leaves the unit group below full rank.
+// True when the attempt is to stop now as rank-stalled: `context` is a grh
+// small-field first attempt with grh_small_field_early_stall_images set,
+// this is its kGrhSmallFieldEarlyStallExtractions-th such extraction, and
+// prepare_field_automorphism_images, run here once into that storage, finds
+// automorphisms.  It then sets grh_small_field_rank_stalled, and the
+// transaction runs the Galois-image retry with the prepared data.  Only the
+// K-th extraction prepares; from then on the call returns false.  Not
+// inline, so the loop pays one call per below-rank extraction and nothing
+// else.  See compute_class_unit_transaction for why stopping changes no
+// published value.
+bool grh_small_field_early_rank_stall(
+        ClassUnitTransactionContext* context,
+        const Order& order,
+        const DiagnosticsContext* diagnostics) noexcept;
 
 // Notes in the run `context`, if any, that `cap` stopped one of its
 // relation searches (no change for none).

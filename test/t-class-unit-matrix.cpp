@@ -2777,8 +2777,10 @@ bool grh_class_unit_transaction(sflint::Fmpz& bound,
 // The grh small-field Galois-image retry (compute_class_unit_transaction).
 // x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10; totally real,
 // cyclic of order 4, field discriminant 390224): the first attempt on the
-// small base (bound 49) stalls at its relation budget below full unit rank;
-// the retry adds the images of its relations under the automorphisms
+// small base (bound 49) stalls below full unit rank: it stops after
+// kGrhSmallFieldEarlyStallExtractions unit extractions below full rank
+// (grh_small_field_early_rank_stall; before that limit it ran on to its
+// relation budget, with the same result); the retry adds the images of its relations under the automorphisms
 // (reference buch2.c 2.17.3 add_rel) and publishes on the small base, where
 // without it the transaction fell back to the minimum-size bound 264.
 // Trivial class group, unit rank 3, regulator
@@ -2799,6 +2801,8 @@ int test_grh_small_field_galois_image_retry() {
     using silex::detail::TestHookAccess;
     unsigned long retries =
             TestHookAccess::grh_small_field_galois_image_retries();
+    unsigned long early_stalls =
+            TestHookAccess::grh_small_field_early_rank_stalls();
     if (!grh_class_unit_transaction(bound, images, t10, 4, 1, 3,
                                     t10_regulator) ||
         !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 49) ||
@@ -2813,6 +2817,13 @@ int test_grh_small_field_galois_image_retry() {
                      "retry once\n";
         return 1;
     }
+    if (TestHookAccess::grh_small_field_early_rank_stalls() !=
+        early_stalls + 1) {
+        std::cerr << "grh small-field Galois-image retry: t = 10 first "
+                     "attempt did not stop at the extraction limit\n";
+        return 1;
+    }
+    early_stalls = TestHookAccess::grh_small_field_early_rank_stalls();
     images = -1;
     if (!grh_class_unit_transaction(
                 bound, images, t8, 4, 1, 3,
@@ -2822,6 +2833,12 @@ int test_grh_small_field_galois_image_retry() {
         images != 0) {
         std::cerr << "grh small-field Galois-image retry: t = 8 first "
                      "attempt changed\n";
+        return 1;
+    }
+    if (TestHookAccess::grh_small_field_early_rank_stalls() !=
+        early_stalls) {
+        std::cerr << "grh small-field Galois-image retry: t = 8 first "
+                     "attempt stopped early\n";
         return 1;
     }
     images = -1;
@@ -2853,7 +2870,9 @@ int test_grh_small_field_galois_image_retry() {
                 "14.229975145405511722395637833443108790 +/- 1e-35") ||
         !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 112) ||
         images != 0 ||
-        TestHookAccess::grh_small_field_galois_image_retries() != retries) {
+        TestHookAccess::grh_small_field_galois_image_retries() != retries ||
+        TestHookAccess::grh_small_field_early_rank_stalls() !=
+                early_stalls) {
         std::cerr << "grh small-field Galois-image retry: x^4 - 7 retried "
                      "on a base not stable under its automorphisms\n";
         return 1;

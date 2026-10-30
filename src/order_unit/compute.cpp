@@ -5213,6 +5213,16 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                               LogLevel::detail,
                               "class/unit unit extraction did not yet "
                               "produce a full-rank unit group");
+                    // grh small-field first attempt: stop as rank-stalled
+                    // after kGrhSmallFieldEarlyStallExtractions such
+                    // extractions when the Galois-image retry can run
+                    // (detail::grh_small_field_early_rank_stall).
+                    if (detail::grh_small_field_early_rank_stall(
+                                candidate_class_group
+                                        .class_unit_transaction_context_,
+                                order, active_diagnostics)) {
+                        return false;
+                    }
                 }
                 if (unit_add == WORD_MAX) {
                     return false;

@@ -361,6 +361,13 @@ public:
         return ComputeTestSeams::grh_small_field_galois_image_retries_.load(
                 std::memory_order_relaxed);
     }
+    // The grh small-field first attempts stopped as rank-stalled after the
+    // unit-extraction limit (grh_small_field_early_rank_stall) since the
+    // process started.  Read-only.
+    static unsigned long grh_small_field_early_rank_stalls() noexcept {
+        return ComputeTestSeams::grh_small_field_early_rank_stalls_.load(
+                std::memory_order_relaxed);
+    }
 
     // Sets the failure injected into every later run of FLINT's certified
     // first LLL phase (CertifiedLllTestSeams, lat/certified_lll_internal.hpp),

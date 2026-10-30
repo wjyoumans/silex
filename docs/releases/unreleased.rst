@@ -275,6 +275,21 @@ Changed
   claim) that row is 0.831 of the previous count, no row of the 114-row
   ``grh`` corpus rises by more than 0.02% (the largest is about +0.013%), and the geometric mean is 0.9984.
   Published class groups, regulators and labels are unchanged on every row.
+- Where that retry can run (degree four to eight, a base stable under the
+  automorphisms, and a field with automorphisms), the ``grh`` small-field
+  attempt now stops as stalled after eight unit extractions that leave the
+  unit group below full rank, instead of extending its relations up to its
+  relation budget first, and the retry reuses the automorphisms found for
+  that check.  The limit is Silex's own: on the 80 measured rows of degree
+  four to eight, no attempt that publishes needs more than five such
+  extractions.  Every route still publishes only through the same ``grh``
+  validation, so the stop changes which existing route publishes, never a
+  published class group, regulator or unit rank.  Only
+  ``simplest_quartic_t10`` reaches the stop: its output is unchanged, and
+  in callgrind instruction counts (``Ir`` only; busy machine, no wall-time
+  claim) its transaction is 0.434 and the whole process 0.503 of the
+  previous count.  No other of the 80 rows moves by more than 0.001%, and
+  the 184 ``grh`` corpus and fixture rows publish identical outputs.
 
 - A ``grh`` class/unit transaction on a maximal order of degree two to
   eight first runs on a smaller factor base: the GRH bound raised to PARI's

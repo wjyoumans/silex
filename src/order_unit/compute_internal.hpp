@@ -195,6 +195,14 @@ public:
                 1, std::memory_order_relaxed);
     }
 
+    // grh_small_field_early_rank_stall (class_unit_transaction.cpp): counts
+    // the grh small-field first attempts it stops as rank-stalled.  One
+    // relaxed increment per stop; it never changes a result.
+    static void count_grh_small_field_early_rank_stall() noexcept {
+        grh_small_field_early_rank_stalls_.fetch_add(
+                1, std::memory_order_relaxed);
+    }
+
 private:
     friend class TestHookAccess;
     inline static std::atomic<unsigned long> word_quotient_log_walk_calls_{0};
@@ -210,6 +218,8 @@ private:
             reduce_mod_units_retry_bound_hits_{0};
     inline static std::atomic<unsigned long>
             grh_small_field_galois_image_retries_{0};
+    inline static std::atomic<unsigned long>
+            grh_small_field_early_rank_stalls_{0};
 };
 
 const char* validate_refine_outcome_name(ValidateRefineOutcome outcome)

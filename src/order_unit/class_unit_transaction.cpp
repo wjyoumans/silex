@@ -337,6 +337,42 @@ FactorBase* grh_norm_bounded_base_for(
     return context->grh_norm_bounded_base;
 }
 
+bool grh_small_field_early_rank_stall(
+        ClassUnitTransactionContext* context,
+        const Order& order,
+        const DiagnosticsContext* diagnostics) noexcept {
+    if (context == nullptr ||
+        context->grh_small_field_early_stall_images == nullptr) {
+        return false;
+    }
+    if (context->grh_small_field_unready_extractions < WORD_MAX) {
+        ++context->grh_small_field_unready_extractions;
+    }
+    if (context->grh_small_field_unready_extractions <
+        kGrhSmallFieldEarlyStallExtractions) {
+        return false;
+    }
+    CyclotomicGaloisImages& images =
+            *context->grh_small_field_early_stall_images;
+    context->grh_small_field_early_stall_images = nullptr;
+    context->grh_small_field_images_prepared = true;
+    context->grh_small_field_images_ready =
+            prepare_field_automorphism_images(images, order) &&
+            images.available;
+    if (!context->grh_small_field_images_ready) {
+        return false;
+    }
+    context->grh_small_field_rank_stalled = true;
+    SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::class_group,
+                        "class_unit.grh_small_field_early_rank_stall");
+    ComputeTestSeams::count_grh_small_field_early_rank_stall();
+    SILEX_LOG(diagnostics, DiagnosticsModule::class_group, LogLevel::detail,
+              "grh small-field factor base still below full unit rank "
+              "after the extraction limit; stopping for the Galois-image "
+              "retry");
+    return true;
+}
+
 void ClassUnitTransactionAccess::set_run_context(
         ClassGroupContext& context,
         ClassUnitTransactionContext* run_context) noexcept {
@@ -547,6 +583,16 @@ enum class ClassUnitAttemptOutcome : unsigned char {
     certification_incomplete,
 };
 
+// The early rank stall of a grh small-field first attempt
+// (grh_small_field_early_rank_stall): `early_stall_images` is the storage
+// passed in (nullptr: no early stall), the rest is read back after the run.
+struct SmallFieldAttemptStall {
+    CyclotomicGaloisImages* early_stall_images = nullptr;
+    bool rank_stalled = false;
+    bool images_prepared = false;
+    bool images_ready = false;
+};
+
 // One class/unit computation at `bound` on fresh candidates.  `base`, when
 // defined, is the norm-bounded base built at `bound` while selecting it and
 // is taken over by the strict search-base build.  The proven generation
@@ -555,9 +601,11 @@ enum class ClassUnitAttemptOutcome : unsigned char {
 // small-field base (ClassUnitTransactionContext::grh_small_field_attempt).
 // `galois_images`, when given, is the automorphism data of the Galois-image
 // retry (ClassUnitTransactionContext::grh_small_field_galois_images).
-// `rank_stalled`, when given, receives whether the attempt stopped at a
-// relation-search stall with a unit group of less than full rank
-// (ClassUnitTransactionContext::grh_small_field_rank_stalled).
+// `stall`, when given, seeds the run context's early-stall storage
+// (ClassUnitTransactionContext::grh_small_field_early_stall_images) and
+// receives whether the attempt stopped as rank-stalled
+// (grh_small_field_rank_stalled) and whether, and with what result, it
+// prepared the automorphism data there.
 // On `published` the candidates are swapped into `units` and
 // `class_group`; otherwise neither is touched and the run context's report
 // fields in `audit` name the failure.
@@ -574,13 +622,17 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
         ClassUnitTransactionReport& audit,
         bool grh_small_field_attempt,
         CyclotomicGaloisImages* galois_images = nullptr,
-        bool* rank_stalled = nullptr) noexcept {
+        SmallFieldAttemptStall* stall = nullptr) noexcept {
     ClassGroupContext candidate_class_group;
     OrderUnitGroup candidate_units;
     ClassUnitTransactionContext transaction_context{
             audit, relation_factor_base_plan, {}, {}, false};
     transaction_context.grh_small_field_attempt = grh_small_field_attempt;
     transaction_context.grh_small_field_galois_images = galois_images;
+    if (stall != nullptr) {
+        transaction_context.grh_small_field_early_stall_images =
+                stall->early_stall_images;
+    }
     if (base.is_defined()) {
         transaction_context.grh_norm_bounded_base = &base;
         transaction_context.grh_norm_bounded_base_bound = &bound;
@@ -600,8 +652,11 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
             precision);
     ClassUnitTransactionAccess::set_run_context(candidate_class_group,
                                                 nullptr);
-    if (rank_stalled != nullptr) {
-        *rank_stalled = transaction_context.grh_small_field_rank_stalled;
+    if (stall != nullptr) {
+        stall->rank_stalled = transaction_context.grh_small_field_rank_stalled;
+        stall->images_prepared =
+                transaction_context.grh_small_field_images_prepared;
+        stall->images_ready = transaction_context.grh_small_field_images_ready;
     }
     if (!success) {
         return ClassUnitAttemptOutcome::computation_failed;
@@ -708,11 +763,57 @@ bool compute_class_unit_transaction(
                     small_field_base_stable, grh_small_field.base)) {
             small_field_base_stable = false;
         }
-        bool rank_stalled = false;
+        // Early rank stall.  Where the retry below could run (stable base,
+        // degree at least kSmallFieldGaloisImageMinDegree), the attempt
+        // stops as rank-stalled after kGrhSmallFieldEarlyStallExtractions
+        // unit extractions that leave the unit group below full rank,
+        // provided the field has automorphisms; it prepares the
+        // automorphism data into `galois_images` for that check, and the
+        // retry uses that data rather than preparing it again
+        // (grh_small_field_early_rank_stall).  Without the stop such an
+        // attempt kept extending its relations up to the relation budget,
+        // repeating the extraction on a growing relation set; on
+        // simplest_quartic_t10 that was more than half of the transaction's
+        // instructions before the retry published.
+        //
+        // Why the stop changes no published value, only which existing route
+        // publishes it.  (1) The stopped attempt ends exactly like the two
+        // relation-search stall exits of compute_with_relation_class_group_
+        // with a unit group below full rank: the call fails with
+        // grh_small_field_rank_stalled set, and run_class_unit_attempt
+        // discards its candidates without touching `units` or
+        // `class_group`.  (2) The stop requires automorphisms found, and
+        // the storage is handed in only on a stable base of degree at least
+        // kSmallFieldGaloisImageMinDegree, so every condition of the retry
+        // below holds and the retry runs; the audit fields the stall exits
+        // would have written are reset before it.  If the retry does not
+        // publish, the fallback to the minimum-size base runs as after any
+        // failed first attempt, and its outcome is the outcome of a
+        // transaction without the small-field attempt.  (3) Each of these
+        // routes publishes only through the same grh validation
+        // (compute_with_relation_class_group_, validate_candidate) on fresh
+        // candidates; the stop adds no acceptance and skips none.  A
+        // validated grh result is the class group and unit group of the
+        // order under GRH, so the class number, the group structure, the
+        // unit rank and the regulator it publishes do not depend on the
+        // route (the radius of the regulator enclosure may, as it depends
+        // on the units found).  The class generators and fundamental units
+        // are representatives and may differ between routes, all equally
+        // valid.  The only cost risk is an attempt that would have reached
+        // full rank and published after more than K below-rank extractions:
+        // it now pays the retry, and possibly the fallback.  On the degree
+        // 4 to 8 grh corpus rows measured, the longest such run on an
+        // attempt that publishes is 5.
+        CyclotomicGaloisImages galois_images;
+        SmallFieldAttemptStall stall;
+        if (small_field_base_stable &&
+            order.degree() >= kSmallFieldGaloisImageMinDegree) {
+            stall.early_stall_images = &galois_images;
+        }
         outcome = run_class_unit_attempt(
                 units, class_group, order, grh_small_field.bound,
                 grh_small_field.base, grh_small_field, small_field_options,
-                run_plan, precision, audit, true, nullptr, &rank_stalled);
+                run_plan, precision, audit, true, nullptr, &stall);
         // Galois-image retry.  When the attempt stalled with a unit group of
         // less than full rank on a field of degree at least
         // kSmallFieldGaloisImageMinDegree that has automorphisms (found by
@@ -734,12 +835,18 @@ bool compute_class_unit_transaction(
         // Galois-image step adds no image (relation_candidate.cpp,
         // add_cyclotomic_galois_image_relations), so the retry would repeat
         // the first attempt and stall again.
-        if (outcome != ClassUnitAttemptOutcome::published && rank_stalled &&
-            small_field_base_stable &&
+        // The automorphism data is prepared here unless the attempt already
+        // prepared it (the early rank stall above), in which case its
+        // result is reused.
+        if (outcome != ClassUnitAttemptOutcome::published &&
+            stall.rank_stalled && small_field_base_stable &&
             order.degree() >= kSmallFieldGaloisImageMinDegree) {
-            CyclotomicGaloisImages galois_images;
-            if (prepare_field_automorphism_images(galois_images, order) &&
-                galois_images.available) {
+            const bool images_ready = stall.images_prepared
+                    ? stall.images_ready
+                    : prepare_field_automorphism_images(galois_images,
+                                                        order) &&
+                            galois_images.available;
+            if (images_ready) {
                 SILEX_PROFILE_EVENT(
                         options.diagnostics, DiagnosticsModule::class_group,
                         "class_unit.grh_small_field_galois_image_retry");
