@@ -1001,6 +1001,36 @@ if(SILEX_BUILD_TESTS)
     add_test(NAME silex-zeta-quadratic-l1
         COMMAND t-silex-zeta-quadratic-l1)
     list(APPEND SILEX_TEST_NAMES silex-zeta-quadratic-l1)
+    # The slow cases of t-silex-zeta-quadratic-l1, one entry each, labelled
+    # `slow` (see run_slow_case in test/t-zeta-quadratic-l1.cpp).  Without
+    # SILEX_TEST_SLOW they exit with 77 and are reported as skipped; run them
+    # with `SILEX_TEST_SLOW=1 ctest --preset default -L slow`.  Each timeout
+    # is at least about four times the case's time in the default build
+    # (the longest cases took about 100 s there).
+    foreach(slow_case_timeout IN ITEMS
+            character-table-large:60
+            step-99999989-64:60
+            step-48612265-128:60
+            step--10000000019-64:60
+            step--10000000019-128:60
+            step--10000000019-192:60
+            step-100000000057-64:180
+            step--100000000003-64:60
+            step--1000000000039-64:180
+            step-1000000000061-64:400
+            l1-imaginary-large:60
+            l1-real-large:60
+            class-number-above-listing-cutoff:400)
+        string(REGEX MATCH "^(.*):([0-9]+)$" slow_case_match
+            "${slow_case_timeout}")
+        set(slow_case_test silex-zeta-quadratic-l1-slow-${CMAKE_MATCH_1})
+        add_test(NAME ${slow_case_test}
+            COMMAND t-silex-zeta-quadratic-l1 ${CMAKE_MATCH_1})
+        set_tests_properties(${slow_case_test} PROPERTIES
+            LABELS slow
+            SKIP_RETURN_CODE 77
+            TIMEOUT ${CMAKE_MATCH_2})
+    endforeach()
 
     add_executable(t-silex-ideal test/t-ideal.cpp)
     target_link_libraries(t-silex-ideal PRIVATE Silex::silex)

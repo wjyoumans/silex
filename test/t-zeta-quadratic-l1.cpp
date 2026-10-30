@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <cmath>
 #include <initializer_list>
 
@@ -185,7 +186,7 @@ ulong afe_range(const sflint::Fmpz& discriminant, slong precision) {
     return range;
 }
 
-void check_character_tables(bool slow) {
+void check_character_tables() {
     // Small segments of odd length and a small cap, so that segment
     // boundaries, segments past the first prime squares and the fallback
     // past the cap are all read; D = 1 and D = 0 mod 4 of both signs.
@@ -230,14 +231,17 @@ void check_character_tables(bool slow) {
         assert(table.value(10) == kronecker(discriminant, 10));
         assert(table.value(0) == kronecker(discriminant, 0));
     }
-    if (slow) {
-        sflint::Fmpz discriminant;
-        sflint::fmpz_set_si(sflint::FmpzRef(discriminant), -1000000000039L);
-        check_character_table(
-                discriminant, afe_range(discriminant, 64),
-                silex::detail::QuadraticCharacterTable::default_max_entries,
-                silex::detail::QuadraticCharacterTable::default_segment_length);
-    }
+}
+
+// Slow case: default segments and cap over the whole AFE range of
+// D = -1000000000039.
+void check_character_table_large() {
+    sflint::Fmpz discriminant;
+    sflint::fmpz_set_si(sflint::FmpzRef(discriminant), -1000000000039L);
+    check_character_table(
+            discriminant, afe_range(discriminant, 64),
+            silex::detail::QuadraticCharacterTable::default_max_entries,
+            silex::detail::QuadraticCharacterTable::default_segment_length);
 }
 
 // Both sums of the evaluation for D used Taylor stepping of their
@@ -1167,29 +1171,25 @@ void check_stepping_matches_direct(const StepComparisonCase& c) {
 }
 
 // Fourteen fundamental discriminants from -1019 to about 1e12 at 64 to 192
-// bits.  The cases that take more than about a second (up to about 90 s
-// for D = 1000000000061 without stepping) run with SILEX_TEST_SLOW=1.
-void check_stepping_before_after(bool slow) {
+// bits.  The cases that take more than about a second are the slow cases
+// below, kSlowStepCases (see main).
+void check_stepping_before_after() {
     const std::initializer_list<StepComparisonCase> fast_cases = {
             {-1019, 64, 1},      {-100003, 128, 1}, {100049, 192, 2},
             {-99999971, 64, 2},  {-111546435, 64, 2},
     };
-    const std::initializer_list<StepComparisonCase> slow_cases = {
-            {99999989, 64, 2},         {48612265, 128, 2},
-            {-10000000019, 64, 2},     {-10000000019, 128, 2},
-            {-10000000019, 192, 2},    {100000000057, 64, 2},
-            {-100000000003, 64, 2},    {-1000000000039, 64, 2},
-            {1000000000061, 64, 2},
-    };
     for (const StepComparisonCase& c : fast_cases) {
         check_stepping_matches_direct(c);
     }
-    if (slow) {
-        for (const StepComparisonCase& c : slow_cases) {
-            check_stepping_matches_direct(c);
-        }
-    }
 }
+
+const StepComparisonCase kSlowStepCases[] = {
+        {99999989, 64, 2},         {48612265, 128, 2},
+        {-10000000019, 64, 2},     {-10000000019, 128, 2},
+        {-10000000019, 192, 2},    {100000000057, 64, 2},
+        {-100000000003, 64, 2},    {-1000000000039, 64, 2},
+        {1000000000061, 64, 2},
+};
 
 }  // namespace
 
@@ -1258,7 +1258,69 @@ void check_tail_skip() {
     }
 }
 
-int main() {
+// The slow cases run one at a time, by name, and only with SILEX_TEST_SLOW
+// set (to anything but 0): `t-silex-zeta-quadratic-l1 <name>`, where <name>
+// is `character-table-large`, `step-<D>-<precision>` for each of
+// kSlowStepCases, `l1-imaginary-large`, `l1-real-large` or
+// `class-number-above-listing-cutoff`.  CMake registers one ctest entry per
+// name, labelled `slow`, with a timeout that fits the case; run them with
+//
+//     SILEX_TEST_SLOW=1 ctest --preset default -L slow
+//
+// Without SILEX_TEST_SLOW a named case exits with 77, which ctest reports as
+// skipped, so the default ctest run does not run them.  Without a name the
+// binary runs only the default cases, with or without SILEX_TEST_SLOW.
+int run_slow_case(const char* name) {
+    if (name == nullptr) {
+        std::fprintf(stderr, "usage: t-silex-zeta-quadratic-l1 [slow case]\n");
+        return 2;
+    }
+    if (!slow_tests_enabled()) {
+        std::printf("slow case %s skipped: SILEX_TEST_SLOW is not set\n",
+                    name);
+        return 77;
+    }
+    if (std::strcmp(name, "character-table-large") == 0) {
+        check_character_table_large();
+        return 0;
+    }
+    for (const StepComparisonCase& c : kSlowStepCases) {
+        char step_name[64];
+        std::snprintf(step_name, sizeof(step_name), "step-%ld-%ld",
+                      static_cast<long>(c.discriminant),
+                      static_cast<long>(c.precision));
+        if (std::strcmp(name, step_name) == 0) {
+            check_stepping_matches_direct(c);
+            return 0;
+        }
+    }
+    // |D| about 1e12.
+    if (std::strcmp(name, "l1-imaginary-large") == 0) {
+        sflint::Arb imaginary_l1;
+        check_large_imaginary_discriminant(imaginary_l1, -1000000000039,
+                                           1113261);
+        return 0;
+    }
+    if (std::strcmp(name, "l1-real-large") == 0) {
+        // h = 1 and R = 236155.816169219892016..., taken from an independent
+        // class-group and regulator computation.
+        check_large_real_discriminant(1000000000061,
+                                      "236155.816169219892016 +/- 1e-15");
+        return 0;
+    }
+    if (std::strcmp(name, "class-number-above-listing-cutoff") == 0) {
+        check_class_number_above_listing_cutoff();
+        return 0;
+    }
+    std::fprintf(stderr, "unknown slow case %s\n", name);
+    return 2;
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1) {
+        return run_slow_case(argc == 2 ? argv[1] : nullptr);
+    }
+
     for (const slong d : {5L, 8L, 12L, 13L, -3L, -4L, -7L, -8L, -23L, -47L,
                           1009L, -1019L, 4012L, -2008L}) {
         check_against_flint_dirichlet(d, 128);
@@ -1266,7 +1328,7 @@ int main() {
     check_against_flint_dirichlet(-100003, 128);
     check_against_flint_dirichlet(100049, 192);
 
-    check_character_tables(slow_tests_enabled());
+    check_character_tables();
     check_failure_paths();
     check_route_size_cap();
     check_gamma_stepping_against_hypgeom();
@@ -1274,7 +1336,7 @@ int main() {
     check_step_start_fails_closed();
     check_l1_start_fails_closed();
     check_step_blocks_need_fewer_terms();
-    check_stepping_before_after(slow_tests_enabled());
+    check_stepping_before_after();
     check_tail_skip();
 
     sflint::Arb imaginary_l1;
@@ -1294,17 +1356,5 @@ int main() {
     // class-group certificate.
     check_large_real_discriminant(100000000057,
                                   "468981.557709373150346155393 +/- 1e-21");
-
-    // |D| about 1e12 is slow; opt in with
-    // SILEX_TEST_SLOW=1.
-    if (slow_tests_enabled()) {
-        check_large_imaginary_discriminant(imaginary_l1, -1000000000039,
-                                           1113261);
-        // h = 1 and R = 236155.816169219892016..., taken from an independent
-        // class-group and regulator computation.
-        check_large_real_discriminant(1000000000061,
-                                      "236155.816169219892016 +/- 1e-15");
-        check_class_number_above_listing_cutoff();
-    }
     return 0;
 }
