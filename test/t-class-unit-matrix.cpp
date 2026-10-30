@@ -2732,7 +2732,9 @@ bool grh_class_unit_transaction(sflint::Fmpz& bound,
                                 slong degree,
                                 slong class_number,
                                 slong unit_rank,
-                                const char* regulator) {
+                                const char* regulator,
+                                const silex::DiagnosticsContext* diagnostics =
+                                        nullptr) {
     namespace detail = silex::detail;
     FieldSetup setup = setup_from_coefficients(coefficients, degree);
     sflint::Fmpz factor_base_bound;
@@ -2742,6 +2744,7 @@ bool grh_class_unit_transaction(sflint::Fmpz& bound,
                                   silex::CertificationMode::grh)) {
         return false;
     }
+    options.diagnostics = diagnostics;
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
     detail::ClassUnitTransactionReport audit;
@@ -2875,6 +2878,78 @@ int test_grh_small_field_galois_image_retry() {
                 early_stalls) {
         std::cerr << "grh small-field Galois-image retry: x^4 - 7 retried "
                      "on a base not stable under its automorphisms\n";
+        return 1;
+    }
+    return 0;
+}
+
+void count_unready_extraction_log(void* user,
+                                  silex::DiagnosticsModule,
+                                  silex::LogLevel,
+                                  const char*,
+                                  const char* message,
+                                  const char*) noexcept {
+    if (message != nullptr &&
+        std::strstr(message, "did not yet produce a full-rank unit group") !=
+                nullptr) {
+        ++*static_cast<slong*>(user);
+    }
+}
+
+// The early rank stall (grh_small_field_early_rank_stall) on a field where
+// it must not stop the attempt: the first attempt on the small base is
+// handed the stall storage (stable base, degree 6), and its K-th
+// extraction below full unit rank prepares the automorphism data, finds
+// none, and returns without stopping.  The attempt then reaches full rank
+// and publishes on the small base: no early stop, no Galois-image retry,
+// no images.
+// x^6 - 28x^4 + 93x^3 - 92x^2 + 23x - 1 (signature (4, 1), field
+// discriminant -450124, trivial automorphism group, class number 1, unit
+// rank 4).  The first attempt makes kGrhSmallFieldEarlyStallExtractions
+// or more unit extractions below full rank before it publishes (8 when written); the count is read
+// from the detail log of the extraction.  It depends on the defining
+// polynomial through the embedding and relation order, so the polynomial is
+// part of the fixture.
+// GP 2.17: P = x^6 - 28*x^4 + 93*x^3 - 92*x^2 + 23*x - 1;
+// nfdisc(P) (= -450124); #nfgaloisconj(P) (= 1); bnf = bnfinit(P, 1);
+// bnf.cyc (= []); bnf.reg; bnfcertify(bnf) (= 1).
+int test_grh_small_field_early_stall_without_automorphisms() {
+    const slong sextic[] = {-1, 23, -92, 93, -28, 0};
+    using silex::detail::TestHookAccess;
+    slong unready = 0;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    silex::diagnostics_set_logging(
+            diagnostics, silex::LogLevel::detail,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::unit_group),
+            count_unready_extraction_log, &unready);
+    const unsigned long retries =
+            TestHookAccess::grh_small_field_galois_image_retries();
+    const unsigned long early_stalls =
+            TestHookAccess::grh_small_field_early_rank_stalls();
+    sflint::Fmpz bound;
+    slong images = -1;
+    if (!grh_class_unit_transaction(
+                bound, images, sextic, 6, 1, 4,
+                "5.4523021715975588027565943168230461328997676 +/- 1e-35",
+                &diagnostics)) {
+        std::cerr << "grh early stall without automorphisms: result "
+                     "changed\n";
+        return 1;
+    }
+    if (unready < silex::detail::kGrhSmallFieldEarlyStallExtractions) {
+        std::cerr << "grh early stall without automorphisms: only "
+                  << unready << " extractions below full rank, the "
+                     "extraction limit is not reached\n";
+        return 1;
+    }
+    if (TestHookAccess::grh_small_field_early_rank_stalls() != early_stalls ||
+        TestHookAccess::grh_small_field_galois_image_retries() != retries ||
+        images != 0) {
+        std::cerr << "grh early stall without automorphisms: the attempt "
+                     "stopped or retried on a field without "
+                     "automorphisms\n";
         return 1;
     }
     return 0;
@@ -3900,6 +3975,7 @@ int main() {
     status |= test_grh_small_field_budget_completes_rank_deficient_cubic();
     status |= test_grh_small_field_saturation_publishes_small_base();
     status |= test_grh_small_field_galois_image_retry();
+    status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_real_quadratic_h_gt_one_proven_saturation();
     status |= test_quintic_disc11119_proven_prepass_route();
     status |= test_real_quadratic_proven_saturation_aux_prime_above_1000();
