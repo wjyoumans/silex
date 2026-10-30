@@ -1435,6 +1435,32 @@ int test_search_memo_skips_repeated_empty_search() {
         return 1;
     }
 
+    // A search that exhausts its budget or kMaxSplitPrimes after finding
+    // some primes is not recorded either: large coefficients make Phi_17
+    // use up its search with primes found, and a second prefilter on the
+    // same f still searches, finds primes and decides the same way.
+    relation_search::NormPrefilter big_first;
+    relation_search::NormPrefilter big_second;
+    big_first.split_prime_resultant.search_memo = &memo;
+    big_second.split_prime_resultant.search_memo = &memo;
+    big_first.split_prime_resultant.reset(cyclotomic.raw());
+    big_second.split_prime_resultant.reset(cyclotomic.raw());
+    if (compare_with_resultant(big_first.split_prime_resultant, cyclotomic,
+                               18, 40, 200) < 0 ||
+        !big_first.split_prime_resultant.search_exhausted ||
+        big_first.split_prime_resultant.moduli.empty() ||
+        memo.contains(cyclotomic.raw()) ||
+        big_second.split_prime_resultant.search_exhausted ||
+        compare_with_resultant(big_second.split_prime_resultant, cyclotomic,
+                               18, 40, 200) < 0 ||
+        big_second.split_prime_resultant.moduli.size() !=
+                big_first.split_prime_resultant.moduli.size() ||
+        big_second.split_prime_resultant.tested_primes !=
+                big_first.split_prime_resultant.tested_primes ||
+        memo.contains(cyclotomic.raw())) {
+        return 1;
+    }
+
     memo.clear();
     return memo.contains(field.raw()) ? 1 : 0;
 }
