@@ -416,7 +416,9 @@ public:
     // use the default value from ensure() for anything other than
     // recognizing index one, the coarse index bound B that schedules the
     // refined value, and the grh validation index bound when its
-    // enclosure of h_cand R_cand / hR holds a single integer.
+    // enclosure of h_cand R_cand / hR holds a single integer or its least
+    // integer is at least 2 (the coarse bound B is kept; B bounds the index
+    // under GRH, so it needs no narrower value).
     bool ensure_index_one(const Order& order,
                           slong precision,
                           const DiagnosticsContext* diagnostics = nullptr,

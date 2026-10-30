@@ -17500,6 +17500,17 @@ int test_grh_index_bound_refined_value_before_default() {
     assert(sflint::fmpz_cmp_ui(sflint::FmpzConstRef(expected), 4) > 0);
     assert(sflint::fmpz_cmp(sflint::FmpzConstRef(refined_bound),
                             sflint::FmpzConstRef(expected)) >= 0);
+    // And it is exactly the bound the coarse value itself gives.
+    sflint::Arb candidate_product;
+    assert(index_four.class_regulator_product(
+            sflint::ArbRef(candidate_product), class_group, 128));
+    sflint::Fmpz coarse_bound;
+    assert(silex::detail::class_regulator_index_bound_from_candidate_product(
+            sflint::FmpzRef(coarse_bound),
+            sflint::ArbConstRef(candidate_product),
+            sflint::ArbConstRef(coarse_cache.value()), 128, nullptr));
+    assert(sflint::fmpz_equal(sflint::FmpzConstRef(refined_bound),
+                              sflint::FmpzConstRef(coarse_bound)));
 
     refined_runs.count = 0;
     default_runs.count = 0;

@@ -2731,19 +2731,32 @@ quotient is the class/unit index and equals ``k``; the bound is then the
 ceiling of the upper endpoint, as with the default value, which gives the
 same integer whenever its own enclosure has its upper endpoint in
 ``(k, k + 1)``.  The rule is applied first to the coarse enclosure, which
-then gives the bound itself.  Only when that does not decide, with coarse
-index bound ``B``, does the validation index bound try a refined value of
+then gives the bound itself.  When the coarse enclosure instead has least
+integer at least two, the index is at least two under GRH, no narrower value
+can show index one, and the coarse bound ``B`` (the ceiling of the upper
+endpoint) is kept where the refined value would need a scan, for ``B``
+below ``2^19``.  ``B`` bounds the index from above because the coarse value
+encloses ``hR`` (Belabas--Friedman 2015, Theorem 7) and the quotient is the
+integer index under the generation prerequisites; every consumer of the bound
+needs only an upper bound.  Hecke ``_validate_class_unit_group`` likewise
+feeds its ``idx < 20`` test from a residue at tolerance ``log(2)/2``, which
+is coarser than the 1/4 used here.  Only a coarse enclosure with no integer,
+non-finite ends, or failed GRH prerequisites, or ``B`` at least ``2^19``,
+reaches the next step: with coarse
+index bound ``B``, the validation index bound tries a refined value of
 the same route, whose Theorem 7 bound is below ``1/q - 2^-20`` with
 ``q = max(8, 2B)``, under the same rule, and only then when ``B`` is below
-``2^19``.  ``q`` only schedules the work: with the index ``k <= B`` and a relative width about ``2/q``,
+``2^19``.  Under GRH those cases do not arise from a consistent
+enclosure, so the refined value is in practice reached only when GRH or the
+prerequisites are inconsistent with the computed data.  ``q`` only schedules the work: with the index ``k <= B`` and a relative width about ``2/q``,
 the enclosure is at most about one unit wide.  It is Silex's choice,
 measured on the ``grh`` corpus, not taken from a source.  If the scan finds no cutoff up to 20007, the refined value finds none for
 ``1/q``, or its enclosure holds two or more integers or none, the default
 zeta route computes the value (so such fields pay up to part of one or two
 extra analytic evaluations).  A field whose default route fails can
 therefore be accepted under GRH when the coarse value shows index one.
-A ``grh`` request takes the coarse value, then the refined value, and the
-default route's Belabas--Friedman ``hR`` when neither decides, in
+A ``grh`` request takes the coarse value, then (when the coarse bound is not
+kept as above) the refined value, and the default route's Belabas--Friedman ``hR`` when neither decides, in
 every degree above one, including a quadratic field written as ``x^2 - d``,
 which also has the unconditional ``L(1, chi_D)`` route; ``proven`` requests
 and the public zeta gates keep that route first.  Hecke v0.38.6

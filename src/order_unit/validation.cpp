@@ -544,8 +544,8 @@ bool analytic_index_bound_for_validation(
     // otherwise a narrower value of the same route does if its enclosure
     // does (refined_index_bound_for_validation).  When the coarse
     // enclosure's least integer is at least 2 and the narrower value would
-    // need a scan, the coarse bound B is kept.  Any
-    // other outcome is recomputed below from the default hR, so every
+    // need a scan, the coarse bound B is kept, unless B >= 2^19, where the
+    // default hR decides before that check.  Any other outcome is recomputed below from the default hR, so every
     // failure comes from the same value as before.
     //
     // Under GRH and the generation prerequisites B bounds the integer

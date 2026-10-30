@@ -484,6 +484,22 @@ Changed
   that reach the refined step.  No row is slower by more than 0.02% in
   these runs.
 
+- The ``grh`` index bound used by validation now keeps the coarse
+  Belabas-Friedman bound when the coarse index enclosure shows an index of
+  at least 2, instead of scanning for the narrower refined value (the
+  default ``hR`` is still used when the coarse bound is 2^19 or more).  The
+  kept bound can be looser than before (``cyclotomic_5_phi4``: 16 to 20,
+  so the ``< 20`` small-index saturation step no longer runs for it), and
+  the bound is still an upper bound on the index, so acceptance, labels and
+  results are unchanged.  ``grh`` outputs with timing keys removed are
+  identical on 183 of 184 corpus rows; on
+  ``cyclotomic_real_q10_c11_deg10`` only ``class_group.zeta_bf_proof_record``
+  changes, now recording the coarse cutoff, precision and error bound.
+  Callgrind Ir of ``grh`` drops by 13.9% on ``nonadecic_x19_minus_x_minus_1_proven``,
+  9.6% on ``cyclotomic_real_q10_c11_deg10``, 20.6% on ``pure_x6_minus_3``
+  and 12.3% on ``cyclotomic_5_phi4``; no row is slower by more than
+  0.003%.
+
 - The ``grh`` Belabas-Friedman Theorem 7 cutoff scan now screens each
   ``cutoff += 9`` step with a double-precision lower bound on the Theorem 7
   bound and skips the Arb evaluation when that lower bound, with a relative
