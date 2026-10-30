@@ -354,6 +354,13 @@ public:
         return ComputeTestSeams::reduce_mod_units_retry_bound_hits_.load(
                 std::memory_order_relaxed);
     }
+    // grh small-field Galois-image retries (compute_class_unit_transaction)
+    // run since the process started.  Read-only; a test compares the counts
+    // before and after a call.
+    static unsigned long grh_small_field_galois_image_retries() noexcept {
+        return ComputeTestSeams::grh_small_field_galois_image_retries_.load(
+                std::memory_order_relaxed);
+    }
 
     // Sets the failure injected into every later run of FLINT's certified
     // first LLL phase (CertifiedLllTestSeams, lat/certified_lll_internal.hpp),

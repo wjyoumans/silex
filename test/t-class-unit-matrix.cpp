@@ -2719,18 +2719,20 @@ int test_grh_small_field_saturation_publishes_small_base() {
 
 // One grh class/unit transaction on the field with monic integral
 // polynomial `coefficients` (low to high, leading 1 omitted) of degree
-// `degree`: true when it publishes the grh pair with trivial class group,
-// unit rank `unit_rank` and a regulator overlapping `regulator`.  `bound`
+// `degree`: true when it publishes the grh pair with class number
+// `class_number`, unit rank `unit_rank` and a regulator overlapping
+// `regulator`.  `bound`
 // receives the selected factor-base bound (the small-field bound when the
 // small-field attempt or its Galois-image retry published, the
 // minimum-size bound after the fallback) and `images` the Galois-image
 // relations stored in the published class group.
-bool grh_trivial_class_transaction(sflint::Fmpz& bound,
-                                   slong& images,
-                                   const slong* coefficients,
-                                   slong degree,
-                                   slong unit_rank,
-                                   const char* regulator) {
+bool grh_class_unit_transaction(sflint::Fmpz& bound,
+                                slong& images,
+                                const slong* coefficients,
+                                slong degree,
+                                slong class_number,
+                                slong unit_rank,
+                                const char* regulator) {
     namespace detail = silex::detail;
     FieldSetup setup = setup_from_coefficients(coefficients, degree);
     sflint::Fmpz factor_base_bound;
@@ -2756,7 +2758,8 @@ bool grh_trivial_class_transaction(sflint::Fmpz& bound,
     sflint::Arb reference;
     const auto published_regulator = units.regulator();
     if (!class_group.order(sflint::FmpzRef(class_order)) ||
-        !sflint::fmpz_equal_si(sflint::FmpzConstRef(class_order), 1) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(class_order),
+                               class_number) ||
         units.free_rank() != unit_rank ||
         ::arb_set_str(reference.raw(), regulator, 128) != 0 ||
         !published_regulator.has_value() ||
@@ -2793,17 +2796,26 @@ int test_grh_small_field_galois_image_retry() {
             "18.307001405872469213932667499922795904247568956747 +/- 1e-45";
     sflint::Fmpz bound;
     slong images = -1;
-    if (!grh_trivial_class_transaction(bound, images, t10, 4, 3,
-                                       t10_regulator) ||
+    using silex::detail::TestHookAccess;
+    unsigned long retries =
+            TestHookAccess::grh_small_field_galois_image_retries();
+    if (!grh_class_unit_transaction(bound, images, t10, 4, 1, 3,
+                                    t10_regulator) ||
         !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 49) ||
         images <= 0) {
         std::cerr << "grh small-field Galois-image retry: t = 10 not "
                      "published on the small base with images\n";
         return 1;
     }
+    if (TestHookAccess::grh_small_field_galois_image_retries() !=
+        retries + 1) {
+        std::cerr << "grh small-field Galois-image retry: t = 10 did not "
+                     "retry once\n";
+        return 1;
+    }
     images = -1;
-    if (!grh_trivial_class_transaction(
-                bound, images, t8, 4, 3,
+    if (!grh_class_unit_transaction(
+                bound, images, t8, 4, 1, 3,
                 "4.5032585412471609150444282297925976155182947046374 "
                 "+/- 1e-45") ||
         !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 13) ||
@@ -2814,14 +2826,36 @@ int test_grh_small_field_galois_image_retry() {
     }
     images = -1;
     silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
-    const bool minimum_ok = grh_trivial_class_transaction(
-            bound, images, t10, 4, 3, t10_regulator);
+    const bool minimum_ok = grh_class_unit_transaction(
+            bound, images, t10, 4, 1, 3, t10_regulator);
     silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
     if (!minimum_ok ||
         !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 264) ||
         images != 0) {
         std::cerr << "grh small-field Galois-image retry: minimum-size "
                      "base added images\n";
+        return 1;
+    }
+    // x^4 - 7 (automorphisms x -> +-x; signature (2, 1)): the first attempt
+    // on the small base also stalls below full unit rank, but that base
+    // lacks the prime of norm 9 above 3 (3 = P P' Q, N(Q) = 9), so it is not
+    // stable under the automorphisms and the Galois-image step would add no
+    // image.  The transaction skips the retry, which would only repeat the
+    // first attempt, and falls back to the minimum-size bound 112.  Class
+    // group C2, regulator 14.229975145405511722395637833443108790...
+    // GP 2.17: bnf = bnfinit(x^4 - 7, 1); bnf.cyc; bnf.reg;
+    // bnfcertify(bnf) (= 1); nfgaloisconj(x^4 - 7); idealprimedec(nf, 3).
+    const slong pure_x4_minus_7[] = {-7, 0, 0, 0};
+    retries = TestHookAccess::grh_small_field_galois_image_retries();
+    images = -1;
+    if (!grh_class_unit_transaction(
+                bound, images, pure_x4_minus_7, 4, 2, 2,
+                "14.229975145405511722395637833443108790 +/- 1e-35") ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 112) ||
+        images != 0 ||
+        TestHookAccess::grh_small_field_galois_image_retries() != retries) {
+        std::cerr << "grh small-field Galois-image retry: x^4 - 7 retried "
+                     "on a base not stable under its automorphisms\n";
         return 1;
     }
     return 0;

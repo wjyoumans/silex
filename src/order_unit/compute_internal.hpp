@@ -187,6 +187,13 @@ public:
         reduce_mod_units_retry_bound_hits_.fetch_add(
                 1, std::memory_order_relaxed);
     }
+    // compute_class_unit_transaction: counts the grh small-field
+    // Galois-image retries it runs.  One relaxed increment per retry; it
+    // never changes a result.
+    static void count_grh_small_field_galois_image_retry() noexcept {
+        grh_small_field_galois_image_retries_.fetch_add(
+                1, std::memory_order_relaxed);
+    }
 
 private:
     friend class TestHookAccess;
@@ -201,6 +208,8 @@ private:
             reduce_mod_units_fixed_approximate_coefficients_{false};
     inline static std::atomic<unsigned long>
             reduce_mod_units_retry_bound_hits_{0};
+    inline static std::atomic<unsigned long>
+            grh_small_field_galois_image_retries_{0};
 };
 
 const char* validate_refine_outcome_name(ValidateRefineOutcome outcome)

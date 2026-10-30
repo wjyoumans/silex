@@ -696,6 +696,18 @@ bool compute_class_unit_transaction(
         if (candidate_budget < small_field_options.max_candidates) {
             small_field_options.max_candidates = candidate_budget;
         }
+        // Whether the small-field base is stable under every field
+        // automorphism (every rational-prime block complete; see
+        // factor_base_rational_prime_blocks_complete), read here because the
+        // attempt takes the base over.  The attempt's relation search runs on
+        // the norm-bounded base at the same bound, so this is the base the
+        // Galois-image step of the retry below checks.  A failed check
+        // leaves it false: no retry, and the fallback runs as before.
+        bool small_field_base_stable = false;
+        if (!factor_base_rational_prime_blocks_complete(
+                    small_field_base_stable, grh_small_field.base)) {
+            small_field_base_stable = false;
+        }
         bool rank_stalled = false;
         outcome = run_class_unit_attempt(
                 units, class_group, order, grh_small_field.bound,
@@ -717,8 +729,13 @@ bool compute_class_unit_transaction(
         // where the attempt would otherwise be discarded for want of unit
         // rank: run on every first attempt they made rows that publish
         // without them up to 24% slower in callgrind instructions.  The
-        // retry is a fresh attempt; only its outcome is kept.
+        // retry is a fresh attempt; only its outcome is kept.  It runs only
+        // on a base stable under the automorphisms: on any other base the
+        // Galois-image step adds no image (relation_candidate.cpp,
+        // add_cyclotomic_galois_image_relations), so the retry would repeat
+        // the first attempt and stall again.
         if (outcome != ClassUnitAttemptOutcome::published && rank_stalled &&
+            small_field_base_stable &&
             order.degree() >= kSmallFieldGaloisImageMinDegree) {
             CyclotomicGaloisImages galois_images;
             if (prepare_field_automorphism_images(galois_images, order) &&
@@ -726,6 +743,7 @@ bool compute_class_unit_transaction(
                 SILEX_PROFILE_EVENT(
                         options.diagnostics, DiagnosticsModule::class_group,
                         "class_unit.grh_small_field_galois_image_retry");
+                ComputeTestSeams::count_grh_small_field_galois_image_retry();
                 SILEX_LOG(options.diagnostics, DiagnosticsModule::class_group,
                           LogLevel::detail,
                           "grh small-field factor base stalled below full "
