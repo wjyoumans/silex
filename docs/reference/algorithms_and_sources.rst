@@ -2558,12 +2558,14 @@ request on a non-monic presentation still fails closed today, because prime
 decomposition, and so the factor base, also needs a monic integral defining
 polynomial.
 
-On a maximal order of degree two or three, a ``grh`` transaction first runs
+On a maximal order of degree two to eight, a ``grh`` transaction first runs
 on a smaller factor base, sized as PARI 2.17.3
 ``src/basemath/buch2.c:Buchall_param`` (lines 3810-3823) sizes its own: with
 the default Bach constant ``LIMC`` is the GRH bound ``LIMC2``, raised to
 ``nthideal(N)`` for the degree ``N`` (lines 603-637), with no minimum number
-of prime ideals.  ``nthideal`` scans the rational primes that are not inert
+of prime ideals.  PARI also caps ``LIMC2`` at ``LIMCMAX = 4 log^2 |D|``
+(lines 3774 and 3818); that cap is not a bound under which GRH gives
+generation, and Silex does not apply it.  ``nthideal`` scans the rational primes that are not inert
 and updates a list of ``N`` norms in place, one residue-degree group at a
 time; the update overwrites entries, so the result is not in general the
 norm of the ``N``-th smallest non-inert prime ideal (for ``x^3 - 2`` it is
@@ -2584,10 +2586,11 @@ outcome is reported, but after a fallback the stage timings and the profile
 counters include the discarded attempt.  PARI instead enlarges ``LIMC`` and retries; the
 fallback to the minimum-size base is Silex's.  The analytic index-one
 validation that accepts a ``grh`` result is the same on both bases.  On the
-measured degree-one to degree-three rows the published class group, unit
+measured degree-one to degree-eight rows the published class group, unit
 rank, regulator, certification and generation records are the same as
-with the minimum-size base alone; class-group generators and unit
-representatives come from a different base and were not compared.
+with the minimum-size base alone, the regulator up to the radius of its
+enclosure; class-group generators and unit representatives come from a
+different base and were not compared.
 In degree three and higher and for real quadratic fields, factor-base
 generation may rest on GRH.  The grh base contains every prime ideal of norm
 at most its build bound, inert primes and both primes of a split pair

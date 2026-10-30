@@ -132,8 +132,8 @@ Added
 
 Changed
 -------
-- A ``grh`` class/unit transaction on a maximal order of degree two or
-  three first runs on a smaller factor base: the GRH bound raised to PARI's
+- A ``grh`` class/unit transaction on a maximal order of degree two to
+  eight first runs on a smaller factor base: the GRH bound raised to PARI's
   ``nthideal`` of the degree and to the proven generation requirement, with
   no minimum number of prime ideals, as PARI 2.17.3 ``Buchall_param`` sizes
   its base.  The attempt may use at most as many relations as the
@@ -161,6 +161,39 @@ Changed
   base are within 0.07%.  Two rows are slower because the attempt fails and the
   transaction falls back: ``simplest_cubic_a12`` (``x^3 - 12x^2 - 15x - 1``)
   by 31.8% and ``random_d3_h16_s48`` (``x^3 - 11x^2 - 5x + 16``) by 18.1%.
+  The attempt was first enabled up to degree three; extending it to
+  degrees four to eight was measured on 56 ``grh`` rows of those degrees
+  plus 36 controls of degree one to three and nine to 24, against commit
+  cdbf4064: every published
+  class group, unit rank, certification and generation record is the same,
+  and the regulator differs only in the radius of its enclosure, on 17 rows
+  (for ``quintic_x5_minus_x_minus_1`` the radius is about ``3.5e-20``
+  instead of ``1.8e-39``, so ``silex-class-unit-instance`` prints fewer
+  digits; the ``proven`` run of that field already gives a radius of
+  ``3.1e-20``).  37 rows publish on the smaller base, so their presentation
+  differs: ``pure_x4_minus_2`` and ``_5``, ``pure_x5_minus_2``,
+  ``pure_x6_minus_5``, ``quartic_disc1856``, ``_35019``, ``_70640`` and
+  ``_223479``, ``quartic_x4_minus_x3_minus_x2_plus_2``,
+  ``quartic_x4_plus_1``, ``quartic_x4_minus_x_minus_1``,
+  ``simplest_quartic`` t1, t2, t4, t5, t6, t7, t8 and t12,
+  ``quintic_disc4417``, ``_11119`` and ``_57895``,
+  ``quintic_x5_minus_x_minus_1``, ``septic_x7_minus_x_minus_1``,
+  ``cyclotomic_5_phi4``, ``_7_phi6``, ``_9_phi6``, ``_12_phi4``,
+  ``_15_phi8`` and ``_16_phi8``, ``biquadratic_v4_disc7056``,
+  ``multiquadratic_m1_m3_p5``, ``random_d4_h8_s41``,
+  ``lmfdb_6_6_46411625_1``, ``lmfdb_6_6_49744125_1``,
+  ``lmfdb_8_0_64000000_3`` and ``lmfdb_8_8_73116160000_2``.  Callgrind Ir
+  of the transaction (busy machine; no wall timing): the geometric mean over
+  the 56 rows is 0.634 (degree four 0.642, five and six 0.533, seven and
+  eight 0.776), for example 0.167 on ``cyclotomic_7_phi6``; the 10 rows
+  that do not try the smaller base are within 0.05%, and the controls are
+  unchanged.  Nine rows are slower because the attempt stops at its
+  relation budget and the transaction falls back: ``simplest_quartic_t10``
+  (``x^4 - 10x^3 - 6x^2 + 10x + 1``) by 225%, ``pure_x6_minus_3`` by 47%,
+  ``pure_x5_minus_3`` by 43%, ``pure_x4_minus_7`` by 38%,
+  ``pure_x4_minus_3`` by 32%, ``pure_x8_minus_5`` by 28%,
+  ``quartic_disc1208000`` by 19%, ``random_d4_h16_s59`` by 17% and
+  ``pure_x5_minus_7`` by 6.5%.
   Inputs whose ``max_relations`` or candidate caps made such a ``grh`` run
   fail can now succeed when the smaller-base attempt completes within them.
 - A ``proven`` paired class/unit transaction of degree three or higher with a
