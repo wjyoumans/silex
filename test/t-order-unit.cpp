@@ -1574,10 +1574,54 @@ int test_factored_log_memo_matches_direct_call() {
     assert(memo.hits == 2);
     assert(arb_vecs_identical(memoized, direct));
 
+    // A stored higher-precision result serves a lower precision, rounded:
+    // the smallest higher precision of the same mode is used, and the served
+    // ball contains the stored one.  A higher precision is a miss.
+    const slong high = 2 * precision;
+    sflint::ArbVec high_logs(places);
+    assert(silex::detail::memoized_factored_log_embedding(
+            sflint::ArbVecRef(high_logs), &memo, value, embeddings, mode,
+            high));
+    assert(silex::detail::memoized_factored_log_embedding(
+            sflint::ArbVecRef(high_logs), &memo, value, embeddings, mode,
+            high));
+    const slong high_hits = memo.hits;
+    sflint::ArbVec high_direct(places);
+    assert(value.logarithmic_embedding(sflint::ArbVecRef(high_direct),
+                                       embeddings, mode, high));
+    assert(arb_vecs_identical(high_logs, high_direct));
+    const slong low = precision / 2;
+    sflint::ArbVec served(places);
+    assert(silex::detail::memoized_factored_log_embedding(
+            sflint::ArbVecRef(served), &memo, value, embeddings, mode, low));
+    assert(memo.hits == high_hits + 1);
+    sflint::ArbVec low_direct(places);
+    assert(value.logarithmic_embedding(sflint::ArbVecRef(low_direct),
+                                       embeddings, mode, low));
+    for (slong i = 0; i < places; ++i) {
+        sflint::Arb rounded;
+        arb_set_round(rounded.raw(), high_direct.data() + i, low);
+        assert(arb_equal(rounded.raw(), served.data() + i));
+        assert(arb_contains(served.data() + i, high_direct.data() + i));
+        assert(arb_overlaps(served.data() + i, low_direct.data() + i));
+    }
+    // Another mode is not served from a product-mode result.
+    assert(silex::detail::memoized_factored_log_embedding(
+            sflint::ArbVecRef(served), &memo, value, embeddings,
+            silex::LogEmbeddingMode::plain, low));
+    assert(memo.hits == high_hits + 1);
+    // Nothing stored above `high`.
+    assert(silex::detail::memoized_factored_log_embedding(
+            sflint::ArbVecRef(served), &memo, value, embeddings, mode,
+            2 * high));
+    assert(memo.hits == high_hits + 1);
+
     // Without a memo the call is the direct call.
     assert(silex::detail::memoized_factored_log_embedding(
             sflint::ArbVecRef(memoized), nullptr, value, embeddings, mode,
             precision));
+    assert(value.logarithmic_embedding(sflint::ArbVecRef(direct), embeddings,
+                                       mode, precision));
     assert(arb_vecs_identical(memoized, direct));
     return 0;
 }

@@ -114,8 +114,12 @@ struct FactoredLogMemoEntry {
 // later round rebuilds it from the same relations.  Candidates repeat a few
 // distinct factors many times, so each distinct factor is stored once.
 //
-// A hit returns exactly the value FactoredElement::logarithmic_embedding
-// would compute again.  A result is stored only when the embedding cache's
+// An exact hit (same mode and precision) returns exactly the value
+// FactoredElement::logarithmic_embedding would compute again.  A miss with a
+// stored result of the same mode at a higher precision returns that result
+// rounded to the requested precision: an enclosure of the same vector,
+// usually tighter than a fresh call's (see memoized_factored_log_embedding).
+// A result is stored only when the embedding cache's
 // version did not change during the call, and returned only while the
 // version is still the same.  The version changes when a cached factor log
 // is upgraded, when a store fails, and when a factor log missed the cache

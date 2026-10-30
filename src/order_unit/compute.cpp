@@ -66,8 +66,9 @@ namespace {
 
 // Encloses the product-mode log embedding of `unit` at `precision`, the row
 // compact_log_matrix computes for it.  Like compact_log_matrix it passes no
-// diagnostics context, and reuses only rows of `memo` (when non-null) that a
-// fresh call would compute.
+// diagnostics context.  A row from `memo` (when non-null) is either the row a
+// fresh call would compute or a stored higher-precision row rounded to
+// `precision` (see memoized_factored_log_embedding).
 bool incremental_log_row(flint::ArbVec& out,
                          const FactoredElement& unit,
                          EmbeddingContext& embeddings,
@@ -1181,6 +1182,50 @@ bool memoized_factored_log_embedding(
                 ++memo->hits;
                 return out.set_from(flint::ArbVecConstRef(result.logs));
             }
+        }
+
+        // No result at this precision: serve the stored result of the same
+        // mode, cache version and length at the smallest higher precision,
+        // each entry rounded to `precision`.  It encloses the same quantity:
+        // the entry, the mode and the version fix the element, the vector
+        // log |sigma_i(value)| (twice that at a complex place in product
+        // mode) and the factor logs it was summed from, and the stored ball
+        // contains that vector.  arb_set_round only adds its rounding error
+        // to the radius, so the rounded ball contains the stored one.  It is
+        // not the ball a fresh call at `precision` would return: a fresh
+        // call's radius is set by the accuracy of the factor logs read at
+        // `precision`, which can be far below `precision` bits, while the
+        // stored result carries the accuracy of its own precision, so the
+        // served ball is usually the tighter one.  The certified callers
+        // (torsion test, regulator and independence bounds, the log-matrix
+        // precision loops) use the ball only through enclosure tests (sign,
+        // containment, upper and lower bounds), which stay sound for any
+        // ball containing the vector, so a tighter one can change a radius
+        // (the published regulator_radius) but not a value.  The ordering
+        // and reduction heuristics (the candidate sort key, the log cutoff
+        // matrices) read midpoints and bounds and may choose differently on
+        // a near tie; their results are checked as for any other choice.
+        // The served result is not stored, and the embedding cache and
+        // context are left untouched.
+        const FactoredLogMemoValue* higher = nullptr;
+        for (const FactoredLogMemoValue& result : found->results) {
+            if (result.mode == mode && result.precision > precision &&
+                result.cache_version == version &&
+                result.logs.length() == out.length() &&
+                (higher == nullptr ||
+                 result.precision < higher->precision)) {
+                higher = &result;
+            }
+        }
+        if (higher != nullptr) {
+            SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::element,
+                                "element.factored.log_memo.rounded_hit");
+            ++memo->hits;
+            for (slong i = 0; i < out.length(); ++i) {
+                ::arb_set_round(out.data() + i, higher->logs.data() + i,
+                                precision);
+            }
+            return true;
         }
     }
 
