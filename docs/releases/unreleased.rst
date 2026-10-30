@@ -164,6 +164,20 @@ Changed
   ``imaginary_quadratic_d100000000000319``; no other measured row (115
   ``proven`` and 116 ``grh`` rows of degree at most eight) rises by more
   than 0.04%.
+- The ``grh`` small-field attempt (degree two to eight) now retries once
+  when it stalls on relation rank, adding the Galois images of its relations
+  (PARI 2.17.3 ``buch2.c`` ``add_rel``) from an internal automorphism finder
+  ported from Hecke.jl v0.39.19.  The retry runs only when every rational
+  prime of the small base has all its prime ideals in the base.
+  ``simplest_quartic_t10`` now publishes on the small base
+  (``factor_base_bound`` 264 to 49) instead of the fallback, so its
+  ``generator_count``, ``relation_count``, ``relation_kernel_unit_count``,
+  ``relation_rank``, ``relation_sources.random_product`` and ``.search``,
+  ``skipped_dependent_relation_count`` and ``regulator_radius`` change.
+  In whole-process instruction counts (callgrind ``Ir`` only; no wall-time
+  claim) that row is 0.831 of the previous count, no row of the 114-row
+  ``grh`` corpus rises by more than 0.01%, and the geometric mean is 0.9984.
+  Published class groups, regulators and labels are unchanged on every row.
 
 - A ``grh`` class/unit transaction on a maximal order of degree two to
   eight first runs on a smaller factor base: the GRH bound raised to PARI's

@@ -45,6 +45,16 @@ Lineage map
    At commit ``122658620f5ac3c8260785c06d9ce7062f037498`` and root tree
    ``b538e80d8c6d6eb783b99b0a217c864458cc7b99``, separately supplies the
    S-class/S-unit source and comparison baseline.
+   It also supplies the source of the internal field automorphism finder
+   (``src/Map/automorphisms.jl:25-63``, ``_order_bound`` lines 66-89, and
+   ``src/NumFieldOrd/NfOrd/Hensel.jl`` ``_roots_hensel`` lines 57-232 and
+   ``_hensel`` lines 313-640), which Silex ports in reduced form to find
+   automorphisms of a monic integral defining polynomial.  Each kept map is
+   checked exactly.  The Galois images of relations that use these
+   automorphisms follow PARI 2.17.3 ``buch2.c`` ``add_rel`` (lines
+   2380-2410), and Silex applies them only on a rank-stall retry of the
+   small-field ``grh`` attempt, and only when the small base has complete
+   rational-prime blocks.
 
 ``Silex``
    Owns the final public API, mathematical parent/lifetime model, options and

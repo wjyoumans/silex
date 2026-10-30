@@ -1127,6 +1127,23 @@ cap bounds search work and cannot change a published result.
 The code and the sources are in
 ``src/class_group/cyclotomic_galois_images_internal.hpp``.
 
+For a maximal-order field not given as ``Phi_m`` or ``psi_n``, the same image
+step takes its automorphisms from an internal finder, a reduced port of the
+Hecke.jl v0.39.19 routine: ``src/Map/automorphisms.jl:25-63`` bounds
+``|Aut(K)|`` by ``_order_bound`` (lines 66-89) and takes the maps
+``x -> beta`` from the roots ``beta`` in ``K`` of the defining polynomial,
+found by the Hensel lifting and lattice reconstruction of
+``src/NumFieldOrd/NfOrd/Hensel.jl`` (``_roots_hensel``, lines 57-232;
+``_hensel``, lines 313-640).  Differences are listed in the header: only a
+monic integral polynomial, a residue-degree-one prime, no non-normal
+correction of the bound, and a Silex lifting-precision budget in place of
+``_lifting_expo``.  These only decide which automorphisms are found; every
+kept map is checked exactly.  The images are tried only on the retry of the
+small-field ``grh`` attempt after it stalls on relation rank, and only when
+every rational prime of the small base has all its prime ideals in the base
+(the stability condition ``FB_aut_perm`` of ``buch2.c`` lines 197-249
+needs); on any other base the retry could add nothing and does not run.
+
 Every Smith form of a finite abelian presentation (``FiniteAbelianGroup``,
 including the class group presentation published from the relation HNF
 checkpoint) is taken from the HNF basis after its unit pivots are split off.
