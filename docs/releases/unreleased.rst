@@ -193,6 +193,19 @@ Changed
   38.1% fewer, ``d100000031`` 53.5% fewer, ``d1000000000271`` 16.6% fewer;
   degree-2 real, imaginary small-discriminant and cubic controls change by
   at most 0.01%.
+- The compact-representation evaluation decides whether an auxiliary
+  prime is usable (every irreducible factor of the reduced
+  defining polynomial has degree at most the threshold) from FLINT's
+  distinct-degree factorization alone instead of the complete factorization
+  into irreducibles.  For the squarefree reduction checked first, the
+  distinct-degree factorization reports exactly the irreducible-factor
+  degrees, so the same primes are accepted.  Outputs, accepted-prime counts
+  and profile counters are identical on the 179 ``proven`` rows that finish
+  on both builds.  Callgrind instruction counts of the whole run, ``proven``
+  mode (no timing): ``cyclotomic_25_phi20`` 8.31% fewer,
+  ``cyclotomic_27_phi18`` 6.63% fewer, ``cyclotomic_35_phi24`` 3.97% fewer,
+  ``cyclotomic_33_phi20`` 3.84% fewer and ``cyclotomic_52_phi24`` 0.30%
+  fewer.
 - The degree-one saturation candidate search computes the index of the
   equation order in the order once per auxiliary-prime scan instead of rebuilding
   the equation order for every candidate prime.  The same auxiliary primes
