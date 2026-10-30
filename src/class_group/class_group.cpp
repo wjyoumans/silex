@@ -77,9 +77,10 @@ namespace {
 // Largest bit lengths of |D| at which the exact class number h(D) of an
 // imaginary quadratic order (the proven route, that is the
 // imaginary_quadratic_class_number switch) is taken from the reduced forms of
-// discriminant D; above them h(D) comes from Dirichlet's class number formula
-// with a rigorous L(1, chi_D) enclosure
-// (imaginary_quadratic_class_number_analytic below).
+// discriminant D; above the count cutoff, for fundamental D, h(D) comes from
+// Dirichlet's class number formula with a rigorous L(1, chi_D) enclosure
+// (imaginary_quadratic_class_number_analytic below).  A non-fundamental D
+// above the listing cutoff is refused (see the comment on that cutoff below).
 //
 // For fundamental D, which is every discriminant of a maximal order, the
 // reduced forms are counted without being built

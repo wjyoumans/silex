@@ -290,11 +290,13 @@ bool fmpq_poly_is_monic_integral(const fmpq_poly_t polynomial) noexcept {
 // Caller contract: D must be fundamental; it is not checked here.  For a
 // non-fundamental D the Kronecker symbol (D / n) is an imprimitive
 // character modulo |D|, so neither the functional equation above (conductor
-// |D|) nor W(chi) = 1 applies and the ball returned is not an enclosure of
-// L(1, chi_D).  The only caller, the analytic class number
-// (imaginary_quadratic_class_number_analytic in
-// src/class_group/class_group.cpp), is reached from
-// imaginary_quadratic_class_number for fundamental D only.
+// |D|) nor W(chi) = 1 applies and the ball returned is not a certified
+// enclosure of L(1, chi_D).  There are two callers, each gated to fundamental
+// D: the analytic class number (imaginary_quadratic_class_number_analytic in
+// src/class_group/class_group.cpp), reached from
+// imaginary_quadratic_class_number for fundamental D only, and
+// quadratic_residue, gated by quadratic_residue_modulus, which requires the
+// quadratic backend and conductor 1, so D is a field discriminant.
 
 class MagValue {
 public:
