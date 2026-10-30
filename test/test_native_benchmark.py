@@ -45,6 +45,7 @@ EXPECTED_TARGETS = {
     "b-silex-zeta_bf_linear_factor_count",
     "b-silex-zeta_bf_prime_scratch",
     "b-silex-zeta_grh_factor_base_bound",
+    "b-silex-zeta_quadratic_dirichlet_l1",
 }
 
 
