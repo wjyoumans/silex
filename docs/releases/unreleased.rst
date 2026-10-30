@@ -145,6 +145,22 @@ Added
 
 Changed
 -------
+- The split-prime norm evaluation of class-group relation candidates
+  (defining polynomials of degree 16 and more) no longer repeats a search
+  that found no split prime.  A class-group context remembers each field
+  polynomial whose bounded search ended at its budget with no prime at which
+  the polynomial splits completely, and the relation passes after the first
+  start with the search exhausted.  The search is deterministic in the
+  polynomial, so the skipped search would have ended the same way and the
+  same candidates take the exact-resultant fallback: ``grh`` outputs are
+  identical on the 184 corpus and fixture rows.  Callgrind instruction
+  counts of the class/unit transaction, ``grh`` mode:
+  ``hexadecic_x16_minus_x_minus_1_proven`` 3.91% fewer (3.1212e8 to
+  2.9991e8), ``nonadecic_x19_minus_x_minus_1_proven`` 1.88% fewer
+  (4.8760e8 to 4.7841e8); rows whose search finds split primes, such as
+  ``cyclotomic_25_phi20`` and ``cyclotomic_real_64_deg16``, change by less
+  than 0.01%.  No timing has been measured.
+
 - Unit-kernel saturation in the class/unit transaction solves the
   lower-triangular leading block of the transposed Hermite normal form by
   exact forward substitution instead of FLINT's dense rational solve; any
