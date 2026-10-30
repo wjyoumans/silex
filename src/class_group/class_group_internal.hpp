@@ -433,6 +433,14 @@ bool solve_unit_candidate_system(flint::FmpzMat& solution,
                                  flint::FmpzMatConstRef rhs,
                                  const DiagnosticsContext* diagnostics =
                                          nullptr) noexcept;
+// The saturation of the row lattice of `rows` (r x n, rank r, r <= n):
+// reference `Sparse/HNF.jl:saturate`.  Sets `out` to the integral r x n
+// solution of L * out = rows, where L is the leading r x r block of
+// transpose(hnf(transpose(rows))); forward substitution when L is lower
+// triangular with a nonzero diagonal, FLINT's dense solve otherwise.  False
+// when `rows` is not of full row rank r <= n or the solution is not integral.
+bool saturate_full_row_rank_lattice(flint::FmpzMat& out,
+                                    flint::FmpzMatConstRef rows) noexcept;
 bool unit_candidate_witnesses(std::vector<FactoredElement>& out,
                                     RelationUnitCandidateBatchState& state,
                                     const ClassGroupContext& context,

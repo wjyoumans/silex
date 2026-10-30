@@ -8843,6 +8843,59 @@ bool saturate_full_row_rank_lattice(
         }
     }
 
+    // Fast path: the leading block of the transposed HNF is lower triangular
+    // with a nonzero diagonal when FLINT's HNF of the full-column-rank
+    // `transpose` has its pivots on the diagonal (upper triangular top
+    // block).  The structure is checked here rather than assumed; any other
+    // shape takes the general solve below.
+    //
+    // Equivalence with the general solve: a lower triangular L with nonzero
+    // diagonal is nonsingular, so L * Y = rows has exactly one rational
+    // solution Y.  The general path returns Y when Y is integral (FLINT's
+    // numerator is den * Y, so den divides every entry and the exact
+    // division gives Y) and fails otherwise (some entry of the numerator is
+    // not divisible by den).  Forward substitution computes, for row i,
+    // t = rows[i][c] - sum_{k<i} L[i][k] * Y[k][c] = L[i][i] * Y[i][c] exactly
+    // once rows 0..i-1 of Y are known integers.  Rows are processed in order,
+    // so at the first non-integral entry Y[i][c] the earlier rows are exact,
+    // t is not divisible by L[i][i], and the routine fails as the general
+    // path does; when Y is integral every division is exact and the result
+    // is Y.  Both paths therefore return the same matrix or both fail.
+    bool lower_triangular = true;
+    for (slong i = 0; i < row_count && lower_triangular; ++i) {
+        if (::fmpz_is_zero(::fmpz_mat_entry(leading.raw(), i, i))) {
+            lower_triangular = false;
+        }
+        for (slong j = i + 1; j < row_count && lower_triangular; ++j) {
+            if (!::fmpz_is_zero(::fmpz_mat_entry(leading.raw(), i, j))) {
+                lower_triangular = false;
+            }
+        }
+    }
+    if (lower_triangular) {
+        flint::FmpzMat solved(row_count, col_count);
+        flint::Fmpz residual;
+        for (slong i = 0; i < row_count; ++i) {
+            const fmpz* pivot = ::fmpz_mat_entry(leading.raw(), i, i);
+            for (slong c = 0; c < col_count; ++c) {
+                ::fmpz_set(residual.raw(),
+                           ::fmpz_mat_entry(rows.raw(), i, c));
+                for (slong k = 0; k < i; ++k) {
+                    ::fmpz_submul(residual.raw(),
+                                  ::fmpz_mat_entry(leading.raw(), i, k),
+                                  ::fmpz_mat_entry(solved.raw(), k, c));
+                }
+                if (!::fmpz_divisible(residual.raw(), pivot)) {
+                    return false;
+                }
+                ::fmpz_divexact(::fmpz_mat_entry(solved.raw(), i, c),
+                                residual.raw(), pivot);
+            }
+        }
+        out = std::move(solved);
+        return true;
+    }
+
     flint::Fmpz den;
     flint::FmpzMat saturated(row_count, col_count);
     if (::fmpz_mat_solve(saturated.raw(), den.raw(), leading.raw(),

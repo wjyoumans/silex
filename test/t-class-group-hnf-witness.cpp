@@ -2818,6 +2818,181 @@ int test_saturation_subset_extension_kernel_rows() {
     return 0;
 }
 
+// The general solve that saturate_full_row_rank_lattice used before its
+// lower-triangular fast path: transpose(hnf(transpose(rows))), its leading
+// square block L, fmpz_mat_solve of L * X = rows, and exact division by the
+// common denominator when every entry is divisible.
+bool saturate_by_general_solve(sflint::FmpzMat& out,
+                               const sflint::FmpzMat& rows) {
+    const slong r = ::fmpz_mat_nrows(rows.raw());
+    const slong n = ::fmpz_mat_ncols(rows.raw());
+    if (r <= 0 || n < r || ::fmpz_mat_rank(rows.raw()) != r) {
+        return false;
+    }
+    sflint::FmpzMat transpose(n, r);
+    ::fmpz_mat_transpose(transpose.raw(), rows.raw());
+    sflint::FmpzMat hnf(n, r);
+    ::fmpz_mat_hnf(hnf.raw(), transpose.raw());
+    sflint::FmpzMat leading(r, r);
+    for (slong i = 0; i < r; ++i) {
+        for (slong j = 0; j < r; ++j) {
+            ::fmpz_set(::fmpz_mat_entry(leading.raw(), i, j),
+                       ::fmpz_mat_entry(hnf.raw(), j, i));
+        }
+    }
+    sflint::FmpzMat solved(r, n);
+    sflint::Fmpz den;
+    if (::fmpz_mat_solve(solved.raw(), den.raw(), leading.raw(),
+                         rows.raw()) == 0 ||
+        ::fmpz_is_zero(den.raw())) {
+        return false;
+    }
+    for (slong i = 0; i < r; ++i) {
+        for (slong j = 0; j < n; ++j) {
+            if (!::fmpz_divisible(::fmpz_mat_entry(solved.raw(), i, j),
+                                  den.raw())) {
+                return false;
+            }
+        }
+    }
+    ::fmpz_mat_scalar_divexact_fmpz(solved.raw(), solved.raw(), den.raw());
+    out = std::move(solved);
+    return true;
+}
+
+bool saturation_matches_general_solve(const sflint::FmpzMat& rows) {
+    sflint::FmpzMat expected(0, 0);
+    const bool expected_ok = saturate_by_general_solve(expected, rows);
+    sflint::FmpzMat actual(0, 0);
+    const bool actual_ok = silex::detail::saturate_full_row_rank_lattice(
+            actual, sflint::FmpzMatConstRef(rows));
+    if (expected_ok != actual_ok) {
+        return false;
+    }
+    return !expected_ok || ::fmpz_mat_equal(actual.raw(), expected.raw()) != 0;
+}
+
+// saturate_full_row_rank_lattice equals the general solve on small exact
+// cases, on random full-row-rank matrices with a nontrivial saturation index,
+// on the unit-candidate kernel-seed shape [S | -d * I], and fails on the
+// same rank-deficient and too-tall inputs.
+int test_saturate_full_row_rank_lattice_matches_general_solve() {
+    {
+        // 2 * (1, 2, 3) saturates to (1, 2, 3).
+        sflint::FmpzMat rows(1, 3);
+        ::fmpz_set_si(::fmpz_mat_entry(rows.raw(), 0, 0), 2);
+        ::fmpz_set_si(::fmpz_mat_entry(rows.raw(), 0, 1), 4);
+        ::fmpz_set_si(::fmpz_mat_entry(rows.raw(), 0, 2), 6);
+        sflint::FmpzMat out(0, 0);
+        assert(silex::detail::saturate_full_row_rank_lattice(
+                out, sflint::FmpzMatConstRef(rows)));
+        assert(::fmpz_mat_nrows(out.raw()) == 1 &&
+               ::fmpz_mat_ncols(out.raw()) == 3);
+        sflint::FmpzMat half(1, 3);
+        ::fmpz_mat_scalar_divexact_si(half.raw(), rows.raw(), 2);
+        assert(::fmpz_mat_equal(out.raw(), half.raw()) != 0);
+        assert(saturation_matches_general_solve(rows));
+    }
+    {
+        // (2, 0, 1) and (0, 2, 1): the saturation contains (1, 1, 1).
+        sflint::FmpzMat rows(2, 3);
+        ::fmpz_set_si(::fmpz_mat_entry(rows.raw(), 0, 0), 2);
+        ::fmpz_set_si(::fmpz_mat_entry(rows.raw(), 0, 2), 1);
+        ::fmpz_set_si(::fmpz_mat_entry(rows.raw(), 1, 1), 2);
+        ::fmpz_set_si(::fmpz_mat_entry(rows.raw(), 1, 2), 1);
+        sflint::FmpzMat out(0, 0);
+        assert(silex::detail::saturate_full_row_rank_lattice(
+                out, sflint::FmpzMatConstRef(rows)));
+        assert(::fmpz_mat_rank(out.raw()) == 2);
+        sflint::FmpzMat stacked(3, 3);
+        for (slong i = 0; i < 2; ++i) {
+            for (slong j = 0; j < 3; ++j) {
+                ::fmpz_set(::fmpz_mat_entry(stacked.raw(), i, j),
+                           ::fmpz_mat_entry(out.raw(), i, j));
+            }
+        }
+        for (slong j = 0; j < 3; ++j) {
+            ::fmpz_one(::fmpz_mat_entry(stacked.raw(), 2, j));
+        }
+        // (1, 1, 1) lies in the row lattice of `out`: appending it leaves
+        // the HNF rows of `out` unchanged and adds a zero row.
+        sflint::FmpzMat hnf_out(2, 3);
+        ::fmpz_mat_hnf(hnf_out.raw(), out.raw());
+        sflint::FmpzMat hnf_stacked(3, 3);
+        ::fmpz_mat_hnf(hnf_stacked.raw(), stacked.raw());
+        for (slong i = 0; i < 2; ++i) {
+            for (slong j = 0; j < 3; ++j) {
+                assert(::fmpz_equal(::fmpz_mat_entry(hnf_out.raw(), i, j),
+                                    ::fmpz_mat_entry(hnf_stacked.raw(), i,
+                                                     j)));
+                assert(::fmpz_is_zero(
+                        ::fmpz_mat_entry(hnf_stacked.raw(), 2, j)));
+            }
+        }
+        assert(saturation_matches_general_solve(rows));
+    }
+    {
+        // Rank-deficient and too-tall inputs fail in both.
+        sflint::FmpzMat deficient(2, 3);
+        ::fmpz_set_si(::fmpz_mat_entry(deficient.raw(), 0, 0), 1);
+        ::fmpz_set_si(::fmpz_mat_entry(deficient.raw(), 1, 0), 3);
+        sflint::FmpzMat out(0, 0);
+        assert(!silex::detail::saturate_full_row_rank_lattice(
+                out, sflint::FmpzMatConstRef(deficient)));
+        assert(saturation_matches_general_solve(deficient));
+        sflint::FmpzMat tall(3, 2);
+        ::fmpz_one(::fmpz_mat_entry(tall.raw(), 0, 0));
+        ::fmpz_one(::fmpz_mat_entry(tall.raw(), 1, 1));
+        assert(!silex::detail::saturate_full_row_rank_lattice(
+                out, sflint::FmpzMatConstRef(tall)));
+        assert(saturation_matches_general_solve(tall));
+    }
+
+    ::flint_rand_t random;
+    ::flint_rand_init(random);
+    const slong row_sizes[] = {1, 2, 5, 12};
+    const slong extra_cols[] = {0, 1, 4};
+    const flint_bitcnt_t bits[] = {3, 30, 100};
+    for (const slong r : row_sizes) {
+        for (const slong extra : extra_cols) {
+            for (const flint_bitcnt_t b : bits) {
+                const slong n = r + extra;
+                // rows = D * B with a random nonsingular D, so the
+                // saturation index is |det D| times the index of B's own
+                // saturation.
+                sflint::FmpzMat basis(r, n);
+                do {
+                    fill_random(basis, random, b);
+                } while (::fmpz_mat_rank(basis.raw()) != r);
+                sflint::FmpzMat scale(r, r);
+                do {
+                    fill_random(scale, random, 3);
+                } while (::fmpz_mat_rank(scale.raw()) != r);
+                sflint::FmpzMat rows(r, n);
+                ::fmpz_mat_mul(rows.raw(), scale.raw(), basis.raw());
+                assert(saturation_matches_general_solve(rows));
+                assert(saturation_matches_general_solve(basis));
+
+                // Kernel-seed shape: [S | -d * I_r].
+                sflint::FmpzMat seed(r, n + r);
+                sflint::Fmpz d;
+                ::fmpz_randtest_not_zero(d.raw(), random, b);
+                for (slong i = 0; i < r; ++i) {
+                    for (slong j = 0; j < n; ++j) {
+                        ::fmpz_set(::fmpz_mat_entry(seed.raw(), i, j),
+                                   ::fmpz_mat_entry(rows.raw(), i, j));
+                    }
+                    ::fmpz_neg(::fmpz_mat_entry(seed.raw(), i, n + i),
+                               d.raw());
+                }
+                assert(saturation_matches_general_solve(seed));
+            }
+        }
+    }
+    ::flint_rand_clear(random);
+    return 0;
+}
+
 int main() {
     assert(test_witnessed_hnf_basis() == 0);
     assert(test_zero_row_unit_consumer_shares_transform() == 0);
@@ -2844,5 +3019,6 @@ int main() {
     assert(test_unit_logs_share_witness_rows() == 0);
     assert(test_unit_candidate_kernel_lll_matches_fmpz_lll() == 0);
     assert(test_unit_candidate_system_dixon_cache() == 0);
+    assert(test_saturate_full_row_rank_lattice_matches_general_solve() == 0);
     return 0;
 }
