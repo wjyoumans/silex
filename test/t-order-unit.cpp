@@ -1559,6 +1559,11 @@ int test_factored_log_memo_matches_direct_call() {
     sflint::ArbVec factor_logs(places);
     assert(silex::logarithmic_embedding(sflint::ArbVecRef(factor_logs),
                                         embeddings, theta, mode, 4096));
+    // Warm the other factor too, so the later calls at higher precisions
+    // leave the version alone and their results coexist under it.
+    assert(silex::logarithmic_embedding(sflint::ArbVecRef(factor_logs),
+                                        embeddings, theta_minus_one, mode,
+                                        4096));
     assert(silex::detail::embedding_log_cache_version(version, embeddings));
     assert(version != version_before);
     assert(silex::detail::memoized_factored_log_embedding(
@@ -1585,16 +1590,37 @@ int test_factored_log_memo_matches_direct_call() {
     assert(silex::detail::memoized_factored_log_embedding(
             sflint::ArbVecRef(high_logs), &memo, value, embeddings, mode,
             high));
-    const slong high_hits = memo.hits;
     sflint::ArbVec high_direct(places);
     assert(value.logarithmic_embedding(sflint::ArbVecRef(high_direct),
                                        embeddings, mode, high));
     assert(arb_vecs_identical(high_logs, high_direct));
-    const slong low = precision / 2;
+    // A second, higher result under the same cache version.
+    const slong higher_precision = 2 * high;
+    sflint::ArbVec higher_logs(places);
+    assert(silex::detail::memoized_factored_log_embedding(
+            sflint::ArbVecRef(higher_logs), &memo, value, embeddings, mode,
+            higher_precision));
+    sflint::ArbVec higher_direct(places);
+    assert(value.logarithmic_embedding(sflint::ArbVecRef(higher_direct),
+                                       embeddings, mode, higher_precision));
+    assert(arb_vecs_identical(higher_logs, higher_direct));
+    std::uint64_t version_now = 0;
+    assert(silex::detail::embedding_log_cache_version(version_now,
+                                                      embeddings));
+    assert(version_now == version);
+    const slong two_hits = memo.hits;
+
+    // `high` and `higher_precision` are both stored under the current
+    // version.  A request below both is served from `high` (the smallest
+    // higher), rounded.  (With the factor logs warmed to 4096 bits the two
+    // stored balls round to the same ball at any request, so the value
+    // cannot tell the two apart; the selection itself is the loop in
+    // memoized_factored_log_embedding.)
+    const slong low = high - 1;
     sflint::ArbVec served(places);
     assert(silex::detail::memoized_factored_log_embedding(
             sflint::ArbVecRef(served), &memo, value, embeddings, mode, low));
-    assert(memo.hits == high_hits + 1);
+    assert(memo.hits == two_hits + 1);
     sflint::ArbVec low_direct(places);
     assert(value.logarithmic_embedding(sflint::ArbVecRef(low_direct),
                                        embeddings, mode, low));
@@ -1609,12 +1635,23 @@ int test_factored_log_memo_matches_direct_call() {
     assert(silex::detail::memoized_factored_log_embedding(
             sflint::ArbVecRef(served), &memo, value, embeddings,
             silex::LogEmbeddingMode::plain, low));
-    assert(memo.hits == high_hits + 1);
-    // Nothing stored above `high`.
+    assert(memo.hits == two_hits + 1);
+    // Nothing stored above `higher_precision`.
     assert(silex::detail::memoized_factored_log_embedding(
             sflint::ArbVecRef(served), &memo, value, embeddings, mode,
-            2 * high));
-    assert(memo.hits == high_hits + 1);
+            2 * higher_precision));
+    assert(memo.hits == two_hits + 1);
+    // A rounded hit is refused once the cache version changes.
+    std::uint64_t version_high = 0;
+    assert(silex::detail::embedding_log_cache_version(version_high,
+                                                      embeddings));
+    assert(silex::logarithmic_embedding(sflint::ArbVecRef(factor_logs),
+                                        embeddings, theta, mode, 8192));
+    assert(silex::detail::embedding_log_cache_version(version, embeddings));
+    assert(version != version_high);
+    assert(silex::detail::memoized_factored_log_embedding(
+            sflint::ArbVecRef(served), &memo, value, embeddings, mode, low));
+    assert(memo.hits == two_hits + 1);
 
     // Without a memo the call is the direct call.
     assert(silex::detail::memoized_factored_log_embedding(

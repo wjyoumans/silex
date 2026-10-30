@@ -167,8 +167,10 @@ Changed
   rigorous enclosure: ``quintic_x5_minus_x_minus_1_proven``'s
   ``regulator_radius`` tightens from 3.5e-20 to 3.7e-39 (``grh``) and
   1.6e-39 (``proven``), with the same ``regulator_midpoint``, and
-  ``regulator_decimal`` prints more digits.  Callgrind instruction counts of
-  the class/unit transaction, ``grh`` mode (no timing):
+  ``regulator_decimal`` prints more digits.  Because the candidate sort key
+  and the log cutoff matrices read midpoints and bounds, a field outside
+  these rows may get a different but equally valid unit basis.  Callgrind
+  instruction counts of the class/unit transaction, ``grh`` mode (no timing):
   ``simplest_quartic_t10`` 4.35% fewer, ``random_d10_h4_s27_proven`` 4.12%
   fewer, ``cyclotomic_real_q10_c11_deg10`` 2.53% fewer; the largest increase
   is 0.76% (``cyclotomic_real_136_deg32``).
