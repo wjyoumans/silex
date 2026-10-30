@@ -2020,10 +2020,10 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                     context);
     const bool capped_images = grh_image_request && !large_image_field &&
             capped_cyclotomic_image_field(context, order);
-    // On the grh small-field attempt, a field with automorphisms that is
-    // not under the Phi_n / psi_n rules above gets its images under the
-    // capped rule too (ClassGroupRelationSearchAccess::
-    // small_field_galois_images; enabled by the LLL route only there).
+    // On the grh small-field Galois-image retry, a field with automorphisms
+    // that is not under the Phi_n / psi_n rules above gets its images under
+    // the capped rule too (ClassGroupRelationSearchAccess::
+    // small_field_galois_images; set by the LLL route only there).
     detail::CyclotomicGaloisImages* const small_field_images =
             grh_image_request && !large_image_field && !capped_images
                     ? detail::ClassGroupRelationSearchAccess::
@@ -2181,7 +2181,9 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
     // reference tests typ(m) != t_INT; scalar candidates never reach here).
     // Reference Rel_add.jl:97-131 (v0.38.6) adds images only before full
     // rank; the reference relation cache is followed here instead.  Images
-    // are added only for fields defined by exactly Phi_n or psi_n with a
+    // are added only for fields defined by exactly Phi_n or psi_n, or on the
+    // grh small-field Galois-image retry (compute_class_unit_transaction)
+    // for a field of degree 4 to 8 with automorphisms, with a
     // factor base stable under Gal(K/Q), and only for grh requests: a grh relation
     // request, or the relation search of a grh class/unit transaction.
     // That search runs with an unknown requested certification on a base

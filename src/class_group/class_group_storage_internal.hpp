@@ -52,8 +52,9 @@ inline constexpr slong kLargeFieldRelationSearchMinDegree = 30;
 // (psi_41, psi_132).
 inline constexpr slong kCappedGaloisImageMaxDegree = 20;
 
-// Smallest field degree at which the grh small-field attempt adds Galois
-// images on a field not defined by Phi_n or psi_n
+// Smallest field degree at which the grh small-field Galois-image retry
+// (compute_class_unit_transaction) adds Galois images on a field not
+// defined by Phi_n or psi_n
 // (ClassGroupRelationSearchAccess::small_field_galois_images), the same
 // floor as the Phi_n and psi_n route (prepare_cyclotomic_galois_images).
 inline constexpr slong kSmallFieldGaloisImageMinDegree = 4;
@@ -728,17 +729,14 @@ struct ClassGroupContextStorage {
     // on first use for the order the relation search runs on
     // (relation_candidate.cpp, the Galois-image step).
     CyclotomicGaloisImages cyclotomic_galois_images;
-    // Automorphism data of a field not defined by Phi_n or psi_n
-    // (prepare_field_automorphism_images), built on first use while
-    // small_field_galois_images_enabled is set, for the Galois-image step
-    // of the grh small-field attempt (relation_candidate.cpp).
-    CyclotomicGaloisImages small_field_galois_images;
-    // Set by the LLL route (ClassGroupContext::run_lll_relation_route_) for
-    // the duration of a route call on the first attempt of a grh class/unit
-    // transaction on its small-field base (ClassUnitTransactionContext::
-    // grh_small_field_attempt), and only there; see
-    // ClassGroupRelationSearchAccess::small_field_galois_images.
-    bool small_field_galois_images_enabled = false;
+    // Automorphism data of a field not defined by Phi_n or psi_n for the
+    // Galois-image step (relation_candidate.cpp), not owned: set by the LLL
+    // route (ClassGroupContext::run_lll_relation_route_) for the duration
+    // of a route call on the grh small-field Galois-image retry
+    // (ClassUnitTransactionContext::grh_small_field_galois_images), and
+    // only there; see ClassGroupRelationSearchAccess::
+    // small_field_galois_images.
+    CyclotomicGaloisImages* small_field_galois_images = nullptr;
     // Galois-image relations stored in the relation matrix of this context
     // (relation_candidate.cpp, the Galois-image step), and those of them
     // stored without raising the modular rank (kernel images; those
@@ -834,8 +832,7 @@ struct ClassGroupContextStorage {
         invalidate_reduced_relation_kernel();
         retired_presentation.clear();
         cyclotomic_galois_images.clear();
-        small_field_galois_images.clear();
-        small_field_galois_images_enabled = false;
+        small_field_galois_images = nullptr;
         galois_image_relations = 0;
         galois_image_kernel_relations = 0;
         galois_image_capped_kernel_relations = 0;
@@ -1291,41 +1288,43 @@ public:
     }
 
     // The automorphism data for the Galois images of the grh small-field
-    // attempt (ClassGroupContextStorage::small_field_galois_images) when
-    // that step is enabled on `context` and the order is of degree at
-    // least kSmallFieldGaloisImageMinDegree, built on first use for
-    // `order`; nullptr otherwise, or when building it failed (the search
-    // then adds no images).
+    // Galois-image retry (ClassGroupContextStorage::
+    // small_field_galois_images) when the LLL route has set it on `context`,
+    // it has automorphisms, it belongs to the data of `order` and `order` is
+    // of degree at least kSmallFieldGaloisImageMinDegree; nullptr otherwise
+    // (the search then adds no such images).
     static CyclotomicGaloisImages* small_field_galois_images(
             ClassGroupContext& context,
             const Order& order) noexcept {
-        if (context.private_storage_ == nullptr ||
-            !context.private_storage_->small_field_galois_images_enabled ||
-            order.degree() < kSmallFieldGaloisImageMinDegree) {
+        if (context.private_storage_ == nullptr) {
             return nullptr;
         }
-        CyclotomicGaloisImages& images =
+        CyclotomicGaloisImages* images =
                 context.private_storage_->small_field_galois_images;
-        if (!images.initialized || !images.order.has_same_data(order)) {
-            if (!prepare_field_automorphism_images(images, order)) {
-                images.clear();
-                images.order = order;
-                images.initialized = true;
-            }
+        if (images == nullptr || !images->available ||
+            order.degree() < kSmallFieldGaloisImageMinDegree ||
+            !images->order.has_same_data(order)) {
+            return nullptr;
         }
-        return images.available ? &images : nullptr;
+        return images;
     }
 
-    // Enables or disables the Galois images of the grh small-field attempt
-    // on `context`; see ClassGroupContextStorage::
-    // small_field_galois_images_enabled.
-    static bool set_small_field_galois_images_enabled(
+    // Sets (or, with nullptr, clears) the automorphism data of the
+    // Galois-image retry on `context`; see ClassGroupContextStorage::
+    // small_field_galois_images.  Clearing never fails.
+    static bool set_small_field_galois_images(
             ClassGroupContext& context,
-            bool enabled) noexcept {
+            CyclotomicGaloisImages* images) noexcept {
+        if (images == nullptr) {
+            if (context.private_storage_ != nullptr) {
+                context.private_storage_->small_field_galois_images = nullptr;
+            }
+            return true;
+        }
         if (!context.ensure_private_storage_()) {
             return false;
         }
-        context.private_storage_->small_field_galois_images_enabled = enabled;
+        context.private_storage_->small_field_galois_images = images;
         return true;
     }
 

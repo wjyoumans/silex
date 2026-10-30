@@ -143,7 +143,7 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
 
 namespace {
 
-// Hecke.jl 44b5409e automorphisms.jl:_order_bound (lines 66-89) tests 15
+// Reference v0.39.19 automorphisms.jl:_order_bound (lines 66-89) tests 15
 // unramified primes from the first prime above 101.
 constexpr ulong kOrderBoundFirstPrime = UWORD(101);
 constexpr slong kOrderBoundPrimes = 15;
@@ -254,7 +254,7 @@ bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
         return false;
     }
 
-    // Order bound (Hecke _order_bound): gcd of n and the root counts of f
+    // Order bound (reference _order_bound): gcd of n and the root counts of f
     // modulo unramified primes.  The prime with the fewest positive root
     // count is kept for the lifting.
     slong bound = n;

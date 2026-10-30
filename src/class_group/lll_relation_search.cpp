@@ -1567,23 +1567,27 @@ bool ClassGroupContext::run_lll_relation_route_(
             *this, extension_only ? options.extension_relation_target : 2);
     // Galois images on a field not defined by Phi_n or psi_n
     // (ClassGroupRelationSearchAccess::small_field_galois_images): only
-    // while this route runs on the first attempt of a grh class/unit
-    // transaction on its small-field base, never on the minimum-size base
-    // or outside a transaction.  Source: reference buch2.c 2.17.3 add_rel
-    // (lines 2380-2410) adds the images of relations on every field with
+    // while this route runs on the grh small-field Galois-image retry
+    // (ClassUnitTransactionContext::grh_small_field_galois_images), never on
+    // the first small-field attempt, the minimum-size base or outside a
+    // transaction.  Source: reference buch2.c 2.17.3 add_rel (lines
+    // 2380-2410) adds the images of every relation on a field with
     // automorphisms.
     struct SmallFieldGaloisImageGuard {
         ClassGroupContext& context;
         ~SmallFieldGaloisImageGuard() noexcept {
             static_cast<void>(detail::ClassGroupRelationSearchAccess::
-                                      set_small_field_galois_images_enabled(
-                                              context, false));
+                                      set_small_field_galois_images(
+                                              context, nullptr));
         }
     } small_field_galois_image_guard{*this};
     if (class_unit_transaction_context_ != nullptr &&
-        class_unit_transaction_context_->grh_small_field_attempt &&
+        class_unit_transaction_context_->grh_small_field_galois_images !=
+                nullptr &&
         !detail::ClassGroupRelationSearchAccess::
-                set_small_field_galois_images_enabled(*this, true)) {
+                set_small_field_galois_images(
+                        *this, class_unit_transaction_context_
+                                       ->grh_small_field_galois_images)) {
         return false;
     }
     // reference's LLL route stops at `single_env` /

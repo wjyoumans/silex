@@ -5308,6 +5308,20 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
             return true;
         };
 
+        // grh small-field attempt only: notes in the run context that the
+        // attempt stops at one of the two relation-search stall exits below
+        // with a unit group of less than full rank, so the transaction may
+        // retry the small-field base with Galois images
+        // (compute_class_unit_transaction, the Galois-image retry).
+        auto note_small_field_rank_stall = [&]() noexcept {
+            detail::ClassUnitTransactionContext* const run =
+                    candidate_class_group.class_unit_transaction_context_;
+            if (run != nullptr && run->grh_small_field_attempt &&
+                !(candidate_units_ready && rank_complete)) {
+                run->grh_small_field_rank_stalled = true;
+            }
+        };
+
         bool saturation_at_two_rebuilt = false;
         if (!certified && candidate_units_ready && rank_complete &&
             options.requested_certification == CertificationMode::unknown) {
@@ -5470,6 +5484,7 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
             if (saturation_validated) {
                 return publish_certified();
             }
+            note_small_field_rank_stall();
             record_relation_search_budget_cap();
             return false;
         }
@@ -5485,6 +5500,7 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
             if (saturation_validated) {
                 return publish_certified();
             }
+            note_small_field_rank_stall();
             record_relation_search_budget_cap();
             return false;
         }

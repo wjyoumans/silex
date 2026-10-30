@@ -12,6 +12,8 @@
 
 namespace silex::detail {
 
+struct CyclotomicGaloisImages;
+
 struct RelationFactorBasePlan;
 struct ZetaBfResidueDegreeCache;
 
@@ -213,6 +215,16 @@ struct ClassUnitTransactionContext {
     // index bound, that attempt saturates its units at small primes and
     // repeats the validation (compute_with_relation_class_group_).
     bool grh_small_field_attempt = false;
+    // Set by the attempt's class/unit loop (compute_with_relation_class_group_)
+    // when a grh small-field attempt stops at a relation-search stall with a
+    // unit group of less than full rank; read by
+    // compute_class_unit_transaction to choose the Galois-image retry.
+    bool grh_small_field_rank_stalled = false;
+    // The automorphism data of the order (prepare_field_automorphism_images)
+    // on the grh small-field Galois-image retry only, nullptr otherwise; not
+    // owned.  The LLL route hands it to the relation search's Galois-image
+    // step (ClassGroupRelationSearchAccess::small_field_galois_images).
+    CyclotomicGaloisImages* grh_small_field_galois_images = nullptr;
 };
 
 // Notes in the run `context`, if any, that `cap` stopped one of its

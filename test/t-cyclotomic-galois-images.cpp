@@ -5,6 +5,7 @@
 #include <silex/flint/fmpq.hpp>
 #include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
+#include <silex/flint/fmpz_mat.hpp>
 #include <silex/flint/fmpz_poly.hpp>
 #include <silex/order_element.hpp>
 #include <silex/order_unit.hpp>
@@ -19,6 +20,7 @@
 #include <cassert>
 #include <cstddef>
 #include <initializer_list>
+#include <vector>
 
 namespace {
 namespace sflint = silex::flint;
@@ -708,6 +710,65 @@ int test_class_unit_runs() {
     return 0;
 }
 
+// prepare_field_automorphism_images on fields not given as Phi_n or psi_n
+// finds every automorphism of the field (counts from GP 2.17
+// #nfgaloisconj(f)) and nothing on a field with none: the image matrices,
+// with the identity, are closed under products, as the matrices of a group
+// of automorphisms of the order must be, and none is the identity.
+int test_field_automorphism_images() {
+    struct Row {
+        std::initializer_list<slong> coefficients;
+        std::size_t automorphisms;
+    };
+    const Row rows[] = {
+            // x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10),
+            // cyclic of order 4.
+            {{1, 10, -6, -10, 1}, 4},
+            // x^4 - 7: only x -> -x.
+            {{-7, 0, 0, 0, 1}, 2},
+            // x^8 - 3x^6 + 8x^4 - 3x^2 + 1, Q(i, sqrt(-3), sqrt(5)).
+            {{1, 0, -3, 0, 8, 0, -3, 0, 1}, 8},
+            // x^5 - 3 and x^3 - x - 1: trivial automorphism group.
+            {{-3, 0, 0, 0, 0, 1}, 1},
+            {{-1, -1, 0, 1}, 1},
+    };
+    for (const Row& row : rows) {
+        silex::NumberField field = field_from(row.coefficients);
+        silex::Order order(field);
+        assert(order.maximal_order(silex::test::equation_order(field)));
+        silex::detail::CyclotomicGaloisImages images;
+        assert(silex::detail::prepare_field_automorphism_images(images,
+                                                                order));
+        assert(images.initialized);
+        assert(images.order.has_same_data(order));
+        assert(images.available == (row.automorphisms > 1));
+        assert(images.image_matrices.size() == row.automorphisms - 1);
+        const slong n = order.degree();
+        std::vector<sflint::FmpzMat> group;
+        group.emplace_back(n, n);
+        fmpz_mat_one(group.back().raw());
+        for (const sflint::FmpzMat& matrix : images.image_matrices) {
+            assert(fmpz_mat_nrows(matrix.raw()) == n &&
+                   fmpz_mat_ncols(matrix.raw()) == n);
+            assert(!fmpz_mat_is_one(matrix.raw()));
+            group.emplace_back(n, n);
+            fmpz_mat_set(group.back().raw(), matrix.raw());
+        }
+        sflint::FmpzMat product(n, n);
+        for (const sflint::FmpzMat& a : group) {
+            for (const sflint::FmpzMat& b : group) {
+                fmpz_mat_mul(product.raw(), a.raw(), b.raw());
+                bool found = false;
+                for (const sflint::FmpzMat& c : group) {
+                    found = found || fmpz_mat_equal(product.raw(), c.raw());
+                }
+                assert(found);
+            }
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -719,7 +780,8 @@ int main() {
         test_capped_images_at_full_rank() != 0 ||
         test_images_before_full_rank() != 0 ||
         test_images_at_full_rank() != 0 ||
-        test_admission_cache_images() != 0 || test_class_unit_runs() != 0) {
+        test_admission_cache_images() != 0 || test_class_unit_runs() != 0 ||
+        test_field_automorphism_images() != 0) {
         return 1;
     }
     return 0;

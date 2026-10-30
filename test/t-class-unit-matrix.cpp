@@ -7,6 +7,7 @@
 #include <silex/zeta.hpp>
 
 #include "class_group/class_group_certification_internal.hpp"
+#include "class_group/class_group_storage_internal.hpp"
 #include "order_unit/class_unit_transaction_internal.hpp"
 #include "test_hook_access.hpp"
 #include "test_support.hpp"
@@ -2716,6 +2717,116 @@ int test_grh_small_field_saturation_publishes_small_base() {
     return 0;
 }
 
+// One grh class/unit transaction on the field with monic integral
+// polynomial `coefficients` (low to high, leading 1 omitted) of degree
+// `degree`: true when it publishes the grh pair with trivial class group,
+// unit rank `unit_rank` and a regulator overlapping `regulator`.  `bound`
+// receives the selected factor-base bound (the small-field bound when the
+// small-field attempt or its Galois-image retry published, the
+// minimum-size bound after the fallback) and `images` the Galois-image
+// relations stored in the published class group.
+bool grh_trivial_class_transaction(sflint::Fmpz& bound,
+                                   slong& images,
+                                   const slong* coefficients,
+                                   slong degree,
+                                   slong unit_rank,
+                                   const char* regulator) {
+    namespace detail = silex::detail;
+    FieldSetup setup = setup_from_coefficients(coefficients, degree);
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::grh)) {
+        return false;
+    }
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    if (!detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                audit) ||
+        !audit.final_result_published ||
+        class_group.certification_status() != silex::CertificationMode::grh ||
+        units.certification_status() != silex::CertificationMode::grh) {
+        return false;
+    }
+    sflint::Fmpz class_order;
+    sflint::Arb reference;
+    const auto published_regulator = units.regulator();
+    if (!class_group.order(sflint::FmpzRef(class_order)) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(class_order), 1) ||
+        units.free_rank() != unit_rank ||
+        ::arb_set_str(reference.raw(), regulator, 128) != 0 ||
+        !published_regulator.has_value() ||
+        ::arb_overlaps(published_regulator->raw(), reference.raw()) == 0) {
+        return false;
+    }
+    sflint::fmpz_set(sflint::FmpzRef(bound),
+                     sflint::FmpzConstRef(
+                             audit.policy.selected_factor_base_bound));
+    images = detail::ClassGroupRelationSearchAccess::galois_image_relations(
+            class_group);
+    return true;
+}
+
+// The grh small-field Galois-image retry (compute_class_unit_transaction).
+// x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10; totally real,
+// cyclic of order 4, field discriminant 390224): the first attempt on the
+// small base (bound 49) stalls at its relation budget below full unit rank;
+// the retry adds the images of its relations under the automorphisms
+// (reference buch2.c 2.17.3 add_rel) and publishes on the small base, where
+// without it the transaction fell back to the minimum-size bound 264.
+// Trivial class group, unit rank 3, regulator
+// 18.307001405872469213932667499922795904247568956747...
+// x^4 - 8x^3 - 6x^2 + 8x + 1 (t = 8): the first attempt publishes on the
+// small base (bound 13) and adds no images; regulator
+// 4.5032585412471609150444282297925976155182947046374...
+// With the small-field attempt disabled the t = 10 transaction runs on the
+// minimum-size base alone and adds no images there either.
+// GP 2.17: bnf = bnfinit(f, 1); bnf.cyc; bnf.reg; bnfcertify(bnf) (= 1).
+int test_grh_small_field_galois_image_retry() {
+    const slong t10[] = {1, 10, -6, -10};
+    const slong t8[] = {1, 8, -6, -8};
+    const char* t10_regulator =
+            "18.307001405872469213932667499922795904247568956747 +/- 1e-45";
+    sflint::Fmpz bound;
+    slong images = -1;
+    if (!grh_trivial_class_transaction(bound, images, t10, 4, 3,
+                                       t10_regulator) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 49) ||
+        images <= 0) {
+        std::cerr << "grh small-field Galois-image retry: t = 10 not "
+                     "published on the small base with images\n";
+        return 1;
+    }
+    images = -1;
+    if (!grh_trivial_class_transaction(
+                bound, images, t8, 4, 3,
+                "4.5032585412471609150444282297925976155182947046374 "
+                "+/- 1e-45") ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 13) ||
+        images != 0) {
+        std::cerr << "grh small-field Galois-image retry: t = 8 first "
+                     "attempt changed\n";
+        return 1;
+    }
+    images = -1;
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
+    const bool minimum_ok = grh_trivial_class_transaction(
+            bound, images, t10, 4, 3, t10_regulator);
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
+    if (!minimum_ok ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 264) ||
+        images != 0) {
+        std::cerr << "grh small-field Galois-image retry: minimum-size "
+                     "base added images\n";
+        return 1;
+    }
+    return 0;
+}
+
 // A grh request of positive unit rank may take factor-base generation from
 // GRH: its base contains every prime ideal of norm at most the GRH bound
 // min(BDF, Bach) (Bach 1990, Thm 4; Belabas-Diaz y Diaz-Friedman 2008,
@@ -3735,6 +3846,7 @@ int main() {
     status |= test_grh_generation_below_minkowski_bound();
     status |= test_grh_small_field_budget_completes_rank_deficient_cubic();
     status |= test_grh_small_field_saturation_publishes_small_base();
+    status |= test_grh_small_field_galois_image_retry();
     status |= test_real_quadratic_h_gt_one_proven_saturation();
     status |= test_quintic_disc11119_proven_prepass_route();
     status |= test_real_quadratic_proven_saturation_aux_prime_above_1000();

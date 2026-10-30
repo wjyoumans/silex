@@ -161,11 +161,11 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
                                       const Order& order) noexcept;
 
 // Automorphisms of a field that is not given as Phi_n or psi_n, for the
-// Galois images of relations on the grh small-field attempt
-// (relation_candidate.cpp, the Galois-image step; the attempt is
-// GrhSmallFieldBase in src/order_unit/class_unit_transaction_internal.hpp).
+// Galois images of relations on the grh small-field Galois-image retry
+// (compute_class_unit_transaction in src/order_unit/class_unit_transaction.cpp;
+// relation_candidate.cpp, the Galois-image step).
 //
-// Sources.  Reference Hecke.jl 44b5409e, src/Map/automorphisms.jl:25-63
+// Sources.  Reference v0.39.19, src/Map/automorphisms.jl:25-63
 // (_automorphisms for a simple absolute field): bound |Aut(K)| by
 // _order_bound (lines 66-89), stop when the bound is 1, and otherwise take
 // the automorphisms x -> beta from the roots beta in K of the defining
