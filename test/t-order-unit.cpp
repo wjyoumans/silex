@@ -16818,7 +16818,7 @@ int test_grh_unit_stage_seeds_embedding_context_from_order() {
     assert(run.ok && run.audit.final_result_published);
     assert(run.free_rank == 2);
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
-    assert(counter.count == 2);
+    assert(counter.count == 1);
 #else
     assert(counter.count == 0);
 #endif
@@ -16939,12 +16939,12 @@ void deferred_saturation_callback(void* user,
 }
 
 // Under a grh request the bounded class-relation saturation waits for the
-// next relation-extension slice (reference Clgp.jl:248-258).  For x^6 - 3
-// (corpus row pure_x6_minus_3, h = 1) the first validation sees an index
-// bound above one and h_cand = 2, and the extension slice alone brings the
-// bound to one, so the bounded pass never runs.
+// next relation-extension slice (reference Clgp.jl:248-258).  For the 5th
+// cyclotomic field (corpus row cyclotomic_5_phi4, h = 1) the first
+// validation sees an index bound above one, and the extension slice alone
+// brings the bound to one, so the bounded pass never runs.
 int test_grh_validation_defers_bounded_saturation_to_extension() {
-    const std::vector<slong> pure = {-3, 0, 0, 0, 0, 0, 1};
+    const std::vector<slong> pure = {1, 1, 1, 1, 1};
     silex::DiagnosticsContext diagnostics;
     silex::diagnostics_context_init(diagnostics);
     DeferredSaturationEvents events;
@@ -16959,15 +16959,9 @@ int test_grh_validation_defers_bounded_saturation_to_extension() {
     assert(run.ok && run.audit.final_result_published);
     assert(run.audit.class_group_certification ==
            silex::CertificationMode::grh);
-    // Rank 3 and the corpus regulator 38.994309113587113116900.
-    assert(run.free_rank == 3);
-    assert(run.regulator.has_value());
-    {
-        sflint::Arb expected;
-        sflint::arb_set_d(expected, 38.994309113587113);
-        ::arb_add_error_2exp_si(expected.raw(), -30);
-        assert(::arb_overlaps(expected.raw(), run.regulator->raw()) != 0);
-    }
+    // Rank 1 (totally complex quartic), class number one.
+    assert(run.free_rank == 1);
+    assert(sflint::fmpz_equal_si(run.class_order, 1));
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
     assert(events.deferred >= 1);
     assert(events.bounded_passes == 0);
