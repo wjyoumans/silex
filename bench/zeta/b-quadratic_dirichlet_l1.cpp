@@ -26,8 +26,8 @@ void run(benchmark::State& state, slong discriminant) {
         !sflint::arb_is_positive(value) ||
         arb_rel_accuracy_bits(value.raw()) < 48) {
         silex::bench_contract::fail(
-                state, "enclosure differs from the reference",
-                silex::bench_contract::FailureReason::reference_mismatch);
+                state, "enclosure not positive or not tight",
+                silex::bench_contract::FailureReason::invariant);
         return;
     }
     for (auto _ : state) {
