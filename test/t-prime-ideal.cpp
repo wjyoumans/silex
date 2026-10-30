@@ -6166,6 +6166,46 @@ int test_factor_mod_prime_matches_flint_order() {
     return 0;
 }
 
+// factor_mod_prime on binomials b x^n + a against fmpz_mod_poly_factor:
+// the same factors, exponents and order.  Covers p dividing n, p dividing a
+// (a = 0 modulo p), b != 1, p = 2 and 3, and degrees on both sides of the
+// word-loop boundary 5 * bits(p) + n <= 75.
+int test_factor_mod_prime_binomials_match_flint_order() {
+    flint_rand_t state;
+    flint_rand_init(state);
+    const ulong primes[] = {2, 3, 5, 7, 11, 13, 37, 101, 409, 2039, 4093,
+                            8191};
+    for (const ulong prime : primes) {
+        sflint::Fmpz p;
+        fmpz_set_ui(p.raw(), prime);
+        sflint::FmpzModCtx ctx(p.raw());
+        sflint::FmpzModPoly f(ctx);
+        for (slong n = 2; n <= 24; ++n) {
+            // Constants: 0 (p | a), +-1, small values, random ones.
+            const ulong constants[] = {0,
+                                       1,
+                                       prime - 1,
+                                       2 % prime,
+                                       7 % prime,
+                                       n_randint(state, prime),
+                                       n_randint(state, prime)};
+            for (const ulong a : constants) {
+                for (const ulong lead : {ulong{1}, n_randint(state, prime)}) {
+                    if (lead == 0) {
+                        continue;
+                    }
+                    fmpz_mod_poly_zero(f.raw(), ctx.raw());
+                    fmpz_mod_poly_set_coeff_ui(f.raw(), n, lead, ctx.raw());
+                    fmpz_mod_poly_set_coeff_ui(f.raw(), 0, a, ctx.raw());
+                    check_factor_mod_prime_matches_flint(f, ctx);
+                }
+            }
+        }
+    }
+    flint_rand_clear(state);
+    return 0;
+}
+
 int test_quadratic_decompose_prime_closed_form_matches_flint_primes() {
     // On maximal quadratic-backend orders, decompose_prime and
     // set_first_degree_one_prime build the same prime ideals (HNF, residue
@@ -7087,6 +7127,7 @@ int main(int argc, char** argv) {
     assert(test_prime_ideal_inverse_declines_outside_contract() == 0);
     assert(test_quadratic_closed_form_factor_matches_flint() == 0);
     assert(test_factor_mod_prime_matches_flint_order() == 0);
+    assert(test_factor_mod_prime_binomials_match_flint_order() == 0);
     assert(test_quadratic_decompose_prime_closed_form_matches_flint_primes() ==
            0);
     assert(test_quadratic_dedekind_kummer_closed_form_matches_flint_primes() ==

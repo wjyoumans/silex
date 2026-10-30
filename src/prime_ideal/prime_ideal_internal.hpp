@@ -106,8 +106,10 @@ bool monic_quadratic_factor_word(flint::FmpzModPolyFactor& out,
 
 // fmpz_mod_poly_factor(out, reduced, context), computed with word-size
 // Frobenius powers, gcds and divisions where FLINT would take its
-// Cantor-Zassenhaus route (5 * bits(p) + deg <= 75, so p < 2^14); the
-// equal-degree splitting stays FLINT's fmpz_mod_poly_factor_equal_deg.  The
+// Cantor-Zassenhaus route (5 * bits(p) + deg <= 75, so p < 2^14), with the
+// Frobenius powers in closed form when the polynomial is a binomial; the
+// equal-degree splitting stays FLINT's fmpz_mod_poly_factor_equal_deg (or
+// its _with_frob form, given the x^p mod the block it would compute).  The
 // factors, exponents and their order are those of fmpz_mod_poly_factor (see
 // the definition).  p must be prime; that is not checked here.
 void factor_mod_prime(flint::FmpzModPolyFactor& out,

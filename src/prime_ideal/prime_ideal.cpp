@@ -4712,6 +4712,22 @@ void factor_mod_prime(flint::FmpzModPolyFactor& out,
     // when v has degree below 2 (i + 1) is irreducible.  So the factors,
     // exponents and their order are those of fmpz_mod_poly_factor.  Every
     // other case is fmpz_mod_poly_factor itself.
+    //
+    // Two shortcuts leave every polynomial above unchanged.  First,
+    // fmpz_mod_poly_factor_equal_deg (fmpz_mod_poly_factor/factor_equal_deg.c)
+    // splits a block with d > 1 and more than one factor by computing
+    // x^p mod g and passing it to the same trace splitting that
+    // fmpz_mod_poly_factor_equal_deg_with_frob runs on its frob argument;
+    // since g divides v, x^p mod g is (x^p mod v) mod g, with x^p mod v the
+    // h of step 1, so the block is split by the _with_frob entry on that
+    // remainder.  Second, when the monic v is a binomial x^n + c, h is not
+    // computed by powering: x^n = -c mod v, so x^(p^i) mod v is the single
+    // term t x^e, and the next one is (t x^e)^p = t x^(p e)
+    // = t (-c)^floor(p e / n) x^(p e mod n), using t^p = t in F_p (the same
+    // single-term reduction as the binomial step of
+    // degree_one_roots_mod_q_nmod in order_unit/saturation.cpp).  The later
+    // v divide the first, so the term, though not reduced modulo them, is
+    // x^(p^i) modulo each, and gcd(h - x, v) is the same monic polynomial.
     const fmpz* modulus = fmpz_mod_ctx_modulus(context.raw());
     const slong degree = fmpz_mod_poly_degree(reduced.raw(), context.raw());
     flint::FmpzModPoly block(context);
@@ -4732,18 +4748,62 @@ void factor_mod_prime(flint::FmpzModPolyFactor& out,
     nmod_poly_make_monic(v.raw(), v.raw());
     nmod_poly_set_coeff_ui(h.raw(), 1, 1);
     nmod_poly_set_coeff_ui(x.raw(), 1, 1);
+
+    // v = x^n + c: h = term x^exponent, starting from x.
+    const nmod_t mod = v.raw()->mod;
+    const ulong n = static_cast<ulong>(degree);
+    bool binomial = true;
+    for (slong k = 1; k < degree; ++k) {
+        if (v.raw()->coeffs[k] != 0) {
+            binomial = false;
+            break;
+        }
+    }
+    const ulong minus_c = nmod_neg(v.raw()->coeffs[0], mod);
+    ulong term = 1;
+    ulong exponent = 1;
+    // x^p mod the first v, and the per-block x^p mod g.
+    flint::NmodPoly frobenius(p);
+    flint::FmpzModPoly block_frobenius(context);
+    if (!block_frobenius.is_initialized()) {
+        fmpz_mod_poly_factor(out.raw(), reduced.raw(), context.raw());
+        return;
+    }
+
     out.raw()->num = 0;
     slong i = 0;
     do {
         ++i;
-        nmod_poly_powmod_ui_binexp(h.raw(), h.raw(), p, v.raw());
+        if (binomial) {
+            // exponent < n < 66 and p < 2^14, so p * exponent fits a word.
+            const ulong power = p * exponent;
+            term = nmod_mul(term, nmod_pow_ui(minus_c, power / n, mod), mod);
+            exponent = power % n;
+            nmod_poly_zero(h.raw());
+            nmod_poly_set_coeff_ui(h.raw(), static_cast<slong>(exponent),
+                                   term);
+        } else {
+            nmod_poly_powmod_ui_binexp(h.raw(), h.raw(), p, v.raw());
+        }
+        if (i == 1) {
+            nmod_poly_set(frobenius.raw(), h.raw());
+        }
         nmod_poly_sub(g.raw(), h.raw(), x.raw());
         nmod_poly_gcd(g.raw(), g.raw(), v.raw());
         if (g.raw()->length != 1) {
             nmod_poly_make_monic(g.raw(), g.raw());
             fmpz_mod_poly_set_nmod_poly(block.raw(), g.raw());
-            fmpz_mod_poly_factor_equal_deg(split.raw(), block.raw(), i,
-                                           context.raw());
+            if (i > 1 && nmod_poly_degree(g.raw()) > i) {
+                nmod_poly_rem(factor.raw(), frobenius.raw(), g.raw());
+                fmpz_mod_poly_set_nmod_poly(block_frobenius.raw(),
+                                            factor.raw());
+                fmpz_mod_poly_factor_equal_deg_with_frob(
+                        split.raw(), block.raw(), i, block_frobenius.raw(),
+                        context.raw());
+            } else {
+                fmpz_mod_poly_factor_equal_deg(split.raw(), block.raw(), i,
+                                               context.raw());
+            }
             for (slong j = 0; j < split.raw()->num; ++j) {
                 fmpz_mod_poly_get_nmod_poly(factor.raw(),
                                             split.raw()->poly + j);
