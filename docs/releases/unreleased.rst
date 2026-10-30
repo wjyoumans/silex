@@ -222,6 +222,24 @@ Changed
   ``cyclotomic_27_phi18`` 6.63% fewer, ``cyclotomic_35_phi24`` 3.97% fewer,
   ``cyclotomic_33_phi20`` 3.84% fewer and ``cyclotomic_52_phi24`` 0.30%
   fewer.
+- The compact-representation evaluation raises the projected factors at
+  each auxiliary prime with one shared square-and-multiply chain over the
+  positive exponents and one over the negative exponents, followed by a
+  single inversion, instead of one inversion per negative exponent and one
+  modular power per factor.  The result is the same reduced polynomial and
+  a prime is rejected under the same condition (a factor with a negative
+  exponent is not invertible), since a product is invertible exactly when
+  each factor is.  Outputs are identical on the 166 ``proven`` corpus rows
+  that finish within 300 s (and ``cyclotomic_real_163_deg81``) on both
+  builds.  Callgrind instruction counts of the whole run, ``proven`` mode
+  (no timing): ``cyclotomic_25_phi20`` 13.4% fewer,
+  ``cyclotomic_35_phi24`` 20.5% fewer, ``cyclotomic_27_phi18`` 4.8% fewer,
+  ``cyclotomic_33_phi20`` 3.1% fewer; hardware user-instruction counts:
+  ``cyclotomic_39_phi24`` 21.4% fewer, ``cyclotomic_84_phi24`` 19.6%
+  fewer, ``cyclotomic_45_phi24`` 16.8% fewer, ``cyclotomic_56_phi24``
+  12.7% fewer, ``cyclotomic_72_phi24`` 9.7% fewer and
+  ``cyclotomic_52_phi24`` 6.3% fewer.  No measured row has more
+  instructions.
 - The degree-one saturation candidate search computes the index of the
   equation order in the order once per auxiliary-prime scan instead of rebuilding
   the equation order for every candidate prime.  The same auxiliary primes
