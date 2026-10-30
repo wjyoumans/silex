@@ -16180,8 +16180,12 @@ int test_grh_small_field_base_used_on_degree_three() {
 // requirement 3, so the base has the six prime ideals of norm at most 23,
 // against 22 at the minimum-size bound 88; the transaction publishes on it
 // with the generation record of the minimum-size base (verified to the
-// requirement 3).  A field of degree 9, x^9 - x - 1, gets no small-field
-// base.
+// requirement 3).  A field of degree 8 (the inclusive edge of the gate),
+// x^8 - x^7 + x^5 - x^4 + x^3 - x + 1 (the 15th cyclotomic field), is
+// selected too; a field of degree 9, x^9 - x - 1, is not.
+// Oracle for the asserted values: GP 2.17 (the reference LIMC),
+// setdebug("bnf",1); bnfinit(x^4 - 10*x^2 + 1) prints LIMC = 23, and the
+// ideal counts 6 (norm <= 23) and 22 (norm <= 88) agree with idealprimedec.
 int test_grh_small_field_base_used_up_to_degree_eight() {
     const std::vector<slong> quartic = {1, 0, -10, 0, 1};
     sflint::Fmpz minimum_bound;
@@ -16211,6 +16215,11 @@ int test_grh_small_field_base_used_up_to_degree_eight() {
     assert(run.generation_status == silex::ProofState::verified);
     assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
                                  3));
+
+    silex::detail::GrhSmallFieldBase octic_small_field;
+    grh_bounds({1, -1, 0, 1, -1, 1, 0, -1, 1}, minimum_bound, grh_bound,
+               octic_small_field);
+    assert(octic_small_field.selected);
 
     silex::detail::GrhSmallFieldBase nonic_small_field;
     grh_bounds({-1, -1, 0, 0, 0, 0, 0, 0, 0, 1}, minimum_bound, grh_bound,

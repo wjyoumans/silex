@@ -187,8 +187,8 @@ Changed
   the 56 rows is 0.634 (degree four 0.642, five and six 0.533, seven and
   eight 0.776), for example 0.167 on ``cyclotomic_7_phi6``; the 10 rows
   that do not try the smaller base are within 0.05%, and the controls are
-  unchanged.  Nine rows are slower because the attempt stops at its
-  relation budget and the transaction falls back: ``simplest_quartic_t10``
+  unchanged.  Nine rows are slower because the attempt does not reach a
+  full-rank unit group within its budget and the transaction falls back: ``simplest_quartic_t10``
   (``x^4 - 10x^3 - 6x^2 + 10x + 1``) by 225%, ``pure_x6_minus_3`` by 47%,
   ``pure_x5_minus_3`` by 43%, ``pure_x4_minus_7`` by 38%,
   ``pure_x4_minus_3`` by 32%, ``pure_x8_minus_5`` by 28%,
