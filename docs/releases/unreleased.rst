@@ -227,7 +227,7 @@ Changed
   (``x^7 - 3``, ``x^6 + 5``) publish on the small base, so they no longer
   fall back; this entry's two figures were measured before that change.
   Four of these rows are also slower (whole-process callgrind Ir of the
-  ``grh`` run, before this change to after it):
+  ``grh`` run, from the build before the small-base change to the build after this change):
   ``random_d4_h16_s52_proven`` by 34.6% (50.09M to 67.43M),
   ``random_d6_h8_s60_proven`` by 21.9% (69.79M to 85.07M),
   ``random_d7_h4_s52_proven`` by 11.3% (76.88M to 85.53M) and
@@ -638,10 +638,11 @@ Changed
   full-rank unit group within its budget and the transaction fell back (the
   later change to the attempt's relation budget, first entry under Changed,
   lets ``pure_x5_minus_3`` and ``pure_x4_minus_7`` publish on the small
-  base; ``pure_x4_minus_3`` and ``pure_x6_minus_3`` were already on it, so
-  none of these four falls back now, and their figures below were measured
-  before that change): ``simplest_quartic_t10``
-  (``x^4 - 10x^3 - 6x^2 + 10x + 1``) by 225%, ``pure_x6_minus_3`` by 47%,
+  base; ``pure_x4_minus_3`` and ``pure_x6_minus_3`` were published on the
+  small base even before that change, so none of these four falls back now, and
+  their figures below are stale): ``simplest_quartic_t10``
+  (``x^4 - 10x^3 - 6x^2 + 10x + 1``) by 225% (no longer among the fallback
+  rows in a later measurement), ``pure_x6_minus_3`` by 47%,
   ``pure_x5_minus_3`` by 43%, ``pure_x4_minus_7`` by 38%,
   ``pure_x4_minus_3`` by 32%, ``pure_x8_minus_5`` by 28%,
   ``quartic_disc1208000`` by 19%, ``random_d4_h16_s59`` by 17% and
