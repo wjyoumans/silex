@@ -50,6 +50,10 @@ namespace silex::detail {
 // So every intermediate value is at most (2d - 1) M^2 once d >= 2, and the
 // kernel is exact when (2d - 1) M^2 <= 2^64 - 1, which word_reduce then
 // reduces correctly (its quotient estimate holds for every 64-bit value).
+// word_reduce's high product value * inverse is a product of two words, at
+// most (2^64 - 1)^2 < 2^128, formed exactly either by umul_ppmm or in
+// unsigned __int128 (WordProduct), so the bound is the same for both
+// forms: neither adds an intermediate beyond the 64-bit sums above.
 // The exponent e only selects the squarings and multiplications by x, so
 // the bound does not depend on it.  p < L gives M <= L - 2, and the limits
 // below satisfy the condition with M = L - 1: L = 2^30 for d <= 8
@@ -90,18 +94,59 @@ inline WordModulus word_modulus(ulong n) noexcept {
     return WordModulus{n, UWORD_MAX / n};
 }
 
+// How word_reduce forms the high word floor(a b / 2^64) of the product of
+// two words a, b < 2^64.  `portable` takes it from FLINT's umul_ppmm, which
+// without FLINT's assembly is a C routine on 32-bit halves; `wide` takes it
+// from the compiler's unsigned __int128 where the compiler provides one
+// (__SIZEOF_INT128__), which 64-bit targets compute with one widening
+// multiplication.  a b < 2^128, so the 128-bit product is exact and both
+// forms return the same word.  The default, kWordProduct, is `wide` where
+// available; word_reduce, word_mulmod and word_x_power_mod with the folds
+// it calls take the form as a template argument, so the tests run the
+// portable form as well.
+enum class WordProduct { portable, wide };
+
+#if defined(__SIZEOF_INT128__)
+__extension__ typedef unsigned __int128 WordWideProduct;
+constexpr WordProduct kWordProduct = WordProduct::wide;
+#else
+constexpr WordProduct kWordProduct = WordProduct::portable;
+#endif
+
+template <WordProduct Product = kWordProduct>
+inline ulong word_high_product(ulong a, ulong b) noexcept {
+    if constexpr (Product == WordProduct::wide) {
+#if defined(__SIZEOF_INT128__)
+        return static_cast<ulong>((static_cast<WordWideProduct>(a) * b) >>
+                                  64);
+#else
+        static_assert(Product != WordProduct::wide,
+                      "WordProduct::wide needs unsigned __int128");
+        return 0;
+#endif
+    } else {
+        ulong high = 0;
+        ulong low = 0;
+        umul_ppmm(high, low, a, b);
+        (void)low;
+        return high;
+    }
+}
+
+// value mod n for any 64-bit value: the quotient estimate
+// floor(value inverse / 2^64), from either WordProduct form (the same
+// word), is at most one short (WordModulus), so one correction suffices.
+template <WordProduct Product = kWordProduct>
 inline ulong word_reduce(ulong value, const WordModulus& modulus) noexcept {
-    ulong quotient = 0;
-    ulong low = 0;
-    umul_ppmm(quotient, low, value, modulus.inverse);
-    (void)low;
+    const ulong quotient = word_high_product<Product>(value, modulus.inverse);
     const ulong remainder = value - quotient * modulus.n;
     return remainder >= modulus.n ? remainder - modulus.n : remainder;
 }
 
+template <WordProduct Product = kWordProduct>
 inline ulong word_mulmod(ulong a, ulong b, const WordModulus& modulus)
         noexcept {
-    return word_reduce(a * b, modulus);
+    return word_reduce<Product>(a * b, modulus);
 }
 
 // How the word kernel squares x^(2^k ...) mod f: `symmetric` forms each
@@ -232,7 +277,10 @@ inline void word_square_shifted(ulong* square,
 
 // power[j] = reduce(square[j] + sum over k < Rows of
 // reduce(square[Degree + k]) reduction[k][j]) for every j < Degree.
-template <std::size_t Degree, std::size_t Rows, std::size_t... J>
+template <WordProduct Product,
+          std::size_t Degree,
+          std::size_t Rows,
+          std::size_t... J>
 inline void word_fold_unrolled(
         std::array<ulong, Degree>& power,
         const ulong* square,
@@ -241,7 +289,7 @@ inline void word_fold_unrolled(
         std::index_sequence<J...>) noexcept {
     std::array<ulong, Rows> high;
     [&]<std::size_t... K>(std::index_sequence<K...>) {
-        ((high[K] = word_reduce(square[Degree + K], modulus)), ...);
+        ((high[K] = word_reduce<Product>(square[Degree + K], modulus)), ...);
     }(std::make_index_sequence<Rows>{});
     const auto column = [&](auto position) -> ulong {
         constexpr std::size_t j = decltype(position)::value;
@@ -249,14 +297,14 @@ inline void word_fold_unrolled(
             return (square[j] + ... + (high[K] * reduction[K][j]));
         }(std::make_index_sequence<Rows>{});
     };
-    ((power[J] = word_reduce(
+    ((power[J] = word_reduce<Product>(
               column(std::integral_constant<std::size_t, J>{}), modulus)),
      ...);
 }
 
 // x^exponent mod f as word_x_power_mod_dense_loops with the symmetric
 // square, by the unrolled steps described at kWordUnrolledMaxDegree.
-template <slong Degree>
+template <slong Degree, WordProduct Product = kWordProduct>
 void word_x_power_mod_dense_unrolled(
         std::array<ulong, static_cast<std::size_t>(Degree)>& power,
         const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
@@ -273,9 +321,10 @@ void word_x_power_mod_dense_unrolled(
     reduction[0] = negated;
     for (std::size_t k = 1; k < kDegree; ++k) {
         const ulong top = reduction[k - 1][kDegree - 1];
-        reduction[k][0] = word_mulmod(top, reduction[0][0], modulus);
+        reduction[k][0] =
+                word_mulmod<Product>(top, reduction[0][0], modulus);
         for (std::size_t j = 1; j < kDegree; ++j) {
-            reduction[k][j] = word_reduce(
+            reduction[k][j] = word_reduce<Product>(
                     reduction[k - 1][j - 1] + top * reduction[0][j],
                     modulus);
         }
@@ -294,14 +343,14 @@ void word_x_power_mod_dense_unrolled(
             word_square_shifted<kDegree, 1>(
                     square.data(), power.data(), twice.data(),
                     std::make_index_sequence<2 * kDegree>{});
-            word_fold_unrolled<kDegree, kDegree>(
+            word_fold_unrolled<Product, kDegree, kDegree>(
                     power, square.data(), reduction, modulus,
                     std::make_index_sequence<kDegree>{});
         } else {
             word_square_shifted<kDegree, 0>(
                     square.data(), power.data(), twice.data(),
                     std::make_index_sequence<2 * kDegree>{});
-            word_fold_unrolled<kDegree, kDegree - 1>(
+            word_fold_unrolled<Product, kDegree, kDegree - 1>(
                     power, square.data(), reduction, modulus,
                     std::make_index_sequence<kDegree>{});
         }
@@ -311,7 +360,9 @@ void word_x_power_mod_dense_unrolled(
 // x^exponent mod f by left-to-right binary powering from x, with the
 // dense fold: negated[j] = -f_j mod p.  The loop form, for the `full`
 // reference square and for degrees above kWordUnrolledMaxDegree.
-template <slong Degree, WordSquare Square>
+template <slong Degree,
+          WordSquare Square,
+          WordProduct Product = kWordProduct>
 void word_x_power_mod_dense_loops(
         std::array<ulong, static_cast<std::size_t>(Degree)>& power,
         const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
@@ -324,9 +375,10 @@ void word_x_power_mod_dense_loops(
     reduction[0] = negated;
     for (std::size_t k = 1; k + 1 < kDegree; ++k) {
         const ulong top = reduction[k - 1][kDegree - 1];
-        reduction[k][0] = word_mulmod(top, reduction[0][0], modulus);
+        reduction[k][0] =
+                word_mulmod<Product>(top, reduction[0][0], modulus);
         for (std::size_t j = 1; j < kDegree; ++j) {
-            reduction[k][j] = word_reduce(
+            reduction[k][j] = word_reduce<Product>(
                     reduction[k - 1][j - 1] + top * reduction[0][j],
                     modulus);
         }
@@ -339,22 +391,22 @@ void word_x_power_mod_dense_loops(
         std::array<ulong, 2 * kDegree - 1> square;
         word_square<Degree, Square>(square, power);
         for (std::size_t k = kDegree; k < 2 * kDegree - 1; ++k) {
-            square[k] = word_reduce(square[k], modulus);
+            square[k] = word_reduce<Product>(square[k], modulus);
         }
         for (std::size_t j = 0; j < kDegree; ++j) {
             ulong sum = square[j];
             for (std::size_t k = kDegree; k < 2 * kDegree - 1; ++k) {
                 sum += square[k] * reduction[k - kDegree][j];
             }
-            power[j] = word_reduce(sum, modulus);
+            power[j] = word_reduce<Product>(sum, modulus);
         }
         if (((exponent >> bit) & UWORD(1)) != 0) {
             const ulong top = power[kDegree - 1];
             for (std::size_t j = kDegree - 1; j >= 1; --j) {
-                power[j] = word_reduce(
+                power[j] = word_reduce<Product>(
                         power[j - 1] + top * reduction[0][j], modulus);
             }
-            power[0] = word_mulmod(top, reduction[0][0], modulus);
+            power[0] = word_mulmod<Product>(top, reduction[0][0], modulus);
         }
     }
 }
@@ -362,7 +414,9 @@ void word_x_power_mod_dense_loops(
 // x^exponent mod f with the dense fold: the unrolled form for the
 // symmetric square at degrees up to kWordUnrolledMaxDegree, the loop form
 // otherwise.  Both return the same residues; the tests compare them.
-template <slong Degree, WordSquare Square>
+template <slong Degree,
+          WordSquare Square,
+          WordProduct Product = kWordProduct>
 void word_x_power_mod_dense(
         std::array<ulong, static_cast<std::size_t>(Degree)>& power,
         const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
@@ -370,11 +424,11 @@ void word_x_power_mod_dense(
         const WordModulus& modulus) noexcept {
     if constexpr (Square == WordSquare::symmetric &&
                   Degree <= kWordUnrolledMaxDegree) {
-        word_x_power_mod_dense_unrolled<Degree>(power, negated, exponent,
-                                                modulus);
+        word_x_power_mod_dense_unrolled<Degree, Product>(power, negated,
+                                                         exponent, modulus);
     } else {
-        word_x_power_mod_dense_loops<Degree, Square>(power, negated,
-                                                     exponent, modulus);
+        word_x_power_mod_dense_loops<Degree, Square, Product>(
+                power, negated, exponent, modulus);
     }
 }
 
@@ -394,7 +448,9 @@ void word_x_power_mod_dense(
 // j >= d holds at most (2d - 1 - j) + (2d - 2 - j) <= 2d - 3.  The
 // multiplication by x adds top negated[i] to a reduced residue, at most
 // M + M^2, as in the dense path.
-template <slong Degree, WordSquare Square>
+template <slong Degree,
+          WordSquare Square,
+          WordProduct Product = kWordProduct>
 void word_x_power_mod_sparse(
         std::array<ulong, static_cast<std::size_t>(Degree)>& power,
         const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
@@ -412,7 +468,7 @@ void word_x_power_mod_sparse(
         std::array<ulong, 2 * kDegree - 1> square;
         word_square<Degree, Square>(square, power);
         for (std::size_t k = 2 * kDegree - 2; k >= kDegree; --k) {
-            const ulong top = word_reduce(square[k], modulus);
+            const ulong top = word_reduce<Product>(square[k], modulus);
             const std::size_t shift = k - kDegree;
             for (std::size_t t = 0; t < count; ++t) {
                 const std::size_t i = terms[t];
@@ -420,7 +476,7 @@ void word_x_power_mod_sparse(
             }
         }
         for (std::size_t j = 0; j < kDegree; ++j) {
-            power[j] = word_reduce(square[j], modulus);
+            power[j] = word_reduce<Product>(square[j], modulus);
         }
         if (((exponent >> bit) & UWORD(1)) != 0) {
             const ulong top = power[kDegree - 1];
@@ -430,7 +486,8 @@ void word_x_power_mod_sparse(
             power[0] = 0;
             for (std::size_t t = 0; t < count; ++t) {
                 const std::size_t i = terms[t];
-                power[i] = word_reduce(power[i] + top * negated[i], modulus);
+                power[i] = word_reduce<Product>(power[i] + top * negated[i],
+                                                modulus);
             }
         }
     }
@@ -440,7 +497,8 @@ void word_x_power_mod_sparse(
 // degree Degree with coefficients reduced modulo the prime modulus.n.
 template <slong Degree,
           WordSquare Square,
-          WordFold Fold = WordFold::automatic>
+          WordFold Fold = WordFold::automatic,
+          WordProduct Product = kWordProduct>
 void word_x_power_mod(std::array<ulong, static_cast<std::size_t>(Degree)>&
                               power,
                       const ulong* f,
@@ -466,11 +524,11 @@ void word_x_power_mod(std::array<ulong, static_cast<std::size_t>(Degree)>&
             (Fold == WordFold::automatic &&
              count <= word_sparse_fold_limit(Degree));
     if (sparse) {
-        word_x_power_mod_sparse<Degree, Square>(power, negated, terms, count,
-                                                exponent, modulus);
+        word_x_power_mod_sparse<Degree, Square, Product>(
+                power, negated, terms, count, exponent, modulus);
     } else {
-        word_x_power_mod_dense<Degree, Square>(power, negated, exponent,
-                                               modulus);
+        word_x_power_mod_dense<Degree, Square, Product>(power, negated,
+                                                        exponent, modulus);
     }
 }
 

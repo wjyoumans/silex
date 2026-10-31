@@ -11759,7 +11759,8 @@ int test_word_x_power_mod_matches_flint() {
 // word_sparse_fold_limit), and the full density g with every low
 // coefficient q - 1, which reaches the overflow bound of the sums.  The
 // dense fold is the one test_word_x_power_mod_matches_flint compares
-// against FLINT through the dispatch.
+// against FLINT through the dispatch.  The dense and sparse folds also run
+// with the portable high product (WordProduct::portable).
 template <slong Degree>
 void word_folds_agree(const std::vector<ulong>& g,
                       ulong q,
@@ -11770,9 +11771,17 @@ void word_folds_agree(const std::vector<ulong>& g,
     std::array<ulong, static_cast<std::size_t>(Degree)> sparse{};
     std::array<ulong, static_cast<std::size_t>(Degree)> sparse_full{};
     std::array<ulong, static_cast<std::size_t>(Degree)> automatic{};
+    std::array<ulong, static_cast<std::size_t>(Degree)> sparse_portable{};
+    std::array<ulong, static_cast<std::size_t>(Degree)> dense_portable{};
     sd::word_x_power_mod<Degree, sd::WordSquare::symmetric,
                          sd::WordFold::dense>(dense, g.data(), exponent,
                                               modulus);
+    sd::word_x_power_mod<Degree, sd::WordSquare::symmetric,
+                         sd::WordFold::sparse, sd::WordProduct::portable>(
+            sparse_portable, g.data(), exponent, modulus);
+    sd::word_x_power_mod<Degree, sd::WordSquare::symmetric,
+                         sd::WordFold::dense, sd::WordProduct::portable>(
+            dense_portable, g.data(), exponent, modulus);
     sd::word_x_power_mod<Degree, sd::WordSquare::symmetric,
                          sd::WordFold::sparse>(sparse, g.data(), exponent,
                                                modulus);
@@ -11786,6 +11795,8 @@ void word_folds_agree(const std::vector<ulong>& g,
         assert(sparse[i] == dense[i]);
         assert(sparse_full[i] == dense[i]);
         assert(automatic[i] == dense[i]);
+        assert(sparse_portable[i] == dense[i]);
+        assert(dense_portable[i] == dense[i]);
     }
 }
 
@@ -11869,6 +11880,82 @@ int test_word_x_power_mod_folds_agree() {
     return 0;
 }
 
+// floor(a b / 2^64) by schoolbook multiplication on 32-bit halves, the
+// reference for word_high_product.
+ulong reference_high_product(ulong a, ulong b) {
+    const ulong mask = (UWORD(1) << 32) - 1;
+    const ulong a0 = a & mask;
+    const ulong a1 = a >> 32;
+    const ulong b0 = b & mask;
+    const ulong b1 = b >> 32;
+    const ulong low = a0 * b0;
+    const ulong middle_a = a1 * b0;
+    const ulong middle_b = a0 * b1;
+    const ulong carry =
+            ((low >> 32) + (middle_a & mask) + (middle_b & mask)) >> 32;
+    return a1 * b1 + (middle_a >> 32) + (middle_b >> 32) + carry;
+}
+
+// Both forms of the word kernel's high product
+// (word_high_product, residue_field/word_frobenius_internal.hpp): the
+// portable umul_ppmm form always, and the unsigned __int128 form where the
+// compiler provides it (the default kWordProduct there), against a
+// schoolbook reference on edge and random words; and word_reduce in each
+// form against value % n for moduli up to 2^63 and values up to 2^64 - 1.
+int test_word_high_product_forms() {
+    namespace sd = silex::detail;
+    flint_rand_t state;
+    flint_rand_init(state);
+    std::vector<ulong> words = {0,
+                                1,
+                                2,
+                                (UWORD(1) << 32) - 1,
+                                UWORD(1) << 32,
+                                (UWORD(1) << 32) + 1,
+                                UWORD(1) << 63,
+                                UWORD_MAX - 1,
+                                UWORD_MAX};
+    for (int i = 0; i < 200; ++i) {
+        words.push_back(n_randtest(state));
+    }
+    for (ulong a : words) {
+        for (ulong b : words) {
+            const ulong expected = reference_high_product(a, b);
+            assert(sd::word_high_product<sd::WordProduct::portable>(a, b) ==
+                   expected);
+            assert(sd::word_high_product(a, b) == expected);
+#if defined(__SIZEOF_INT128__)
+            assert(sd::word_high_product<sd::WordProduct::wide>(a, b) ==
+                   expected);
+#endif
+        }
+    }
+#if defined(__SIZEOF_INT128__)
+    static_assert(sd::kWordProduct == sd::WordProduct::wide);
+#else
+    static_assert(sd::kWordProduct == sd::WordProduct::portable);
+#endif
+    std::vector<ulong> moduli = {1, 2, 3, (UWORD(1) << 29) - 3,
+                                 (UWORD(1) << 32) + 15, UWORD(1) << 63};
+    for (int i = 0; i < 50; ++i) {
+        moduli.push_back(n_randtest_not_zero(state) >> 1);
+    }
+    for (ulong n : moduli) {
+        if (n == 0) {
+            continue;
+        }
+        const sd::WordModulus modulus = sd::word_modulus(n);
+        for (ulong value : words) {
+            assert(sd::word_reduce<sd::WordProduct::portable>(value,
+                                                              modulus) ==
+                   value % n);
+            assert(sd::word_reduce(value, modulus) == value % n);
+        }
+    }
+    flint_rand_clear(state);
+    return 0;
+}
+
 // The unrolled dense fold of the word kernel
 // (word_x_power_mod_dense_unrolled, residue_field/word_frobenius_internal.hpp)
 // against the loop form with both squares and against FLINT's
@@ -11883,7 +11970,9 @@ int test_word_x_power_mod_folds_agree() {
 // (word_frobenius_sums_fit).  The exponents cover
 // 1, 2, 3, powers of two (no set bit after the leading one), 2^k - 1
 // (every bit set, so every step folds the multiplication by x),
-// (q - 1) / 2, q, random e and 2^64 - 1.
+// (q - 1) / 2, q, random e and 2^64 - 1.  The unrolled and loop forms also
+// run with the portable high product (WordProduct::portable), so that path
+// is checked against FLINT where the default is unsigned __int128.
 template <slong Degree>
 slong test_word_x_power_mod_unrolled_degree(flint_rand_t state) {
     namespace sd = silex::detail;
@@ -11953,8 +12042,17 @@ slong test_word_x_power_mod_unrolled_degree(flint_rand_t state) {
                 std::array<ulong, kDegree> loops;
                 std::array<ulong, kDegree> loops_full;
                 std::array<ulong, kDegree> dispatched;
+                std::array<ulong, kDegree> unrolled_portable;
+                std::array<ulong, kDegree> loops_portable;
                 sd::word_x_power_mod_dense_unrolled<Degree>(
                         unrolled, negated, exponent, modulus);
+                sd::word_x_power_mod_dense_unrolled<
+                        Degree, sd::WordProduct::portable>(
+                        unrolled_portable, negated, exponent, modulus);
+                sd::word_x_power_mod_dense_loops<Degree,
+                                                 sd::WordSquare::symmetric,
+                                                 sd::WordProduct::portable>(
+                        loops_portable, negated, exponent, modulus);
                 sd::word_x_power_mod_dense_loops<Degree,
                                                  sd::WordSquare::symmetric>(
                         loops, negated, exponent, modulus);
@@ -11973,6 +12071,10 @@ slong test_word_x_power_mod_unrolled_degree(flint_rand_t state) {
                     assert(unrolled[i] == loops[i]);
                     assert(unrolled[i] == loops_full[i]);
                     assert(unrolled[i] == dispatched[i]);
+                    assert(unrolled_portable[i] ==
+                           nmod_poly_get_coeff_ui(expected.raw(),
+                                                  static_cast<slong>(i)));
+                    assert(loops_portable[i] == unrolled_portable[i]);
                     assert(unrolled[i] ==
                            nmod_poly_get_coeff_ui(expected.raw(),
                                                   static_cast<slong>(i)));
@@ -18532,6 +18634,7 @@ int main() {
     test_word_x_power_mod_matches_flint();
     test_word_x_power_mod_folds_agree();
     test_word_x_power_mod_unrolled_matches_loops();
+    test_word_high_product_forms();
     test_binomial_x_power_mod_matches_flint();
     test_binomial_roots_mod_prime_matches_flint();
     test_split_quadratic_roots_mod_prime_matches_flint();
