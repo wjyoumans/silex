@@ -96,9 +96,11 @@ bool select_small_field_base(
     }
     // The reference raises the GRH bound to nthideal(n), n the degree
     // (Buchall_param, buch2.c 2.17.3:3823); the requirement floor is
-    // Silex's.
+    // Silex's.  The primes the factor-base probes decomposed are read from
+    // their cache rather than factored again.
     flint::Fmpz nth_ideal;
-    if (!relation_search::nth_ideal_bound(nth_ideal, order, diagnostics)) {
+    if (!relation_search::nth_ideal_bound(nth_ideal, order, diagnostics,
+                                          &decompositions)) {
         return false;
     }
     if (flint::fmpz_cmp(flint::FmpzConstRef(nth_ideal),

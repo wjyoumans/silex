@@ -1,4 +1,5 @@
 #include "class_group/relation_factor_base_plan_internal.hpp"
+#include "factor_base/factor_base_internal.hpp"
 #include "order_unit/class_unit_transaction_internal.hpp"
 #include "test_hook_access.hpp"
 #include "test_support.hpp"
@@ -537,6 +538,55 @@ int test_discriminant_minus_four_plan_uses_floor() {
                    : 1;
 }
 
+// nth_ideal_bound reads the residue degrees of the primes a decomposition
+// cache of the same order holds decomposed instead of factoring them again,
+// and gives the same bound with or without the cache: an empty cache, one
+// filled by a norm-bounded build (every prime decomposed or skipped), one
+// filled by counts (primes the defining-polynomial route covers left as
+// placeholders), and one bound to another order (ignored).
+int test_nth_ideal_bound_seeded_by_decomposition_cache() {
+    const FieldSetup setups[] = {cubic_x3_minus_2(),
+                                 quintic_discriminant_negative_401370255()};
+    const FieldSetup other = imaginary_quadratic_minus_three();
+    for (const FieldSetup& setup : setups) {
+        const silex::Order& order = setup.maximal_order;
+        sflint::Fmpz expected;
+        assert(silex::detail::relation_search::nth_ideal_bound(expected,
+                                                               order));
+        silex::detail::PrimeDecompositionCache empty;
+        silex::detail::PrimeDecompositionCache built;
+        silex::detail::PrimeDecompositionCache counted;
+        silex::detail::PrimeDecompositionCache foreign;
+        sflint::Fmpz bound;
+        sflint::fmpz_set_si(sflint::FmpzRef(bound), 1024);
+        silex::FactorBase base(order);
+        assert(silex::detail::FactorBaseBlockAccess::
+                       build_prime_ideal_norm_bounded_cached(
+                               base, sflint::FmpzConstRef(bound), built));
+        slong count = 0;
+        bool positive = false;
+        assert(silex::detail::FactorBaseBlockAccess::
+                       count_prime_ideal_norm_bounded_cached(
+                               count, positive, order,
+                               sflint::FmpzConstRef(bound), counted));
+        assert(count == base.length());
+        silex::FactorBase other_base(other.maximal_order);
+        assert(silex::detail::FactorBaseBlockAccess::
+                       build_prime_ideal_norm_bounded_cached(
+                               other_base, sflint::FmpzConstRef(bound),
+                               foreign));
+        for (const silex::detail::PrimeDecompositionCache* seed :
+             {&empty, &built, &counted, &foreign}) {
+            sflint::Fmpz seeded;
+            assert(silex::detail::relation_search::nth_ideal_bound(
+                    seeded, order, nullptr, seed));
+            assert(sflint::fmpz_equal(sflint::FmpzConstRef(seeded),
+                                      sflint::FmpzConstRef(expected)));
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -549,7 +599,8 @@ int main() {
                    test_quadratic_nth_suitable_ideal_matches_reference() != 0 ||
                    test_quadratic_working_bound_floor_matches_reference() !=
                            0 ||
-                   test_discriminant_minus_four_plan_uses_floor() != 0
+                   test_discriminant_minus_four_plan_uses_floor() != 0 ||
+                   test_nth_ideal_bound_seeded_by_decomposition_cache() != 0
             ? 1
             : 0;
 }

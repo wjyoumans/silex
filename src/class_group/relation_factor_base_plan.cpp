@@ -8,6 +8,8 @@
 #include <silex/ideal_factorization.hpp>
 #include <silex/signature.hpp>
 
+#include "../factor_base/factor_base_internal.hpp"
+
 #include <flint/ulong_extras.h>
 
 #include <algorithm>
@@ -186,7 +188,46 @@ struct PrimeDegreeCache {
     std::vector<PrimeDegreeCacheEntry> entries;
     flint::Fmpz last_cached_prime;
     flint::Fmpz equation_order_index;
+    // Optional decompositions of the same maximal order from the
+    // norm-bounded factor-base builds (entry k for the k-th rational prime,
+    // see PrimeDecompositionCache), read instead of factoring a prime again.
+    // Only a cache whose entries start at the prime 2 (entries.size() is
+    // then the position of the next prime) may carry one.
+    const PrimeDecompositionCache* seed = nullptr;
 };
+
+// The residue-degree groups of the next prime of `cache` from the
+// decomposition its seed holds for it, when the seed is bound to `order`
+// and holds that prime decomposed (not as a placeholder); false otherwise,
+// with `groups` empty.  The groups are those prime_degree_groups gives: the
+// residue degrees of the prime ideals above p, with multiplicities.
+bool prime_degree_groups_from_seed(std::vector<ResidueDegreeGroup>& groups,
+                                   const PrimeDegreeCache& cache,
+                                   const Order& order) noexcept {
+    groups.clear();
+    const PrimeDecompositionCache* seed = cache.seed;
+    const std::size_t position = cache.entries.size();
+    if (seed == nullptr || position >= seed->decompositions.size() ||
+        position >= seed->skipped_smallest_residue_degree.size() ||
+        seed->skipped_smallest_residue_degree[position] != 0 ||
+        !same_order_parent(&seed->order, &order)) {
+        return false;
+    }
+    const PrimeIdealList& decomposed = seed->decompositions[position];
+    if (decomposed.size() <= 0) {
+        return false;
+    }
+    for (slong i = 0; i < decomposed.size(); ++i) {
+        const PrimeIdeal* prime = decomposed.at(i);
+        if (prime == nullptr ||
+            !push_residue_degree_group(groups, prime->residue_degree())) {
+            groups.clear();
+            return false;
+        }
+    }
+    sort_residue_degree_groups(groups);
+    return true;
+}
 
 bool export_prime_degree_cache(
         ZetaBfResidueDegreeCache& out,
@@ -238,7 +279,10 @@ bool append_next_prime_degree_cache(
         SILEX_PROFILE_SCOPE(
                 diagnostics, DiagnosticsModule::class_group,
                 "class_group.relation_factor_base_plan.prime_decomposition");
-        if (!prime_degree_groups(
+        const bool from_seed = prime_degree_groups_from_seed(
+                entry.groups, cache, order);
+        if (!from_seed &&
+            !prime_degree_groups(
                     entry.groups, order, flint::FmpzConstRef(next_prime),
                     flint::FmpzConstRef(cache.equation_order_index))) {
             return false;
@@ -1145,14 +1189,17 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
 }
 
 // The reference's nthideal (buch2.c 2.17.3:603-637) for `order`, on a
-// prime cache of its own; see nth_ideal_lower_bound.
+// prime cache of its own, reading the residue degrees of a prime from
+// `seed` when it holds the prime decomposed; see nth_ideal_lower_bound.
 bool nth_ideal_bound(flint::Fmpz& out,
                      const Order& order,
-                     const DiagnosticsContext* diagnostics) noexcept {
+                     const DiagnosticsContext* diagnostics,
+                     const PrimeDecompositionCache* seed) noexcept {
     if (order.parent() == nullptr || order.degree() <= 0) {
         return false;
     }
     PrimeDegreeCache prime_cache;
+    prime_cache.seed = seed;
     set_prime_degree_cache_index(prime_cache, order);
     return nth_ideal_lower_bound(out, order, prime_cache, diagnostics);
 }

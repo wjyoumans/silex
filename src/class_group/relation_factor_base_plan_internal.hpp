@@ -9,6 +9,8 @@
 
 namespace silex::detail {
 
+struct PrimeDecompositionCache;
+
 class TestHookAccess;
 
 struct RelationFactorBasePlan {
@@ -77,10 +79,14 @@ bool quadratic_working_bound_floor(slong& out,
 // The reference's nthideal(N) for `order` of degree N (buch2.c
 // 2.17.3:603-637), with its grouped in-place update, which is not in
 // general the norm of the N-th smallest non-inert prime ideal; 1 when
-// N = 1.  The proven factor-base plan uses the same computation.
+// N = 1.  The proven factor-base plan uses the same computation.  `seed`,
+// when given, is a decomposition cache of `order` (PrimeDecompositionCache)
+// whose decomposed primes are read instead of factored again; the bound is
+// the same with or without it.
 bool nth_ideal_bound(flint::Fmpz& out,
                      const Order& order,
-                     const DiagnosticsContext* diagnostics = nullptr) noexcept;
+                     const DiagnosticsContext* diagnostics = nullptr,
+                     const PrimeDecompositionCache* seed = nullptr) noexcept;
 
 }  // namespace relation_search
 
