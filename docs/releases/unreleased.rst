@@ -4210,6 +4210,20 @@ Changed
   largest increase is 0.40% (``pure_x4_minus_7``).  No timing has been
   measured.
 
+- ``fmpz_smat::HnfContext`` no longer rebuilds its sparse basis copy, its
+  sparse HNF rows and its modular rank state each time its HNF is replaced
+  (a refining dependent row, or a new relation-module checkpoint).  Each copy
+  is built from the stored HNF the first time it is needed; a checkpoint that
+  is only read never builds them.  Values are unchanged: instance JSON, with
+  timing keys removed, is identical on the 184 ``grh`` and 67 ``proven``
+  corpus rows.  Cold callgrind Ir of the ``grh`` class/unit transaction (busy
+  machine) drops by 7.5% on ``real_quadratic_d10000000005``, 5.2% on
+  ``real_quadratic_d1000000000009`` and 0.74% summed over the ``grh`` corpus;
+  no row rises by more than 0.12%.  No timing has been measured.  The
+  profiling scope of the modular rank rebuild is now
+  ``fmpz_smat.hnf_context.materialize_mod_rank`` (previously
+  ``fmpz_smat.hnf_context.replace_hnf.mod_rank``).
+
 Fixed
 -----
 
