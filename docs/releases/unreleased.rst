@@ -261,12 +261,12 @@ Changed
 - The torsion-redundant ``alpha beta`` pair test of the entry above now also
   runs in the initial relation search of a ``grh`` class/unit request, on
   fields of degree at most 3: a relation whose exponent row is a stored row
-  plus or minus a one-prime row, with a root-of-unity quotient, is dropped
+  plus or minus a stored single-prime row, with a root-of-unity quotient, is dropped
   before it is stored.  Class groups, units, the regulator midpoint and the
   certification labels are identical on 183 compared ``grh`` rows
   (``cyclotomic_real_163_deg81`` times out before and after), and identical
   on 178 compared ``proven`` rows.  35 ``grh`` rows change bookkeeping
-  fields only: ``skipped_dependent_relation_count``, ``relation_count``,
+  fields and, on one row, proof-record metadata: ``skipped_dependent_relation_count``, ``relation_count``,
   ``relation_kernel_unit_count`` and ``relation_sources``, and
   ``unit_group.regulator_radius`` on ``simplest_cubic_a1``,
   ``simplest_cubic_a5``, ``simplest_cubic_a6``, ``simplest_cubic_a10`` and

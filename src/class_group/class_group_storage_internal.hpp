@@ -606,7 +606,8 @@ struct ClassGroupContextStorage {
     flint::FmpzMat* generator_relation_row_capture = nullptr;
     bool generator_relation_row_captured = false;
     // Set while extend_tentative_relations_ refills the relations of a
-    // context that already has a presentation for the grh class/unit loop
+    // context that already has a presentation, and during the initial
+    // search of a grh class/unit transaction, for the grh class/unit loop
     // (ClassGroupRelationOptions::refill_pair_torsion_skip).  On fields of
     // degree at most 3 the keep_nonduplicate append then drops a relation
     // that is a stored row plus or minus a stored single-prime row with a
@@ -1011,7 +1012,8 @@ public:
         return true;
     }
 
-    // Marks or clears the refill phase of extend_tentative_relations_, which
+    // Marks or clears the refill phase of extend_tentative_relations_ (the
+    // grh initial search sets the same mark), which
     // turns on the keep_nonduplicate append's torsion-redundant pair test on
     // fields of degree at most 3.  White-box hook for that test.
     static bool set_refill_relation_phase(ClassGroupContext& context,
