@@ -414,6 +414,18 @@ public:
         ComputeTestSeams::finish_refinement_growth_disabled_.store(
                 on, std::memory_order_relaxed);
     }
+    // The next `count` proven prepass random-relation refinements that grow
+    // their batch skip their random pass, as a pass that finds no relation
+    // would.  Skips no invariant: such a pass is a possible search outcome,
+    // and every finish check still runs.
+    static void set_finish_refinement_empty_passes(slong count) noexcept {
+        ComputeTestSeams::finish_refinement_empty_passes_.store(
+                count, std::memory_order_relaxed);
+    }
+    static slong finish_refinement_empty_passes() noexcept {
+        return ComputeTestSeams::finish_refinement_empty_passes_.load(
+                std::memory_order_relaxed);
+    }
 
     // Sets the failure injected into every later run of FLINT's certified
     // first LLL phase (CertifiedLllTestSeams, lat/certified_lll_internal.hpp),

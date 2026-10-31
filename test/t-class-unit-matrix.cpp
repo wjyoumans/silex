@@ -3498,6 +3498,52 @@ int test_proven_finish_refinement_growth() {
     return 0;
 }
 
+// A proven prepass random-relation refinement that grows its batch and finds
+// no relation (TestHookAccess::set_finish_refinement_empty_passes) ends the
+// prepass, as a reference refinement that finds no relation does, and the
+// computation fails without publishing.  Only the grown surplus is dropped,
+// so the scheduler's unmet request stays; dropping that request too would
+// send the prepass back to the same failed finish check with the same
+// random search.  x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10)
+// reaches a growing refinement after four failed finish checks.
+int test_proven_finish_refinement_empty_pass() {
+    namespace detail = silex::detail;
+    using detail::TestHookAccess;
+    const slong t10[] = {1, 10, -6, -10};
+    FieldSetup setup = setup_from_coefficients(t10, 4);
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::proven)) {
+        std::cerr << "proven finish refinement empty pass: options "
+                     "unavailable\n";
+        return 1;
+    }
+    TestHookAccess::set_finish_refinement_empty_passes(1);
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    const bool published = detail::compute_class_unit_transaction(
+            units, class_group, setup.maximal_order,
+            sflint::FmpzConstRef(factor_base_bound), options, 128, audit);
+    const slong left = TestHookAccess::finish_refinement_empty_passes();
+    TestHookAccess::set_finish_refinement_empty_passes(0);
+    if (left != 0) {
+        std::cerr << "proven finish refinement empty pass: t = 10 never "
+                     "reached a growing refinement\n";
+        return 1;
+    }
+    if (published || audit.final_result_published) {
+        std::cerr << "proven finish refinement empty pass: t = 10 published "
+                     "after a growing refinement that found no relation ("
+                  << class_group.relation_count()
+                  << " relations); the prepass should end there\n";
+        return 1;
+    }
+    return 0;
+}
+
 // The grh small-field attempt's limit on rank-neutral relations left out of
 // its relation budget (grh_small_field_rank_neutral_relation_limit,
 // ClassGroupRelationSearchAccess::note_uncapped_rank_neutral_relation).  The
@@ -4698,6 +4744,7 @@ int main() {
     status |= test_grh_small_field_galois_image_retry();
     status |= test_grh_rank_stall_refill_growth();
     status |= test_proven_finish_refinement_growth();
+    status |= test_proven_finish_refinement_empty_pass();
     status |= test_grh_small_field_rank_neutral_relation_limit();
     status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_real_quadratic_h_gt_one_proven_saturation();

@@ -320,6 +320,23 @@ public:
                 std::memory_order_relaxed);
     }
 
+    // run_relation_production_prepass_route_: while positive, the next
+    // random-relation refinement that grows its batch
+    // (next_finish_refinement_batch) does not run its random pass, as if it
+    // found no relation, and the count drops by one.  Read once per growing
+    // refinement.
+    static bool take_finish_refinement_empty_pass() noexcept {
+        slong remaining =
+                finish_refinement_empty_passes_.load(std::memory_order_relaxed);
+        while (remaining > 0) {
+            if (finish_refinement_empty_passes_.compare_exchange_weak(
+                        remaining, remaining - 1, std::memory_order_relaxed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 private:
     friend class TestHookAccess;
     inline static std::atomic<slong>
@@ -342,6 +359,7 @@ private:
     inline static std::atomic<bool> grh_small_field_attempt_skipped_{false};
     inline static std::atomic<bool> rank_stall_refill_growth_disabled_{false};
     inline static std::atomic<bool> finish_refinement_growth_disabled_{false};
+    inline static std::atomic<slong> finish_refinement_empty_passes_{0};
     inline static std::atomic<unsigned long>
             grh_minimum_base_deferred_builds_{0};
 };

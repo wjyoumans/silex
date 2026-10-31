@@ -489,6 +489,8 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         ++route_state.done_small;
                     }
                     if (!small_norm_refinement_attempted) {
+                        const slong scheduler_target =
+                                cache.target_relation_count;
                         if (finish_refinement_grows) {
                             finish_refinement_batch =
                                     detail::next_finish_refinement_batch(
@@ -508,22 +510,28 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                                 active_diagnostics,
                                 DiagnosticsModule::class_group,
                                 "class_group.contract_analytic_refinement");
-                        prepass_ok = collect_random_relations(
-                                *this, order, &norm_prefilter,
-                                cache.target_relation_count,
-                                relation_kernel_units_target, options,
-                                cache, subfactor_base_schedule, route_state,
-                                false, false,
-                                active_diagnostics);
-                    }
-                    // A grown target the refinement did not reach is
-                    // dropped, as after small_norm, so the next need comes
-                    // from the rank and unit deficits: the random pass makes
-                    // one pass over its candidates and would otherwise keep
-                    // asking for the unmet surplus.
-                    if (finish_refinement_grows &&
-                        relation_count() < cache.target_relation_count) {
-                        cache.target_relation_count = relation_count();
+                        if (!(finish_refinement_grows &&
+                              detail::ComputeTestSeams::
+                                      take_finish_refinement_empty_pass())) {
+                            prepass_ok = collect_random_relations(
+                                    *this, order, &norm_prefilter,
+                                    cache.target_relation_count,
+                                    relation_kernel_units_target, options,
+                                    cache, subfactor_base_schedule,
+                                    route_state, false, false,
+                                    active_diagnostics);
+                        }
+                        // Drop only the grown surplus the refinement did not
+                        // reach, so the next check is asked for when the
+                        // scheduler's own request is met, as after a
+                        // reference refinement.  A scheduler request left
+                        // unmet stays, so a refinement that adds nothing
+                        // ends the prepass as the reference request does.
+                        if (finish_refinement_grows &&
+                            relation_count() < cache.target_relation_count) {
+                            cache.target_relation_count = max_slong_value(
+                                    relation_count(), scheduler_target);
+                        }
                     }
                     if (prepass_ok && compute_need(need_decision)) {
                         update_need(need_decision);
