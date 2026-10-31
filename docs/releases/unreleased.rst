@@ -146,8 +146,8 @@ Added
 Changed
 -------
 - The ``grh`` class/unit computation also grows its relation refill after
-  refills whose unit extraction leaves the unit group below full rank
-  (unit rank above zero): from the fourth such round on, the next refill
+  refill rounds that end without a full-rank unit candidate, including
+  rounds that skip unit extraction (unit rank above zero): from the fourth such round on, the next refill
   asks for twice the previous target, at least 4 and at most 8 relations
   (Silex's own rule, not a PARI or Hecke one).  Rows that reach full unit
   rank within three such rounds are unchanged.  Class groups, statuses,

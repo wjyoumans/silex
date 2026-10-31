@@ -5121,7 +5121,8 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
     bool have_previous_refill_bound = false;
     bool previous_refill_class_unchanged = false;
     slong repeated_refill_rounds = 0;
-    // grh refill rounds that ended with the unit group below full rank, and
+    // grh refill rounds that ended without a full-rank unit candidate
+    // (including rounds that skip unit extraction), and
     // the target of the previous refill
     // (detail::stalled_unit_relation_refill_target).
     slong rank_stalled_refill_rounds = 0;
@@ -5502,8 +5503,8 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
         }
         relation_refill_target = detail::next_relation_refill_target(
                 relation_refill_target, repeated_refill_rounds);
-        // A round whose unit extraction left the unit group below full rank
-        // also grows the refill from the
+        // A round that ends without a full-rank unit candidate (including
+        // one that skips unit extraction) also grows the refill from the
         // detail::kRelationRefillRankStallStart-th such round on.
         if (options.requested_certification == CertificationMode::grh &&
             rank > 0 && !candidate_units_ready &&

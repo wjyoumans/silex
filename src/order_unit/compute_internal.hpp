@@ -91,16 +91,16 @@ inline slong next_relation_refill_target(slong current,
     return current > WORD_MAX / 2 ? WORD_MAX : 2 * current;
 }
 
-// grh refill rounds whose unit extraction left the unit group below full
-// rank (unit rank > 0) after which the refill target also grows
+// grh refill rounds that end without a full-rank unit candidate, including
+// rounds that skip unit extraction (unit rank > 0), after which the refill target also grows
 // (stalled_unit_relation_refill_target), and the target that growth stops
 // at.
 inline constexpr slong kRelationRefillRankStallStart = 4;
 inline constexpr slong kRelationRefillRankStallCap = 8;
 
 // The refill target of the next grh class/unit loop slice once
-// `rank_stalls` refill rounds, counting the one just run, ended with the
-// unit group below full rank: `current` (next_relation_refill_target)
+// `rank_stalls` refill rounds, counting the one just run, ended without a
+// full-rank unit candidate: `current` (next_relation_refill_target)
 // before the kRelationRefillRankStallStart-th such round, and from then on
 // at least twice `previous`, the target of the previous slice (at least
 // kRelationRefillInitial), up to kRelationRefillRankStallCap; a larger
