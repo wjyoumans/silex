@@ -16809,9 +16809,8 @@ int test_grh_small_field_base_used_on_degree_three() {
 // requirement 3, so the base has the six prime ideals of norm at most 23,
 // against 22 at the minimum-size bound 88; the transaction publishes on it
 // with the generation record of the minimum-size base (verified to the
-// requirement 3).  A field of degree 8 (the inclusive edge of the gate),
-// x^8 - x^7 + x^5 - x^4 + x^3 - x + 1 (the 15th cyclotomic field), is
-// selected too; a field of degree 9, x^9 - x - 1, is not.
+// requirement 3).  A field of degree 8, x^8 - x^7 + x^5 - x^4 + x^3 - x +
+// 1 (the 15th cyclotomic field), is selected too.
 // Oracle for the asserted values: GP 2.17 (the reference LIMC),
 // setdebug("bnf",1); bnfinit(x^4 - 10*x^2 + 1) prints LIMC = 23, and the
 // ideal counts 6 (norm <= 23) and 22 (norm <= 88) agree with idealprimedec.
@@ -16849,11 +16848,61 @@ int test_grh_small_field_base_used_up_to_degree_eight() {
     grh_bounds({1, -1, 0, 1, -1, 1, 0, -1, 1}, minimum_bound, grh_bound,
                octic_small_field);
     assert(octic_small_field.selected);
+    return 0;
+}
 
-    silex::detail::GrhSmallFieldBase nonic_small_field;
-    grh_bounds({-1, -1, 0, 0, 0, 0, 0, 0, 0, 1}, minimum_bound, grh_bound,
-               nonic_small_field);
-    assert(!nonic_small_field.selected);
+// The small-field base is tried up to degree 12 (kGrhSmallFieldMaxDegree).
+// x^9 - x - 1 (h = 1, signature (1, 4), unit rank 4): the GRH bound 17 is
+// raised to the reference's nthideal(9) = 41, above the generation
+// requirement 9, so the base has the 11 prime ideals of norm at most 41,
+// against 27 at the minimum-size bound 136; the transaction publishes on it
+// with the generation record of the minimum-size base (verified to the
+// requirement 9).  A field of degree 12 (the inclusive edge of the gate),
+// x^12 - x - 1, is selected too; a field of degree 13, x^13 - x - 1, is
+// not.
+// Oracle for the asserted values: GP 2.17 (the reference LIMC),
+// setdebug("bnf",1); bnfinit(x^9 - x - 1) prints LIMC2 = 17 and
+// LIMC = 41, KC = 11, and idealprimedec gives 27 prime ideals of norm at
+// most 136.
+int test_grh_small_field_base_used_up_to_degree_twelve() {
+    const std::vector<slong> nonic = {-1, -1, 0, 0, 0, 0, 0, 0, 0, 1};
+    sflint::Fmpz minimum_bound;
+    sflint::Fmpz grh_bound;
+    silex::detail::GrhSmallFieldBase small_field;
+    grh_bounds(nonic, minimum_bound, grh_bound, small_field);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 136));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(grh_bound), 17));
+    assert(small_field.selected);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 41));
+    assert(small_field.base.length() == 11);
+    assert(small_field.fallback_base_length == 27);
+    assert(small_field.have_requirement);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(small_field.requirement), 9));
+
+    const TransactionRun run = run_transaction(
+            nonic, silex::CertificationMode::grh, 5000, 500);
+    assert(run.ok && run.audit.final_result_published);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    run.audit.policy.selected_factor_base_bound),
+            41));
+    assert(sflint::fmpz_is_one(sflint::FmpzConstRef(run.class_order)));
+    assert(run.invariants.empty());
+    assert(run.free_rank == 4);
+    assert(run.generation_status == silex::ProofState::verified);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
+                                 9));
+
+    silex::detail::GrhSmallFieldBase duodecic_small_field;
+    grh_bounds({-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, minimum_bound,
+               grh_bound, duodecic_small_field);
+    assert(duodecic_small_field.selected);
+
+    silex::detail::GrhSmallFieldBase tridecic_small_field;
+    grh_bounds({-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, minimum_bound,
+               grh_bound, tridecic_small_field);
+    assert(!tridecic_small_field.selected);
     return 0;
 }
 
@@ -18755,6 +18804,7 @@ int main() {
     test_grh_unit_rank_precheck_wrong_deficit_costs_one_extension();
     test_grh_small_field_base_used_on_degree_three();
     test_grh_small_field_base_used_up_to_degree_eight();
+    test_grh_small_field_base_used_up_to_degree_twelve();
     test_grh_small_field_fallback_keeps_results();
     test_grh_small_field_forced_fallback_builds_minimum_base();
     test_grh_small_field_base_floored_at_generation_requirement();

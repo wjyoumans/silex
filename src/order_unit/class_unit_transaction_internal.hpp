@@ -349,11 +349,16 @@ bool native_hnf_unit_strategy_for_signature(
         slong degree,
         slong unit_rank) noexcept;
 // Largest degree on which a grh transaction first tries the small-field
-// factor base (GrhSmallFieldBase).
-inline constexpr slong kGrhSmallFieldMaxDegree = 8;
+// factor base (GrhSmallFieldBase).  Silex's limit, not the reference's,
+// widened from 8 after a measured gate on the 20 degree 9 to 12 grh corpus
+// rows: the callgrind Ir of compute_class_unit_transaction fell 13.10% in
+// total, 17 rows publish on a smaller base and none falls back, three are
+// 2.6% to 4.3% slower, and class groups, regulator midpoints and
+// certification labels are unchanged on all 184 rows measured.
+inline constexpr slong kGrhSmallFieldMaxDegree = 12;
 
 // The factor base of the first attempt of a grh class/unit transaction on a
-// field of degree 2 to 8 (kGrhSmallFieldMaxDegree): the reference's
+// field of degree 2 to 12 (kGrhSmallFieldMaxDegree): the reference's
 // factor-base size rule (Buchall_param, buch2.c 2.17.3:3810-3823: the GRH
 // bound LIMC2, raised to nthideal of the degree, :603-637), with no minimum
 // ideal count, floored at the proven generation requirement when that
