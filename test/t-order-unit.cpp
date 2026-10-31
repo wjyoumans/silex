@@ -17225,6 +17225,69 @@ int test_grh_continuation_without_relation_progress_fails_closed() {
     return 0;
 }
 
+// The grh unit-rank precheck (relation_unit_rank_short) only skips work:
+// a deficit it reports wrongly costs a relation extension and leaves the
+// class group, regulator and unit rank unchanged.  x^4 - 2 (signature
+// (2, 1), unit rank 2, trivial class group) runs the precheck once, finds
+// the relations at full rank and publishes from that round's extraction.
+// With the first precheck forced short, that extraction is skipped and the
+// next round's extraction publishes.  With the extension after the skipped
+// round also appending nothing, the relation-search stall exit runs the
+// skipped extraction late (on the same relations) and publishes from it.
+int test_grh_unit_rank_precheck_wrong_deficit_costs_one_extension() {
+    using silex::detail::TestHookAccess;
+    const std::vector<slong> quartic = {-2, 0, 0, 0, 1};
+    auto same_result = [](const TransactionRun& run,
+                          const TransactionRun& natural) {
+        return run.ok && run.audit.final_result_published &&
+               run.free_rank == natural.free_rank &&
+               run.invariants == natural.invariants &&
+               sflint::fmpz_equal(sflint::FmpzConstRef(run.class_order),
+                                  sflint::FmpzConstRef(natural.class_order)) &&
+               run.class_group_certification ==
+                       natural.class_group_certification &&
+               run.regulator.has_value() &&
+               arb_overlaps(run.regulator->raw(),
+                            natural.regulator->raw()) != 0;
+    };
+
+    unsigned long skips = TestHookAccess::unit_rank_precheck_skips();
+    unsigned long late = TestHookAccess::unit_rank_precheck_late_extractions();
+    const TransactionRun natural = run_transaction(
+            quartic, silex::CertificationMode::grh, 5000, 500);
+    assert(natural.ok && natural.audit.final_result_published);
+    assert(natural.free_rank == 2 && natural.regulator.has_value());
+    assert(TestHookAccess::unit_rank_precheck_skips() == skips);
+    assert(TestHookAccess::unit_rank_precheck_late_extractions() == late);
+
+    TestHookAccess::set_forced_unit_rank_precheck_short(1);
+    const TransactionRun forced = run_transaction(
+            quartic, silex::CertificationMode::grh, 5000, 500);
+    TestHookAccess::set_forced_unit_rank_precheck_short(0);
+    assert(same_result(forced, natural));
+    assert(TestHookAccess::unit_rank_precheck_skips() == skips + 1);
+    assert(TestHookAccess::unit_rank_precheck_late_extractions() == late);
+
+    TestHookAccess::set_forced_unit_rank_precheck_short(1);
+    TestHookAccess::set_continuation_appends_nothing(true);
+    const TransactionRun stalled = run_transaction(
+            quartic, silex::CertificationMode::grh, 5000, 500);
+    TestHookAccess::set_continuation_appends_nothing(false);
+    TestHookAccess::set_forced_unit_rank_precheck_short(0);
+    assert(same_result(stalled, natural));
+    assert(TestHookAccess::unit_rank_precheck_skips() == skips + 2);
+    assert(TestHookAccess::unit_rank_precheck_late_extractions() == late + 1);
+
+    // With the precheck off the round extracts as without it.
+    TestHookAccess::set_unit_rank_precheck_disabled(true);
+    const TransactionRun disabled = run_transaction(
+            quartic, silex::CertificationMode::grh, 5000, 500);
+    TestHookAccess::set_unit_rank_precheck_disabled(false);
+    assert(same_result(disabled, natural));
+    assert(TestHookAccess::unit_rank_precheck_skips() == skips + 2);
+    return 0;
+}
+
 // Under a grh request, when the outer iteration has just built the units
 // from the class context, the validation loop does not rebuild them while
 // that class context is unchanged: reference _class_unit_group (Clgp.jl)
@@ -18678,6 +18741,7 @@ int main() {
     test_grh_runs_deferred_saturation_when_extension_appends_nothing();
     test_compute_failure_records_validation_outcome_only_when_it_ran();
     test_grh_continuation_without_relation_progress_fails_closed();
+    test_grh_unit_rank_precheck_wrong_deficit_costs_one_extension();
     test_grh_small_field_base_used_on_degree_three();
     test_grh_small_field_base_used_up_to_degree_eight();
     test_grh_small_field_fallback_keeps_results();

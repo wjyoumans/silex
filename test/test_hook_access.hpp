@@ -404,6 +404,32 @@ public:
         ComputeTestSeams::rank_stall_refill_growth_disabled_.store(
                 on, std::memory_order_relaxed);
     }
+    // While on, the grh class/unit loop runs no unit-rank precheck
+    // (relation_unit_rank_short), so every round runs its unit extraction.
+    static void set_unit_rank_precheck_disabled(bool on) noexcept {
+        ComputeTestSeams::unit_rank_precheck_disabled_.store(
+                on, std::memory_order_relaxed);
+    }
+    // The next `count` grh rounds that would run the unit-rank precheck
+    // report a rank deficit without computing it, so their unit extraction
+    // is skipped.  Skips no invariant: a skipped extraction runs late before
+    // a relation-search stall exit, and every later round extracts as
+    // usual.
+    static void set_forced_unit_rank_precheck_short(slong count) noexcept {
+        ComputeTestSeams::forced_unit_rank_precheck_short_.store(
+                count, std::memory_order_relaxed);
+    }
+    // Unit extractions the precheck skipped, and skipped extractions run
+    // late at a relation-search stall exit, since the process started.
+    // Read-only.
+    static unsigned long unit_rank_precheck_skips() noexcept {
+        return ComputeTestSeams::unit_rank_precheck_skips_.load(
+                std::memory_order_relaxed);
+    }
+    static unsigned long unit_rank_precheck_late_extractions() noexcept {
+        return ComputeTestSeams::unit_rank_precheck_late_extractions_.load(
+                std::memory_order_relaxed);
+    }
     // While on, a proven prepass random-relation refinement after
     // kFinishRefinementStallStart failed analytic finish checks keeps the
     // scheduler's relation target instead of growing it
