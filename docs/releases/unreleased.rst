@@ -240,6 +240,19 @@ Changed
   12.7% fewer, ``cyclotomic_72_phi24`` 9.7% fewer and
   ``cyclotomic_52_phi24`` 6.3% fewer.  No measured row has more
   instructions.
+- The shared square-and-multiply chains of the compact-representation
+  evaluation, and the product that combines them, divide each product
+  by the auxiliary-prime modulus with a precomputed inverse of the
+  reversed modulus (FLINT's ``fmpz_mod_poly_mulmod_preinv``), computed
+  once per prime, instead of recomputing that inverse in every division.
+  The remainder is unique, so results and rejected primes are unchanged.
+  Outputs and profile call counts are identical on the 166 ``proven``
+  corpus rows that finish within 300 s on both builds and on
+  ``cyclotomic_real_163_deg81``.  Callgrind
+  instruction counts of the whole run, ``proven`` mode (no timing):
+  ``cyclotomic_35_phi24`` 7.2% fewer, ``cyclotomic_39_phi24`` 6.3% fewer,
+  ``cyclotomic_84_phi24`` 4.2% fewer, ``cyclotomic_45_phi24`` 3.8% fewer
+  and ``cyclotomic_25_phi20`` 1.0% fewer.
 - The degree-one saturation candidate search computes the index of the
   equation order in the order once per auxiliary-prime scan instead of rebuilding
   the equation order for every candidate prime.  The same auxiliary primes
