@@ -50,11 +50,15 @@ struct RelationUnitCandidateBatchState {
     ulong random_state = UWORD(0x9e3779b97f4a7c15);
     // Dixon setup of the last transposed relation basis solved by
     // unit_candidate_witnesses: the basis, the prime FLINT's
-    // fmpz_mat_find_good_prime_and_invert chose for it (0 when nothing is
-    // cached), and the inverse modulo that prime.  A call whose basis equals
-    // the cached one reuses them; any other basis replaces the entry.
+    // fmpz_mat_find_good_prime_and_invert would choose for it (0 when
+    // nothing is cached), and the LU factorization of the basis modulo that
+    // prime as nmod_mat_lu leaves it: P * basis = L * U with L unit lower
+    // and U upper triangular, both packed in dixon_lu, and row i of
+    // P * basis equal to row dixon_perm[i] of the basis.  A call whose basis
+    // equals the cached one reuses them; any other basis replaces the entry.
     flint::FmpzMat dixon_basis{0, 0};
-    flint::NmodMat dixon_inverse{0, 0, 2};
+    flint::NmodMat dixon_lu{0, 0, 2};
+    std::vector<slong> dixon_perm;
     ulong dixon_prime = 0;
 };
 

@@ -2468,11 +2468,81 @@ int test_unit_candidate_kernel_lll_matches_fmpz_lll() {
     return 0;
 }
 
+// The Dixon cache in `state` holds the prime FLINT's
+// fmpz_mat_find_good_prime_and_invert picks for `basis` (with the
+// denominator bound of `basis` and `rhs`, as fmpq_mat_solve_fmpz_mat_dixon
+// passes it), a permutation P, and LU factors of P * basis modulo that
+// prime: L unit lower and U upper triangular, packed as nmod_mat_lu leaves
+// them, with L * U = P * basis and nonzero diagonal of U.
+bool dixon_cache_matches_flint(
+        const silex::detail::RelationUnitCandidateBatchState& state,
+        const sflint::FmpzMat& basis, const sflint::FmpzMat& rhs) {
+    const slong n = ::fmpz_mat_nrows(basis.raw());
+    sflint::Fmpz numerator_bound;
+    sflint::Fmpz denominator_bound;
+    ::fmpz_mat_solve_bound(numerator_bound.raw(), denominator_bound.raw(),
+                           basis.raw(), rhs.raw());
+    sflint::NmodMat inverse(n, n, 2);
+    const ulong prime = ::fmpz_mat_find_good_prime_and_invert(
+            inverse.raw(), basis.raw(), denominator_bound.raw());
+    if (prime == 0 || state.dixon_prime != prime ||
+        state.dixon_lu.raw()->mod.n != prime ||
+        ::nmod_mat_nrows(state.dixon_lu.raw()) != n ||
+        ::nmod_mat_ncols(state.dixon_lu.raw()) != n ||
+        static_cast<slong>(state.dixon_perm.size()) != n) {
+        return false;
+    }
+    std::vector<char> seen(static_cast<std::size_t>(n), 0);
+    for (const slong row : state.dixon_perm) {
+        if (row < 0 || row >= n || seen[static_cast<std::size_t>(row)] != 0) {
+            return false;
+        }
+        seen[static_cast<std::size_t>(row)] = 1;
+    }
+    sflint::NmodMat lower(n, n, prime);
+    sflint::NmodMat upper(n, n, prime);
+    for (slong i = 0; i < n; ++i) {
+        for (slong j = 0; j < n; ++j) {
+            const ulong entry =
+                    ::nmod_mat_get_entry(state.dixon_lu.raw(), i, j);
+            if (j < i) {
+                ::nmod_mat_set_entry(lower.raw(), i, j, entry);
+            } else {
+                ::nmod_mat_set_entry(upper.raw(), i, j, entry);
+            }
+        }
+        ::nmod_mat_set_entry(lower.raw(), i, i, 1);
+        if (::nmod_mat_get_entry(upper.raw(), i, i) == 0) {
+            return false;
+        }
+    }
+    sflint::NmodMat product(n, n, prime);
+    if (n > 0) {
+        ::nmod_mat_mul(product.raw(), lower.raw(), upper.raw());
+    }
+    sflint::NmodMat permuted(n, n, prime);
+    for (slong i = 0; i < n; ++i) {
+        for (slong j = 0; j < n; ++j) {
+            ::nmod_mat_set_entry(
+                    permuted.raw(), i, j,
+                    ::fmpz_get_nmod(
+                            ::fmpz_mat_entry(
+                                    basis.raw(),
+                                    state.dixon_perm[static_cast<std::size_t>(
+                                            i)],
+                                    j),
+                            permuted.raw()->mod));
+        }
+    }
+    return ::nmod_mat_equal(product.raw(), permuted.raw()) != 0;
+}
+
 // solve_unit_candidate_system returns what fmpz_mat_solve_dixon_den
-// returns, fills the Dixon cache on the first basis, keeps it while the
-// basis is unchanged, replaces it for a new basis, reaches the final
-// reconstruction past the modulus bound, fails on a corrupted cached
-// inverse, and reports a singular basis without caching it.
+// returns, fills the Dixon cache (FLINT's good prime and LU factors of the
+// basis modulo it) on the first basis, keeps it while the basis is
+// unchanged, replaces it for a new basis, reaches the final reconstruction
+// past the modulus bound, fails on corrupted cached LU factors, and reports
+// a singular basis without caching it.
 bool unit_candidate_system_matches_flint(
         silex::detail::RelationUnitCandidateBatchState& state,
         const sflint::FmpzMat& basis, const sflint::FmpzMat& rhs,
@@ -2495,7 +2565,8 @@ bool unit_candidate_system_matches_flint(
     return ::fmpz_mat_equal(actual.raw(), expected.raw()) != 0 &&
            ::fmpz_equal(actual_den.raw(), expected_den.raw()) != 0 &&
            state.dixon_prime != 0 &&
-           ::fmpz_mat_equal(state.dixon_basis.raw(), basis.raw()) != 0;
+           ::fmpz_mat_equal(state.dixon_basis.raw(), basis.raw()) != 0 &&
+           dixon_cache_matches_flint(state, basis, rhs);
 }
 
 void fill_random(sflint::FmpzMat& matrix, ::flint_rand_t state,
@@ -2541,19 +2612,20 @@ int test_unit_candidate_system_dixon_cache() {
             assert(unit_candidate_system_matches_flint(state, basis, rhs));
 #endif
             const ulong prime = state.dixon_prime;
-            const ulong* const inverse_entries =
-                    state.dixon_inverse.raw()->entries;
+            const ulong* const lu_entries = state.dixon_lu.raw()->entries;
+            const slong* const perm_entries = state.dixon_perm.data();
 
-            // Unchanged basis, new right-hand side: the cache is reused.  A
-            // recomputed inverse is a new allocation swapped in while the
-            // old one is still live, so an unchanged entries pointer shows
-            // the cached inverse was kept.
+            // Unchanged basis, new right-hand side: the cache is reused.
+            // Recomputed factors are new allocations swapped in while the
+            // old ones are still live, so unchanged entries pointers show
+            // the cached LU factors and permutation were kept.
             sflint::FmpzMat other_rhs(n, 5);
             fill_random(other_rhs, random, b + 7);
             assert(unit_candidate_system_matches_flint(state, basis,
                                                        other_rhs));
             assert(state.dixon_prime == prime);
-            assert(state.dixon_inverse.raw()->entries == inverse_entries);
+            assert(state.dixon_lu.raw()->entries == lu_entries);
+            assert(state.dixon_perm.data() == perm_entries);
 
             // A new basis replaces the cached entry.
             sflint::FmpzMat next(n, n);
@@ -2607,13 +2679,15 @@ int test_unit_candidate_system_dixon_cache() {
 #endif
     }
 
-    // A corrupted cached inverse is a detected failure.  With one entry of
-    // the cached inverse changed, a wrong digit makes every
-    // reconstruction fail the exact check, and the lifting runs to the final
-    // reconstruction past the modulus bound.  FLINT returns that
-    // reconstruction unchecked, and for a 1 x 1 system it often succeeds
-    // with a wrong value; here it is checked exactly, so every corrupted
-    // solve fails, while the restored cache gives FLINT's answer again.
+    // Corrupted cached LU factors are a detected failure.  With one entry of
+    // the cached factors changed (a diagonal entry of U never to zero, so
+    // the factors stay invertible), they factor another matrix, a wrong
+    // digit makes every reconstruction fail the exact check, and the
+    // lifting runs to the final reconstruction past the modulus bound.
+    // FLINT returns that reconstruction unchecked, and for a 1 x 1 system
+    // it often succeeds with a wrong value; here it is checked exactly, so
+    // every corrupted solve fails, while the restored cache gives FLINT's
+    // answer again.
     for (const slong n : {1, 6}) {
         const slong cols = n == 1 ? 1 : 3;
         sflint::FmpzMat basis(n, n);
@@ -2628,16 +2702,19 @@ int test_unit_candidate_system_dixon_cache() {
         assert(unit_candidate_system_matches_flint(state, basis, rhs));
         const ulong prime = state.dixon_prime;
         sflint::NmodMat good(n, n, prime);
-        ::nmod_mat_set(good.raw(), state.dixon_inverse.raw());
+        ::nmod_mat_set(good.raw(), state.dixon_lu.raw());
         for (ulong k = 1; k <= 16; ++k) {
-            ::nmod_mat_set(state.dixon_inverse.raw(), good.raw());
+            ::nmod_mat_set(state.dixon_lu.raw(), good.raw());
             const slong i = static_cast<slong>(k % static_cast<ulong>(n));
             const slong j =
                     static_cast<slong>((5 * k) % static_cast<ulong>(n));
             const ulong entry =
-                    ::nmod_mat_get_entry(state.dixon_inverse.raw(), i, j);
-            ::nmod_mat_set_entry(state.dixon_inverse.raw(), i, j,
-                                 ::n_addmod(entry, k, prime));
+                    ::nmod_mat_get_entry(state.dixon_lu.raw(), i, j);
+            const ulong changed = ::n_addmod(entry, k, prime);
+            if (i == j && changed == 0) {
+                continue;
+            }
+            ::nmod_mat_set_entry(state.dixon_lu.raw(), i, j, changed);
             sflint::FmpzMat solution(n, cols);
             sflint::Fmpz den;
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
@@ -2655,8 +2732,59 @@ int test_unit_candidate_system_dixon_cache() {
 #endif
             assert(state.dixon_prime == prime);
         }
-        ::nmod_mat_set(state.dixon_inverse.raw(), good.raw());
+        ::nmod_mat_set(state.dixon_lu.raw(), good.raw());
         assert(unit_candidate_system_matches_flint(state, basis, rhs));
+    }
+
+    // The empty system: n = 0 gives the 0 x cols solution over denominator
+    // 1, as fmpz_mat_solve_dixon_den does, and caches the first prime.
+    for (const slong cols : {0, 2}) {
+        sflint::FmpzMat basis(0, 0);
+        sflint::FmpzMat rhs(0, cols);
+        silex::detail::RelationUnitCandidateBatchState state;
+        assert(unit_candidate_system_matches_flint(state, basis, rhs));
+        assert(state.dixon_prime ==
+               ::n_nextprime(UWORD(1) << NMOD_MAT_OPTIMAL_MODULUS_BITS, 0));
+        assert(state.dixon_perm.empty());
+        assert(unit_candidate_system_matches_flint(state, basis, rhs));
+    }
+
+    // 1 x 1 systems: the cached factor is the entry modulo the prime, and
+    // an entry divisible by the first prime moves the search to the next
+    // prime exactly as fmpz_mat_find_good_prime_and_invert does; the same
+    // walk on a 2 x 2 basis of determinant that prime.
+    {
+        const ulong first =
+                ::n_nextprime(UWORD(1) << NMOD_MAT_OPTIMAL_MODULUS_BITS, 0);
+        const ulong second = ::n_nextprime(first, 0);
+        sflint::FmpzMat rhs(1, 2);
+        ::fmpz_set_si(::fmpz_mat_entry(rhs.raw(), 0, 0), 7);
+        ::fmpz_set_si(::fmpz_mat_entry(rhs.raw(), 0, 1), -12);
+        sflint::FmpzMat basis(1, 1);
+        ::fmpz_set_si(::fmpz_mat_entry(basis.raw(), 0, 0), -3);
+        silex::detail::RelationUnitCandidateBatchState state;
+        assert(unit_candidate_system_matches_flint(state, basis, rhs));
+        assert(state.dixon_prime == first);
+        assert(state.dixon_perm.size() == 1 && state.dixon_perm[0] == 0);
+        assert(::nmod_mat_get_entry(state.dixon_lu.raw(), 0, 0) ==
+               first - 3);
+
+        ::fmpz_set_ui(::fmpz_mat_entry(basis.raw(), 0, 0), first);
+        ::fmpz_mul_si(::fmpz_mat_entry(basis.raw(), 0, 0),
+                      ::fmpz_mat_entry(basis.raw(), 0, 0), -5);
+        assert(unit_candidate_system_matches_flint(state, basis, rhs));
+        assert(state.dixon_prime == second);
+
+        sflint::FmpzMat square(2, 2);
+        ::fmpz_set_ui(::fmpz_mat_entry(square.raw(), 0, 0), first);
+        ::fmpz_set_ui(::fmpz_mat_entry(square.raw(), 0, 1), 3);
+        ::fmpz_set_ui(::fmpz_mat_entry(square.raw(), 1, 1), 1);
+        sflint::FmpzMat square_rhs(2, 1);
+        ::fmpz_set_si(::fmpz_mat_entry(square_rhs.raw(), 0, 0), 5);
+        ::fmpz_set_si(::fmpz_mat_entry(square_rhs.raw(), 1, 0), -2);
+        assert(unit_candidate_system_matches_flint(state, square,
+                                                   square_rhs));
+        assert(state.dixon_prime == second);
     }
 
     // A singular basis fails and leaves no cache entry behind.

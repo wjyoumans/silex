@@ -10542,7 +10542,8 @@ bool unit_candidate_solution_checks(flint::FmpzMat& solution,
 // `fmpq_mat_solve_fmpz_mat_dixon` and `fmpq_mat_get_fmpz_mat_matwise`.
 // `fmpq_mat_solve_fmpz_mat_dixon` (`src/fmpq_mat/solve_dixon.c`) bounds the
 // solution with `fmpz_mat_solve_bound`, picks a prime p and the inverse of
-// `basis` modulo p with `fmpz_mat_find_good_prime_and_invert`, and runs the
+// `basis` modulo p with `fmpz_mat_find_good_prime_and_invert`
+// (`src/fmpz_mat/solve_dixon.c`), and runs the
 // static `_fmpq_mat_solve_dixon`: Dixon's p-adic lifting, which at the
 // iterations i = 1, 2, 3, 5, 8, ... (next = floor(1.4 i) + 1) reconstructs
 // the rational solution modulo p^i and stops once it solves the system
@@ -10559,14 +10560,25 @@ bool unit_candidate_solution_checks(flint::FmpzMat& solution,
 //
 // The adaptation is distributed with Silex under GPL-3.0-or-later.
 // Intentional deviations from FLINT:
-// - the prime and the inverse depend only on `basis`, so `state` keeps them
-//   and calls with an unchanged basis skip
-//   `fmpz_mat_find_good_prime_and_invert`;
+// - the inverse modulo p is not formed.  `fmpz_mat_find_good_prime_and_invert`
+//   walks the primes after 2^NMOD_MAT_OPTIMAL_MODULUS_BITS with
+//   `n_nextprime` and stops at the first one where `nmod_mat_inv` succeeds,
+//   or returns 0 once their product exceeds the denominator bound;
+//   `nmod_mat_inv` (`src/nmod_mat/inv.c`) succeeds exactly when
+//   `nmod_mat_lu(P, A, 1)` has rank n (`src/nmod_mat/solve.c`; for n <= 1
+//   it tests the entry directly, with the same outcome).  The loop below
+//   walks the same primes with that rank test and keeps the LU factors, so
+//   it picks the same prime, and each digit inverse * residual (mod p) is
+//   computed as `nmod_mat_solve` does: permute the residual rows, then
+//   `nmod_mat_solve_tril` and `nmod_mat_solve_triu`.  The digits equal
+//   inverse * residual, the unique solution modulo p;
+// - the prime and the LU factors depend only on `basis`, so `state` keeps
+//   them and calls with an unchanged basis skip the prime search;
 // - a failed final reconstruction returns false, where FLINT ignores the
 //   result (under the bound it cannot fail);
 // - the final reconstruction is checked exactly as well, where FLINT
-//   returns it unchecked (under the bound it is the solution), so a wrong
-//   inverse in `state` makes the solve fail instead of returning a wrong
+//   returns it unchecked (under the bound it is the solution), so wrong LU
+//   factors in `state` make the solve fail instead of returning a wrong
 //   solution.
 // The output is the unique rational solution in every case, so it does not
 // depend on the cache.
@@ -10589,16 +10601,33 @@ bool solve_unit_candidate_system(flint::FmpzMat& solution,
         !flint::fmpz_mat_equal(
                 flint::FmpzMatConstRef(state.dixon_basis), basis)) {
         state.dixon_prime = 0;
-        flint::NmodMat inverse(n, n, 1);
-        const ulong prime = ::fmpz_mat_find_good_prime_and_invert(
-                inverse.raw(), basis.raw(), denominator_bound.raw());
-        if (prime == 0) {
-            return false;
+        // The prime walk and the nonsingularity test of
+        // fmpz_mat_find_good_prime_and_invert, keeping the LU factors.
+        flint::NmodMat lu(n, n, 1);
+        std::vector<slong> perm(static_cast<std::size_t>(n));
+        flint::Fmpz tested;
+        ::fmpz_one(tested.raw());
+        ulong prime = UWORD(1) << NMOD_MAT_OPTIMAL_MODULUS_BITS;
+        while (true) {
+            prime = ::n_nextprime(prime, 0);
+            ::nmod_mat_set_mod(lu.raw(), prime);
+            ::fmpz_mat_get_nmod_mat(lu.raw(), basis.raw());
+            for (slong i = 0; i < n; ++i) {
+                perm[static_cast<std::size_t>(i)] = i;
+            }
+            if (n == 0 || ::nmod_mat_lu(perm.data(), lu.raw(), 1) == n) {
+                break;
+            }
+            ::fmpz_mul_ui(tested.raw(), tested.raw(), prime);
+            if (::fmpz_cmp(tested.raw(), denominator_bound.raw()) > 0) {
+                return false;
+            }
         }
         flint::FmpzMat copy(n, n);
         flint::fmpz_mat_set(flint::FmpzMatRef(copy), basis);
         state.dixon_basis.swap(copy);
-        state.dixon_inverse.swap(inverse);
+        state.dixon_lu.swap(lu);
+        state.dixon_perm.swap(perm);
         state.dixon_prime = prime;
     }
     const ulong prime = state.dixon_prime;
@@ -10620,6 +10649,8 @@ bool solve_unit_candidate_system(flint::FmpzMat& solution,
     flint::fmpz_mat_set(flint::FmpzMatRef(residual), rhs);
     flint::NmodMat residual_mod(n, cols, prime);
     flint::NmodMat digit_mod(n, cols, prime);
+    const ::nmod_t residue_mod = residual_mod.raw()->mod;
+    const slong* const perm = state.dixon_perm.data();
     flint::FmpqMat rational(n, cols);
     flint::Fmpz power;
     ::fmpz_one(power.raw());
@@ -10627,10 +10658,22 @@ bool solve_unit_candidate_system(flint::FmpzMat& solution,
     slong iteration = 1;
     slong next_check = 1;
     while (::fmpz_cmp(power.raw(), modulus_bound.raw()) <= 0) {
-        // digit = basis^-1 * residual (mod p); lifted += digit * p^i.
-        ::fmpz_mat_get_nmod_mat(residual_mod.raw(), residual.raw());
-        ::nmod_mat_mul(digit_mod.raw(), state.dixon_inverse.raw(),
-                       residual_mod.raw());
+        // digit = basis^-1 * residual (mod p) = U^-1 L^-1 P residual;
+        // lifted += digit * p^i.  Row i of residual_mod is row perm[i] of
+        // the residual reduced modulo p.
+        for (slong i = 0; i < n; ++i) {
+            for (slong j = 0; j < cols; ++j) {
+                nmod_mat_entry(residual_mod.raw(), i, j) = ::fmpz_get_nmod(
+                        ::fmpz_mat_entry(residual.raw(), perm[i], j),
+                        residue_mod);
+            }
+        }
+        if (n > 0) {
+            ::nmod_mat_solve_tril(digit_mod.raw(), state.dixon_lu.raw(),
+                                  residual_mod.raw(), 1);
+            ::nmod_mat_solve_triu(digit_mod.raw(), state.dixon_lu.raw(),
+                                  digit_mod.raw(), 0);
+        }
         ::fmpz_mat_scalar_addmul_nmod_mat_fmpz(lifted.raw(), digit_mod.raw(),
                                                power.raw());
         ::fmpz_mul_ui(power.raw(), power.raw(), prime);
