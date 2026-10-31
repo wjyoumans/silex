@@ -693,6 +693,7 @@ struct RationalGamma {
     slong denominator;
 };
 
+// test/t-unit.cpp keeps a hand-written copy of this list; update both together.
 constexpr RationalGamma kZimmertSatz3Gammas[] = {
         {1, 10}, {3, 20}, {1, 5}, {3, 10}, {2, 5}, {1, 2}, {3, 5}, {4, 5},
         {1, 1},  {6, 5},  {7, 5}, {8, 5},  {2, 1}, {5, 2}, {3, 1},
@@ -963,6 +964,9 @@ bool regulator_lower_bound_from_signature(flint::ArbRef out,
         if (have_best) {
             arf_set(coarse_best.raw(), best.raw());
         }
+        // A failed or non-finite coarse evaluation leaves bounded[i] false, so
+        // that term is always evaluated below.  This is defensive: the fixed
+        // gamma set is not expected to trigger it.
         for (std::size_t i = 0; i < kGammaCount; ++i) {
             if (evaluate_satz3(i, kCoarsePrecision)) {
                 arb_get_ubound_arf(upper[i].raw(), term.raw(),

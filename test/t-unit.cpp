@@ -1853,7 +1853,7 @@ int test_lower_regulator_bound_pruning_matches_all_terms() {
     const Signature signatures[] = {{3, 0}, {1, 1}, {2, 1}, {0, 2}, {5, 0},
                                     {1, 2}, {8, 0}, {2, 6}, {12, 0}};
     const ulong orders[] = {2, 4, 6};
-    const slong precisions[] = {256, 64, 16, 10};
+    const slong precisions[] = {256, 64, 32, 17, 16, 10};
     for (const Signature& signature : signatures) {
         for (ulong order : orders) {
             sflint::Fmpz w;

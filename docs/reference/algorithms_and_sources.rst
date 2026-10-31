@@ -3545,8 +3545,10 @@ an exact lower endpoint, so this only weakens the bound.  The floor in
 floors a floating-point quotient, so Silex follows Hecke's rule but,
 unlike a floating-point floor, can never report a bound below the true
 index.  The Zimmert Korollar and the Friedman Corollary are
-dominated by the Satz 3 values at ``gamma = 1`` and ``gamma = 3/5``, which are
-already evaluated; they are kept as documented cross-checks.
+dominated by the Satz 3 values at ``gamma = 1`` and ``gamma = 3/5``; they are
+kept as documented cross-checks.  Silex first evaluates each Satz 3 term at 16
+bits and skips a term at full precision when its 16-bit upper endpoint cannot
+exceed the running maximum, so the result is the same as evaluating all terms.
 
 Hecke's ``lower_regulator_bound``
 (``src/NumFieldOrd/NfOrd/Unit/Regulator.jl``) uses
