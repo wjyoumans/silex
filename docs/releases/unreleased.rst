@@ -154,8 +154,8 @@ Changed
   and the attempt's relation budget are unchanged.  The Belabas-Diaz y
   Diaz-Friedman bound also skips Catalan's constant for fields with no real
   place, whose real-place term is an exact zero.  Outputs are identical on
-  the 183 ``grh`` rows that finish within 120 s and the 166 ``proven``
-  corpus rows that finish within 900 s on both builds.  Callgrind instruction counts of the class/unit
+  the 183 ``grh`` rows and the 166 ``proven`` corpus rows that finish on
+  both builds (one and six rows time out on both).  Callgrind instruction counts of the class/unit
   transaction, ``grh`` mode (no timing), over 43 small rows: 4.13% fewer in
   total, up to 17.9% fewer on the smallest
   (``imaginary_quadratic_disc3_alternate_proven``) and at most 0.08% more
