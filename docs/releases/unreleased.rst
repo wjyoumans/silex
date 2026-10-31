@@ -145,6 +145,41 @@ Added
 
 Changed
 -------
+- The ``grh`` small-field base (degree 2 to 8) is floored at the proven
+  generation requirement only when that requirement is at most the
+  minimum-size bound.  When it is larger, neither base reaches it, so both
+  record unconditional generation as unavailable and GRH generation at the
+  GRH bound; the floor then kept the smaller base from being tried.  Such
+  fields now first try the base at the larger of the GRH bound and
+  ``nthideal(N)`` (PARI 2.17.3 ``buch2.c:Buchall_param``, lines
+  3810-3823).  Certification labels, proof statuses, the generation and
+  completeness records (``factor_base_generation_*``,
+  ``generation_different_route``, ``class_unit_completeness_*``), class
+  groups, unit ranks and regulator values are unchanged on the 184 ``grh``
+  corpus and fixture rows, and ``proven`` outputs are identical on the 178
+  rows that finish within 60 s on both builds (six time out on both).  26
+  ``grh`` rows publish on a smaller base, so these fields change:
+  ``factor_base_bound`` (for example 76 to 19 for ``x^3 + x + 200`` and
+  160 to 40 for ``x^2 - 100003``), ``relation_count``, ``relation_rank``,
+  ``generator_count``, ``relation_kernel_unit_count``,
+  ``skipped_dependent_relation_count``, the ``relation_sources`` split, and,
+  on 9 rows, ``unit_group.regulator_radius`` (by at most 9e-36).  The rows
+  are ``cubic_disc1080004_proven``, ``quintic_disc401370255_proven``,
+  ``quartic_disc1412343_proven``, ``random_d3_h16_s42``, ``d4_h16_s52``,
+  ``d4_h16_s54``, ``d5_h16_s58``, ``d5_h16_s43``, ``d7_h4_s55``,
+  ``d7_h4_s52``, ``d8_h4_s49``, ``d8_h2_s48``, ``d6_h4_s11``,
+  ``d6_h8_s60``, ``d6_h8_s64`` and ``d6_h4_s12`` (all ``_proven``),
+  ``pure_x8_minus_3``, ``multiquadratic_m23_m31``, ``_p10_m47``,
+  ``_m5_m23``, ``_m3_m5_m7`` and ``_p5_m7_m11``,
+  ``real_quadratic_disc416012_proven``, ``real_quadratic_100003_grh``,
+  ``real_quadratic_10007_grh`` and ``imaginary_quadratic_100003_grh``.
+  Callgrind instruction counts of the class/unit transaction, ``grh`` mode
+  (no timing), over 16 rows of degree 4 to 8: 24.81% fewer in total
+  (1.0308e9 to 7.751e8), for example ``pure_x8_minus_3`` 67.3% fewer and
+  ``multiquadratic_m3_m5_m7`` 53.5% fewer.  Two rows are slower because
+  the new attempt does not publish and the transaction falls back to the
+  minimum-size base, with the same output as before: ``pure_x7_minus_3``
+  by 17.4% and ``pure_x6_plus_5`` by 10.9%.
 - The word-size kernel for ``x^e mod f`` (degree 2 to 12), which serves the
   Rabin root split of the ``proven`` stable scan and the batched root counts
   of the zeta Belabas-Friedman sums, now squares and folds with straight-line

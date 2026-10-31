@@ -2662,13 +2662,17 @@ time; the update overwrites entries, so the result is not in general the
 norm of the ``N``-th smallest non-inert prime ideal (for ``x^3 - 2`` it is
 17, where that norm is 5).  Silex computes it with the routine its
 ``proven`` factor-base plan uses, which reproduces that update.  Silex adds
-one floor: the bound is at least the proven generation requirement, so the
-generation record is the one the minimum-size base would give, and the
-smaller base is not tried when that requirement cannot be computed.  The
-smaller base is tried only when its bound, the largest of the GRH bound, the
-requirement and ``nthideal(N)``, is below the minimum-size bound above (the
-GRH bound doubled until the base has more than 20 prime ideals); it
-contains every prime ideal of norm at most that bound.  The attempt may use
+one floor: when the proven generation requirement is at most the
+minimum-size bound below, the bound is at least that requirement, so the
+generation record is the one the minimum-size base would give.  When the
+requirement is above the minimum-size bound, neither base reaches it: both
+record unconditional generation as unavailable and GRH generation at the
+GRH bound, so the floor is not applied.  The smaller base is not tried when
+the requirement cannot be computed.  The smaller base is tried only when its
+bound, the largest of the GRH bound, ``nthideal(N)`` and the requirement
+where the floor applies, is below the minimum-size bound (the GRH bound
+doubled until the base has more than 20 prime ideals); it contains every
+prime ideal of norm at most that bound.  The attempt may use
 at most ``max(L, 2 KC + 2 RU + RELSUP)`` relations, where ``KC`` and ``L``
 are the numbers of prime ideals in the smaller and the minimum-size base,
 ``RU = r1 + r2`` and ``RELSUP = 5``.  ``2 KC + 2 RU + RELSUP`` is the
