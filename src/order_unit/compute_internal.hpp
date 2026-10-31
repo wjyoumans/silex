@@ -1186,7 +1186,7 @@ bool set_class_relation_units(bool& ready,
                                     ulong validation_bf_max_cutoff,
                                     bool accept_grh_generation) noexcept;
 // Floating-point unit-rank precheck of a grh unit extraction (reference
-// PARI 2.17.3 buch2.c:2959-3005, compute_multiple_of_R, whose rank defect
+// buch2.c 2.17.3:2959-3005, compute_multiple_of_R, whose rank defect
 // makes Buchall_param ask for more relations before it reads any unit,
 // buch2.c:4095-4111).  True only when the double-precision rank of the log
 // vectors of the relations' kernel, rank([V | L]) - rank(V) for the
@@ -1201,11 +1201,16 @@ bool set_class_relation_units(bool& ready,
 // false true costs one relation extension (the class/unit loop runs a
 // skipped extraction before taking a relation-search stall exit).  Generator
 // logs come from `embeddings`' log cache at kUnitRankPrecheckLogPrecision.
+// The extra relations are read in the order the extraction's first batch
+// (`add`, its outer_add) selects them, and the count stops at full rank, so
+// a set that is not short costs the logs of the basis and of a few selected
+// extras, which the extraction's candidate sort reuses.
 bool relation_unit_rank_short(const ClassGroupContext& class_group,
                               EmbeddingContext& embeddings,
                               const RelationUnitExtractionState&
                                       extraction_state,
-                              slong rank) noexcept;
+                              slong rank,
+                              slong add) noexcept;
 // Replacement for the a priori denominator bound of add_dependent_unit
 // (OrderUnitGroup::regulator_index_bound) when that bound does not fit in
 // slong, the width the rational-reconstruction search takes.  Only a grh

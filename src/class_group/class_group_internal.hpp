@@ -494,6 +494,16 @@ bool unit_candidate_witnesses(std::vector<FactoredElement>& out,
                                     const ClassGroupContext& context,
                                     slong add)
         noexcept;
+// The extra relation rows (entries of the sorted `extra_indices`) that
+// unit_candidate_witnesses reads for `add`, in its selection order: the
+// reference `find_candidates` choice of max(10, unit rank) rows plus `add`,
+// unused rows first, recycled after every row was used.  Updates the
+// selection state (random state and used rows) as that call does.
+bool unit_candidate_extra_indices(std::vector<slong>& out,
+                                  RelationUnitCandidateBatchState& state,
+                                  const std::vector<slong>& extra_indices,
+                                  slong unit_rank_value,
+                                  slong add) noexcept;
 HnfFinishWorkspace* class_group_finish_workspace(
         ClassGroupContext& context) noexcept;
 const HnfFinishWorkspace* class_group_finish_workspace(

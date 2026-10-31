@@ -4825,7 +4825,8 @@ bool relation_unit_rank_short(const ClassGroupContext& class_group,
                               EmbeddingContext& embeddings,
                               const RelationUnitExtractionState&
                                       extraction_state,
-                              slong rank) noexcept {
+                              slong rank,
+                              slong add) noexcept {
     // Every inconclusive case below returns false: the extraction then runs
     // as without the precheck.
     const Order* order = class_group.parent();
@@ -4857,23 +4858,57 @@ bool relation_unit_rank_short(const ClassGroupContext& class_group,
         extra_indices.empty()) {
         return false;
     }
-    const slong extras = static_cast<slong>(extra_indices.size());
+    const std::size_t m = static_cast<std::size_t>(generators);
+    const std::size_t r = static_cast<std::size_t>(rank);
     flint::FmpzMat valuations(relation_count, generators);
     if (!class_group.relations(flint::FmpzMatRef(valuations))) {
         return false;
     }
 
-    const std::size_t m = static_cast<std::size_t>(generators);
-    const std::size_t r = static_cast<std::size_t>(rank);
-    const std::size_t e = static_cast<std::size_t>(extras);
-    // Row-major doubles: B (m x m) and E (e x m) are the basis and extra
-    // valuation rows; LB (m x r) and LE (e x r) their generators' product-
-    // mode log embeddings, last place dropped (a unit's log vector sums to
-    // zero, so dropping one place keeps the rank of unit log vectors).
+    // Extra relations in the order the extraction's first batch reads them
+    // (unit_candidate_extra_indices on a copy of its selection state), then
+    // the others in index order.  The kernel rank below stops at full rank,
+    // so on a set that is not short the precheck computes the generator
+    // logs of the basis and of the first selected extras only: entries the
+    // extraction's candidate sort then finds in the log cache.
+    std::vector<slong> extra_order;
+    {
+        RelationUnitCandidateBatchState preview;
+        preview.relations_used =
+                extraction_state.unit_candidate_batch.relations_used;
+        preview.extra_relation_count =
+                extraction_state.unit_candidate_batch.extra_relation_count;
+        preview.random_state =
+                extraction_state.unit_candidate_batch.random_state;
+        if (!unit_candidate_extra_indices(extra_order, preview,
+                                          extra_indices, rank, add)) {
+            return false;
+        }
+        std::vector<char> listed(extra_indices.size(), 0);
+        for (const slong index : extra_order) {
+            const auto it = std::lower_bound(extra_indices.begin(),
+                                             extra_indices.end(), index);
+            if (it == extra_indices.end() || *it != index) {
+                return false;
+            }
+            listed[static_cast<std::size_t>(it - extra_indices.begin())] = 1;
+        }
+        for (std::size_t i = 0; i < extra_indices.size(); ++i) {
+            if (listed[i] == 0) {
+                extra_order.push_back(extra_indices[i]);
+            }
+        }
+    }
+
+    // Row-major doubles: B (m x m) holds the basis valuation rows and LB
+    // (m x r) their generators' product-mode log embeddings, last place
+    // dropped (a unit's log vector sums to zero, so dropping one place keeps
+    // the rank of unit log vectors); `row` and `unit` hold one extra
+    // relation's valuations and log vector.
     std::vector<double> b(m * m);
-    std::vector<double> ex(e * m);
     std::vector<double> lb(m * r);
-    std::vector<double> le(e * r);
+    std::vector<double> row(m);
+    std::vector<double> unit(r);
     flint::ArbVec logs(places);
     const double max_exact = 4503599627370496.0;  // 2^52
     auto load_row = [&](double* values, double* log_values,
@@ -4915,12 +4950,6 @@ bool relation_unit_rank_short(const ClassGroupContext& class_group,
     for (std::size_t i = 0; i < m; ++i) {
         if (!load_row(b.data() + i * m, lb.data() + i * r,
                       basis_indices[i])) {
-            return false;
-        }
-    }
-    for (std::size_t i = 0; i < e; ++i) {
-        if (!load_row(ex.data() + i * m, le.data() + i * r,
-                      extra_indices[i])) {
             return false;
         }
     }
@@ -4979,33 +5008,37 @@ bool relation_unit_rank_short(const ClassGroupContext& class_group,
         }
     }
 
-    // Row i of LE - E X is the log vector of the rational kernel unit of
-    // extra relation i (its relation divided by the basis combination with
-    // the same valuations); these rows span the log space of the units the
+    // For each extra relation, LE - E X is the log vector of its rational
+    // kernel unit (the relation divided by the basis combination with the
+    // same valuations); these rows span the log space of the units the
     // extraction can reach from these relations.  Their rank, by the
     // reference pivot rule (buch2.c:2959-2969, compute_multiple_of_R_pivot:
     // the largest unused entry of each vector after elimination, accepted
     // when its binary exponent is above -32), is rank([V | L]) - rank(V).
+    // The rank does not depend on the order of the rows; only the double
+    // rounding does.
     std::vector<char> used(r, 0);
     std::vector<double> pivot_rows;
     std::vector<std::size_t> pivot_columns;
     pivot_rows.reserve(r * r);
-    std::vector<double> unit(r);
     slong found = 0;
-    for (std::size_t i = 0; i < e && found < rank; ++i) {
+    for (std::size_t i = 0; i < extra_order.size() && found < rank; ++i) {
+        if (!load_row(row.data(), unit.data(), extra_order[i])) {
+            return false;
+        }
         for (std::size_t j = 0; j < r; ++j) {
-            double value = le[i * r + j];
+            double value = unit[j];
             for (std::size_t k = 0; k < m; ++k) {
-                value -= ex[i * m + k] * x[k * r + j];
+                value -= row[k] * x[k * r + j];
             }
             unit[j] = value;
         }
         for (std::size_t p = 0; p < pivot_columns.size(); ++p) {
-            const double* row = pivot_rows.data() + p * r;
+            const double* pivot_row = pivot_rows.data() + p * r;
             const std::size_t column = pivot_columns[p];
-            const double factor = unit[column] / row[column];
+            const double factor = unit[column] / pivot_row[column];
             for (std::size_t j = 0; j < r; ++j) {
-                unit[j] -= factor * row[j];
+                unit[j] -= factor * pivot_row[j];
             }
             unit[column] = 0.0;
         }
@@ -5436,7 +5469,7 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                                     take_forced_unit_rank_precheck_short() ||
                             detail::relation_unit_rank_short(
                                     candidate_class_group, embeddings,
-                                    relation_unit_state, rank);
+                                    relation_unit_state, rank, unit_add);
                 }
                 if (skip_extraction) {
                     SILEX_PROFILE_EVENT(active_diagnostics,
