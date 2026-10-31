@@ -3820,14 +3820,15 @@ in the small-field attempt at its stall, described above); and it has no per-rou
 unit-search measure like Hecke's: the deferred pass stays pending while
 extension slices append relations, and runs only when an extension slice
 fails or appends no relation (it then continues if the pass appended
-relations, and otherwise fails as before), or before acceptance.  When a
+relations, and otherwise fails as before).  When a
 user-set ``max_relations`` stops extension at the relation limit, the
 deferred pass returns at once, so it may never run before the search reports
 that its relation budget is exhausted; the default limit is unaffected.  When validation reaches index one on the same relations
 as a deferred pass (no relation appended since, for example after unit
-refinement alone), the deferred pass runs before acceptance, as it ran there
-before the deferral, so ``relation_saturation_status()`` and the per-ell
-records are the ones that pass leaves.  When an extension slice appends
+refinement alone), the deferred pass ends without running: the accepted
+index-one bound on those relations leaves it nothing to find, and ``grh``
+acceptance does not read the status it would leave.  ``relation_saturation_status()``
+and the per-ell records then stay as they were at the deferral.  When an extension slice appends
 relations, the status is ``not_checked`` until a later pass, as after any
 relation append.  The deferral is set for ``grh`` requests only; ``proven``
 and ``unknown`` requests run the bounded pass at every validation as before.
