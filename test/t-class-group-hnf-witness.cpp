@@ -2441,7 +2441,7 @@ int test_unit_candidate_kernel_lll_matches_fmpz_lll() {
                     ++certified_events_seen;
 #endif
                     // The shared helper certifies this phase output with
-                    // fmpz_mat_is_reduced above the 16-bit cutoff.
+                    // fmpz_mat_is_reduced above the 20-bit cutoff.
                     const slong pass_bits =
                             ::fmpz_mat_max_bits(pass_basis.raw());
                     if ((pass_bits < 0 ? -pass_bits : pass_bits) >

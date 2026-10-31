@@ -2362,7 +2362,7 @@ int test_t2_enumeration_rounding_scale_hint() {
 // The integer LLL of the rounded-embedding route certifies FLINT's first
 // phase exactly (lat::detail::certified_fmpz_lll) instead of letting
 // fmpz_lll run its own check; the result must be fmpz_lll's on every
-// route, on both sides of the 16-bit certificate cutoff.  On the octic field
+// route, on both sides of the 20-bit certificate cutoff.  On the octic field
 // of row multiquadratic_m3_m5_m7 the one-LLL basis of a degree-one prime
 // above 43 is certified on the first phase and then fails the T2 diagonal
 // checks, so the ideal is reduced by the two-LLL route, as when the whole
@@ -2466,7 +2466,7 @@ int test_rounded_embedding_certified_lll_matches_fmpz_lll() {
     assert(check_routes(input, CertifiedLllRoute::certified));
 
     // The same lattice scaled by 2^20 is certified by fmpz_mat_is_reduced,
-    // above the integer certificate's 16-bit cutoff.
+    // above the integer certificate's 20-bit cutoff.
     sflint::FmpzMat scaled(degree, degree);
     ::fmpz_mat_scalar_mul_2exp(scaled.raw(), input.raw(), 20);
     assert(phase_output_bits(scaled) >

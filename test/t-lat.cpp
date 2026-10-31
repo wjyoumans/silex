@@ -1079,6 +1079,111 @@ int test_lll_certifier_boundaries() {
     return agrees(true) ? 0 : 1;
 }
 
+// Bases of 17 to 20 bits, the window the integer certificate gained when
+// certified_lll_integer_test_max_bits went from 16 to 20.  On each the
+// integer test (which lll_certificate_holds runs at these sizes) must
+// decide exactly as fmpz_mat_is_reduced and the rational oracle: 2 x 2
+// bases one step on each side of the size-reduction and Lovasz conditions,
+// and dense square bases of up to 32 rows, LLL-reduced and with their
+// first and last rows swapped.
+int test_lll_certifier_integer_window() {
+    using silex::flint::FmpzMat;
+    using silex::lat::detail::certified_lll_integer_test_max_bits;
+    using silex::lat::detail::integer_basis_is_lll_reduced;
+    using silex::lat::detail::lll_certificate_holds;
+    silex::flint::FmpzLll config;
+    const silex::flint::FmpzLllConstRef config_ref(config);
+    silex::flint::Fmpz scale, value;
+    silex::flint::Fmpq eta, delta;
+    silex::test::exact_binary_parameter(eta, 0.51);
+    silex::test::exact_binary_parameter(delta, 0.99);
+    slong accepted = 0;
+    slong rejected = 0;
+    auto agrees = [&](const FmpzMat& basis, slong expected_bits,
+                      int expected) {
+        const slong bits = fmpz_mat_max_bits(basis.raw());
+        const bool reference = silex::test::rational_lll_reduced(basis);
+        const bool integer = integer_basis_is_lll_reduced(
+                silex::flint::FmpzMatConstRef(basis), 0.99, 0.51);
+        (reference ? accepted : rejected) += 1;
+        return (bits < 0 ? -bits : bits) == expected_bits &&
+               expected_bits <= certified_lll_integer_test_max_bits &&
+               (expected < 0 || reference == (expected != 0)) &&
+               integer == reference &&
+               (fmpz_mat_is_reduced(basis.raw(), 0.99, 0.51) != 0) ==
+                       reference &&
+               lll_certificate_holds(silex::flint::FmpzMatConstRef(basis),
+                                     config_ref) == reference;
+    };
+    for (const slong bits : {17, 18, 19, 20}) {
+        FmpzMat basis(2, 2);
+        fmpz_one(scale.raw());
+        fmpz_mul_2exp(scale.raw(), scale.raw(), bits - 1);
+        // |mu| = v / scale against eta: floor(eta scale) is at most eta and
+        // one more is above it (eta scale is not an integer here).
+        fmpz_mul(value.raw(), fmpq_numref(eta.raw()), scale.raw());
+        fmpz_fdiv_q(value.raw(), value.raw(), fmpq_denref(eta.raw()));
+        for (const slong offset : {0, 1}) {
+            for (const int sign : {-1, 1}) {
+                fmpz_mat_zero(basis.raw());
+                fmpz_set(fmpz_mat_entry(basis.raw(), 0, 0), scale.raw());
+                fmpz_set(fmpz_mat_entry(basis.raw(), 1, 1), scale.raw());
+                fmpz_add_si(fmpz_mat_entry(basis.raw(), 1, 0), value.raw(),
+                            offset);
+                fmpz_mul_si(fmpz_mat_entry(basis.raw(), 1, 0),
+                            fmpz_mat_entry(basis.raw(), 1, 0), sign);
+                if (!agrees(basis, bits, offset == 0 ? 1 : 0)) return 1;
+            }
+        }
+        // |b*_2|^2 = c^2 against delta scale^2: c = floor(sqrt(floor(delta
+        // scale^2))) fails Lovasz and c + 1 passes.
+        fmpz_mul(value.raw(), scale.raw(), scale.raw());
+        fmpz_mul(value.raw(), value.raw(), fmpq_numref(delta.raw()));
+        fmpz_fdiv_q(value.raw(), value.raw(), fmpq_denref(delta.raw()));
+        fmpz_sqrt(value.raw(), value.raw());
+        for (const slong offset : {0, 1}) {
+            fmpz_mat_zero(basis.raw());
+            fmpz_set(fmpz_mat_entry(basis.raw(), 0, 0), scale.raw());
+            fmpz_add_si(fmpz_mat_entry(basis.raw(), 1, 1), value.raw(),
+                        offset);
+            if (!agrees(basis, bits, offset)) return 1;
+        }
+    }
+    flint_rand_t state;
+    flint_rand_init(state);
+    slong window_bases = 0;
+    for (const slong rows : {4, 8, 16, 24, 32}) {
+        for (slong iter = 0; iter < 4; ++iter) {
+            // A random basis whose determinant puts the reduced entries
+            // near 19 bits: the identity with a random 19-bit last column.
+            FmpzMat basis(rows, rows);
+            fmpz_mat_one(basis.raw());
+            for (slong i = 0; i < rows; ++i) {
+                fmpz_randbits(fmpz_mat_entry(basis.raw(), i, rows - 1),
+                              state, 19 * rows);
+            }
+            fmpz_lll(basis.raw(), nullptr, config.raw());
+            const slong signed_bits = fmpz_mat_max_bits(basis.raw());
+            const slong bits = signed_bits < 0 ? -signed_bits : signed_bits;
+            if (bits <= 16 || bits > 20) {
+                continue;
+            }
+            ++window_bases;
+            if (!agrees(basis, bits, 1)) {
+                flint_rand_clear(state);
+                return 1;
+            }
+            fmpz_mat_swap_rows(basis.raw(), nullptr, 0, rows - 1);
+            if (!agrees(basis, bits, -1)) {
+                flint_rand_clear(state);
+                return 1;
+            }
+        }
+    }
+    flint_rand_clear(state);
+    return window_bases >= 10 && accepted > 0 && rejected > 0 ? 0 : 1;
+}
+
 int test_fplll_row_transform_boundary() {
     constexpr slong rows = 3;
     constexpr slong cols = 9;
@@ -1915,7 +2020,7 @@ int test_lll_certified_routes() {
 // transform (the forms the call sites pass) and every injected failure.
 // The matrix and transform must equal fmpz_lll's whenever the helper
 // reports them as final.  The run must certify phase outputs on both sides
-// of the 16-bit certificate cutoff.
+// of the 20-bit certificate cutoff.
 int test_certified_fmpz_lll_matches_fmpz_lll() {
     using namespace silex::lat::detail;
     using silex::detail::CertifiedLllTestFailure;
@@ -2333,6 +2438,7 @@ int main() {
                    test_saturate() != 0 || test_lll_reduce() != 0 ||
                    test_lll_basis_only_contract() != 0 ||
                    test_lll_certifier_boundaries() != 0 ||
+                   test_lll_certifier_integer_window() != 0 ||
                    test_lll_certified_routes() != 0 ||
                    test_certified_fmpz_lll_matches_fmpz_lll() != 0 ||
                    test_integer_gram_rejects_non_positive_definite() != 0 ||

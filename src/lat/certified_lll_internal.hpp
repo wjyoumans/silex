@@ -90,13 +90,22 @@ enum class CertifiedLllRoute {
 
 // The certificate uses integer_basis_is_lll_reduced when the phase output
 // has entries of at most this many bits and fmpz_mat_is_reduced otherwise.
-// Both are exact; the cutoff only chooses the cheaper one.  Measured on a
-// busy machine: the integer test was 1.5 to 23 times faster on every
-// matrix the class/unit rows produced (at most 14 bits after the phase),
-// and on dense reduced n x n matrices it stays at least as fast up to
-// about 16 bits for n up to 81, while above about 20 bits it falls behind
-// as n grows.
-inline constexpr slong certified_lll_integer_test_max_bits = 16;
+// Both are exact; the cutoff only chooses the cheaper one, so it never
+// changes a decision, a route or a returned basis.  Measured on a busy
+// machine: the integer test was 1.5 to 23 times faster on every matrix the
+// class/unit rows produced (at most 14 bits after the phase), and on dense
+// reduced n x n matrices it stays at least as fast up to about 16 bits for
+// n up to 81, while above about 20 bits it falls behind as n grows.  The
+// cutoff is 20 rather than 16 for the unit-candidate kernel's phase
+// outputs of 17 to 20 bits (10 x 70 to 16 x 76 on the grh row
+// real_quadratic_d1000000000009): on those the integer test took about an
+// eighth of fmpz_mat_is_reduced's instructions (callgrind), and on random
+// dense LLL-reduced n x n bases of 16 to 21 bits, n from 4 to 81, between
+// 0.05 (n = 81) and 0.77 (n = 4) of them.  The two tests agreed on every
+// matrix fmpz_mat_is_reduced received on 26 sampled grh class/unit rows
+// (up to 62 bits), and with the cutoff at 20 none of those rows, nor the
+// cyclotomic rows of degree 24 to 36, took more transaction instructions.
+inline constexpr slong certified_lll_integer_test_max_bits = 20;
 
 // For a GRAM context the certificate uses integer_gram_is_lll_reduced when
 // the phase output's row count times its entry bit size is at most this,

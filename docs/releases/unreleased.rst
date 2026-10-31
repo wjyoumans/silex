@@ -184,6 +184,17 @@ Changed
   The candidates enumerated change with the basis (26441 to 26415 and 12797
   to 12700 on those two rows; factor attempts unchanged at 2515 and 2930).
   Diagnostics counts and profile labels of the honesty search change.
+- The certified first LLL phase decides its exact reducedness certificate
+  with the integer Gram-Schmidt test up to 20 bits of reduced entries,
+  instead of 16, and with ``fmpz_mat_is_reduced`` above.  Both tests decide
+  the same predicate, so every route, basis and published result is
+  unchanged; on the 37 ``grh`` class/unit rows measured, outputs are
+  identical.  The unit-candidate kernel bases of 17 to 20 bits of
+  ``x^2 - x - 250000000002`` (``real_quadratic_d1000000000009``) now take
+  the cheaper integer test, and its ``grh`` class/unit instruction count
+  (callgrind) falls 6.66%; three other rows fall by at most 0.21%, and the
+  others, including the cyclotomic rows of degree 24 to 36 and the
+  ``Lat::lll_reduce`` benchmark rows, are unchanged.
 - The default ``hR`` of a ``grh`` class/unit request in degree two, used
   when the coarse and refined index-one values do not decide, is the
   coarse index-one value itself when that value is already computed at the
@@ -2599,7 +2610,7 @@ Changed
   and the unit-candidate and relation-saturation kernel bases of the
   class-group computation share one certified first LLL phase.  Its exact
   reducedness certificate is an integer Gram-Schmidt test when the reduced
-  entries have at most 16 bits and ``fmpz_mat_is_reduced`` otherwise; both
+  entries have at most 20 bits and ``fmpz_mat_is_reduced`` otherwise; both
   decide the same predicate for FLINT's parameter range ``eta^2 < delta`` (all
   callers use eta 0.51 with delta 0.99 or 0.5), and the integer test measured faster at those
   sizes.  ``Lat::lll_reduce``, the rounded-embedding LLL and the saturation
