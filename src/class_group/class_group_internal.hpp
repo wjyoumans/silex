@@ -44,6 +44,12 @@ struct ClassGroupRelationOptions {
     // `class_group_new_relations_via_lll` stop; only the grh class/unit
     // loop raises it (detail::next_relation_refill_target).  At least 2.
     slong extension_relation_target = 2;
+    // Whether an extension-only slice (extend_tentative_relations_) marks
+    // the refill phase, in which the keep_nonduplicate append on fields of
+    // degree at most 3 drops a stored row plus or minus a stored single-prime
+    // row with a torsion quotient (refill_relation_phase).  Only the grh
+    // class/unit loop sets it.
+    bool refill_pair_torsion_skip = false;
     CertificationMode requested_certification = CertificationMode::unknown;
     const DiagnosticsContext* diagnostics = nullptr;
 };

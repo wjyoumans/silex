@@ -181,10 +181,11 @@ Changed
   minimum-size base, with the same output as before: ``pure_x7_minus_3``
   by 17.4% and ``pure_x6_plus_5`` by 10.9%.
 - While the LLL relation route refills the relations of a context that
-  already has a presentation, on fields of degree at most 3, a relation
-  ``alpha`` whose exponent row is a stored row ``r_i`` plus or minus a stored
-  row ``r_g`` supported on one prime (``row = s r_i + e r_g``, ``s`` and ``e``
-  in ``{1, -1}``) is skipped when the unit
+  already has a presentation for a ``grh`` class/unit request, on fields of
+  degree at most 3, a relation ``alpha`` whose exponent row is a stored row
+  ``r_i`` plus or minus a stored row ``r_g`` supported on one prime
+  (``row = s r_i + e r_g``, ``s`` and ``e`` in ``{1, -1}``) is skipped when
+  the unit
   ``q = alpha alpha_i^(-s) alpha_g^(-e)`` is a root of unity, tested exactly
   as ``q^w = 1`` with ``w`` from ``root_of_unity_order``.  Every
   relation-kernel vector that uses such a row differs from one over the

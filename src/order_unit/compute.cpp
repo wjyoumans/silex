@@ -5504,6 +5504,10 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
         }
         detail::ClassGroupRelationOptions extend_options = local_options;
         extend_options.extension_relation_target = relation_refill_target;
+        // The torsion-redundant pair skip of the refill phase is limited to
+        // grh requests, the mode it was measured in.
+        extend_options.refill_pair_torsion_skip =
+                options.requested_certification == CertificationMode::grh;
         bool extend_ok = false;
         {
             SILEX_PROFILE_SCOPE(

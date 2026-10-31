@@ -475,15 +475,15 @@ bool relation_matrix_contains_row(bool& contains,
     return true;
 }
 
-// Sets `torsion` when alpha * beta^(-beta_sign) * gamma^(-gamma_sign) is a
-// root of unity, that is when its `root_of_unity_order`-th power is 1 (every
-// root of unity of the field has order dividing that order).
+// Sets `torsion` when alpha * alpha_i^(-s) * alpha_g^(-e) is a root of
+// unity, that is when its `root_of_unity_order`-th power is 1 (every root of
+// unity of the field has order dividing that order).
 bool pair_relation_quotient_is_torsion(bool& torsion,
                                        const Element& alpha,
-                                       const Element& beta,
-                                       int beta_sign,
-                                       const Element& gamma,
-                                       int gamma_sign,
+                                       const Element& alpha_i,
+                                       int s,
+                                       const Element& alpha_g,
+                                       int e,
                                        const NumberField& field,
                                        flint::FmpzConstRef root_order)
         noexcept {
@@ -491,9 +491,9 @@ bool pair_relation_quotient_is_torsion(bool& torsion,
     Element factor(field);
     Element quotient(field);
     Element product(field);
-    if (!(beta_sign > 0 ? factor.invert(beta) : factor.set(beta)) ||
+    if (!(s > 0 ? factor.invert(alpha_i) : factor.set(alpha_i)) ||
         !quotient.multiply(alpha, factor) ||
-        !(gamma_sign > 0 ? factor.invert(gamma) : factor.set(gamma)) ||
+        !(e > 0 ? factor.invert(alpha_g) : factor.set(alpha_g)) ||
         !product.multiply(quotient, factor) ||
         !quotient.pow_fmpz(product, root_order)) {
         return false;
@@ -506,7 +506,7 @@ bool pair_relation_quotient_is_torsion(bool& torsion,
 // not a repeat of a stored row: `redundant` is set when
 // row = s * row_i + e * row_g for stored rows i != g, row_g supported on a
 // single factor-base prime, s, e in {1, -1}, and
-// q = alpha * alpha_i^(-s) * gamma_g^(-e) is a root of unity.  q has
+// q = alpha * alpha_i^(-s) * alpha_g^(-e) is a root of unity.  q has
 // valuation 0 at every base prime, so it is a unit; when it is torsion, every
 // relation-kernel vector that uses the new row differs from one of the
 // stored rows by a multiple of (1, -s, -e), whose unit is q, so the
@@ -562,8 +562,8 @@ bool pair_relation_is_torsion_redundant(bool& redundant,
                 flint::fmpz_mat_entry(flint::FmpzMatRef(negative), 0, column)
                         .raw();
         const fmpz* row_entry = flint::fmpz_mat_entry(row, 0, column).raw();
-        for (int gamma_sign = 1; gamma_sign >= -1; gamma_sign -= 2) {
-            if (gamma_sign > 0) {
+        for (int e = 1; e >= -1; e -= 2) {
+            if (e > 0) {
                 fmpz_sub(positive_entry, row_entry, value.raw());
             } else {
                 fmpz_add(positive_entry, row_entry, value.raw());
@@ -583,12 +583,12 @@ bool pair_relation_is_torsion_redundant(bool& redundant,
                     continue;
                 }
                 const fmpz_smat::SparseRow& candidate = stored_rows.row_ref(i);
-                int beta_sign = 0;
+                int s = 0;
                 if (sparse_relation_rows_equal(candidate, positive_row)) {
-                    beta_sign = 1;
+                    s = 1;
                 } else if (sparse_relation_rows_equal(candidate,
                                                       negative_row)) {
-                    beta_sign = -1;
+                    s = -1;
                 } else {
                     continue;
                 }
@@ -598,15 +598,15 @@ bool pair_relation_is_torsion_redundant(bool& redundant,
                     }
                     have_alpha = true;
                 }
-                const Element* beta = relations.generator_at(i);
-                const Element* gamma = relations.generator_at(g);
-                if (beta == nullptr || gamma == nullptr) {
+                const Element* alpha_i = relations.generator_at(i);
+                const Element* alpha_g = relations.generator_at(g);
+                if (alpha_i == nullptr || alpha_g == nullptr) {
                     return false;
                 }
                 bool torsion = false;
                 if (!pair_relation_quotient_is_torsion(
-                            torsion, alpha, *beta, beta_sign, *gamma,
-                            gamma_sign, field, root_order)) {
+                            torsion, alpha, *alpha_i, s, *alpha_g,
+                            e, field, root_order)) {
                     return false;
                 }
                 if (torsion) {

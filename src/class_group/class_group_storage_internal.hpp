@@ -606,10 +606,11 @@ struct ClassGroupContextStorage {
     flint::FmpzMat* generator_relation_row_capture = nullptr;
     bool generator_relation_row_captured = false;
     // Set while extend_tentative_relations_ refills the relations of a
-    // context that already has a presentation.  On fields of degree at most
-    // 3 the keep_nonduplicate append then drops a relation that is a stored
-    // row plus or minus a stored single-prime row with a torsion quotient
-    // (pair_relation_is_torsion_redundant).  pair_relation_root_order is
+    // context that already has a presentation for the grh class/unit loop
+    // (ClassGroupRelationOptions::refill_pair_torsion_skip).  On fields of
+    // degree at most 3 the keep_nonduplicate append then drops a relation
+    // that is a stored row plus or minus a stored single-prime row with a
+    // torsion quotient (pair_relation_is_torsion_redundant).  pair_relation_root_order is
     // root_of_unity_order of pair_relation_root_order_field, found once.
     bool refill_relation_phase = false;
     const NumberField* pair_relation_root_order_field = nullptr;
@@ -1006,6 +1007,12 @@ public:
         return true;
     }
 
+    static bool refill_relation_phase(
+            const ClassGroupContext& context) noexcept {
+        return context.private_storage_ != nullptr &&
+               context.private_storage_->refill_relation_phase;
+    }
+
     static bool defer_native_goal_publication(
             const ClassGroupContext& context) noexcept;
 
@@ -1079,6 +1086,16 @@ public:
 
     // The LLL relation slice the proven class/unit continuation runs on the
     // current candidate.
+    // The extension-only slice of the class/unit loop's refill.
+    static bool extend_tentative_relations(
+            ClassGroupContext& context,
+            const Order& order,
+            flint::FmpzConstRef factor_base_bound,
+            const ClassGroupRelationOptions& options) noexcept {
+        return context.extend_tentative_relations_(
+                order, factor_base_bound, options);
+    }
+
     static bool extend_lll_relation_slice(
             ClassGroupContext& context,
             const Order& order,

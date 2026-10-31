@@ -18095,6 +18095,181 @@ int test_validation_index_enclosure_single_integer_rule() {
     return 0;
 }
 
+struct RefillPairCheckEvents {
+    slong refills = 0;
+    slong pair_checks = 0;
+};
+
+void refill_pair_check_callback(void* user,
+                                silex::DiagnosticsModule,
+                                silex::ProfileEvent event,
+                                const char*,
+                                const char* label) noexcept {
+    RefillPairCheckEvents* events = static_cast<RefillPairCheckEvents*>(user);
+    if (label == nullptr || event != silex::ProfileEvent::begin_scope) {
+        return;
+    }
+    if (std::strcmp(label,
+                    "unit_group.compute_with_relation_class_group."
+                    "extend_relations") == 0) {
+        ++events->refills;
+    } else if (std::strcmp(label,
+                           "class_group.append_relation_pair_check") == 0) {
+        ++events->pair_checks;
+    }
+}
+
+// Runs the class/unit transaction on the maximal order of the field of the
+// monic polynomial with the given coefficients (constant term first) and
+// counts the refill slices and the torsion-redundant pair tests.
+RefillPairCheckEvents count_refill_pair_checks(
+        const slong* coefficients,
+        slong length,
+        silex::CertificationMode mode) {
+    sflint::FmpzPoly polynomial;
+    for (slong i = 0; i < length; ++i) {
+        sflint::fmpz_poly_set_coeff_si(polynomial, i, coefficients[i]);
+    }
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpzPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation));
+
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    RefillPairCheckEvents events;
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::unit_group) |
+                    silex::diagnostics_module_bit(
+                            silex::DiagnosticsModule::class_group),
+            refill_pair_check_callback, &events);
+
+    silex::ClassGroupComputeOptions options;
+    options.requested_certification = mode;
+    options.diagnostics = &diagnostics;
+    sflint::Fmpz bound;
+    assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                order));
+    if (sflint::fmpz_cmp_ui(sflint::FmpzConstRef(bound), 2) < 0) {
+        sflint::fmpz_set_ui(sflint::FmpzRef(bound), 2);
+    }
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    silex::detail::ClassUnitTransactionReport audit;
+    assert(silex::detail::compute_class_unit_transaction(
+            units, class_group, order, sflint::FmpzConstRef(bound), options,
+            128, audit));
+    assert(audit.final_result_published);
+    return events;
+}
+
+// The grh class/unit loop marks its refill slices for the
+// torsion-redundant pair skip (refill_pair_torsion_skip): on x^3 - 2
+// (h = 1, unit rank 1) the grh transaction refills once and runs the pair
+// test during that refill.  Only builds with profiling enabled see the
+// events.  (proven and unknown requests do not reach this loop: the
+// transaction selects the LLL relation policy only for grh.)
+int test_grh_refill_runs_pair_relation_test() {
+    static constexpr slong coefficients[] = {-2, 0, 0, 1};
+    const RefillPairCheckEvents events = count_refill_pair_checks(
+            coefficients, 4, silex::CertificationMode::grh);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    assert(events.refills >= 1);
+    assert(events.pair_checks >= 1);
+#else
+    (void)events;
+#endif
+    return 0;
+}
+
+// Runs one extension slice on the grh pair of x^3 - 2 (h = 1, unit rank
+// 1), with or without the refill-phase request, and counts the
+// torsion-redundant pair tests it runs.  The context is not in the refill
+// phase before or after the slice, and the slice appends or skips at least
+// one relation.
+slong extension_slice_pair_checks(bool refill_pair_torsion_skip) {
+    using Access = silex::detail::ClassGroupRelationSearchAccess;
+    static constexpr slong coefficients[] = {-2, 0, 0, 1};
+    sflint::FmpzPoly polynomial;
+    for (slong i = 0; i < 4; ++i) {
+        sflint::fmpz_poly_set_coeff_si(polynomial, i, coefficients[i]);
+    }
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpzPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation));
+
+    silex::ClassGroupComputeOptions options;
+    options.requested_certification = silex::CertificationMode::grh;
+    sflint::Fmpz bound;
+    assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                order));
+    if (sflint::fmpz_cmp_ui(sflint::FmpzConstRef(bound), 2) < 0) {
+        sflint::fmpz_set_ui(sflint::FmpzRef(bound), 2);
+    }
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    silex::detail::ClassUnitTransactionReport audit;
+    assert(silex::detail::compute_class_unit_transaction(
+            units, class_group, order, sflint::FmpzConstRef(bound), options,
+            128, audit));
+    assert(class_group.has_presentation());
+    assert(!Access::refill_relation_phase(class_group));
+
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    RefillPairCheckEvents events;
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::class_group),
+            refill_pair_check_callback, &events);
+    // The append reports to the context's diagnostics.
+    class_group.set_diagnostics(&diagnostics);
+    silex::detail::ClassGroupRelationOptions relation_options =
+            silex::detail::class_group_relation_options(order, options);
+    // As in the grh class/unit loop, the relation search of a transaction
+    // runs with an unknown certification request.
+    relation_options.requested_certification =
+            silex::CertificationMode::unknown;
+    relation_options.diagnostics = &diagnostics;
+    relation_options.extension_relation_target = 4;
+    relation_options.refill_pair_torsion_skip = refill_pair_torsion_skip;
+
+    const slong relations_before = class_group.relation_count();
+    const slong skipped_before =
+            class_group.skipped_dependent_relation_count();
+    assert(Access::extend_tentative_relations(
+            class_group, order, sflint::FmpzConstRef(bound),
+            relation_options));
+    class_group.set_diagnostics(nullptr);
+    assert(!Access::refill_relation_phase(class_group));
+    assert(class_group.relation_count() > relations_before ||
+           class_group.skipped_dependent_relation_count() > skipped_before);
+    return events.pair_checks;
+}
+
+// An extension slice marks the refill phase only when its options ask for
+// it (refill_pair_torsion_skip), and restores the previous mark on return:
+// the same slice runs no pair test without the request and runs it with
+// the request.  Only builds with profiling enabled see the tests.
+int test_extension_slice_marks_refill_phase_only_on_request() {
+    const slong without_request = extension_slice_pair_checks(false);
+    const slong with_request = extension_slice_pair_checks(true);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    assert(without_request == 0);
+    assert(with_request >= 1);
+#else
+    (void)without_request;
+    (void)with_request;
+#endif
+    return 0;
+}
+
 // The LLL relation slice rejects an extension relation target below 2, as
 // extend_tentative_relations_ does.  With a target of 0 the slice would
 // collect no relation; on Q(sqrt -2) (h = 1) it would still report success.
@@ -18231,6 +18406,8 @@ int main() {
     test_grh_saturation_square_tests_keep_degree_ten_lift_limit();
     test_local_saturation_proof_keeps_degree_ten_lift_limit();
     test_lll_relation_slice_rejects_small_extension_target();
+    test_grh_refill_runs_pair_relation_test();
+    test_extension_slice_marks_refill_phase_only_on_request();
     test_grh_validation_stop_retries_coarse_index_one();
     test_grh_coarse_stop_records_coarse_bf_audit();
     test_grh_index_bound_refined_value_before_default();

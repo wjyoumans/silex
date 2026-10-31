@@ -774,6 +774,132 @@ int test_refill_pair_relation_skips_torsion_quotient_only() {
     assert(!skipped);
     assert(context.relation_count() == 5);
 
+    // clear() ends the refill phase: on the redefined context the torsion
+    // pair -(3 + t) / t is kept.
+    context.clear();
+    assert(!Access::refill_relation_phase(context));
+    assert(context.define(order));
+    assert(context.build_factor_base(sflint::FmpzConstRef(bound)));
+    base = context.factor_base();
+    assert(base != nullptr);
+    silex::Relation fresh(*base);
+    auto append_fresh = [&](const silex::Element& value) {
+        assert(fresh.set_generator(value));
+        assert(Access::append_keep_nonduplicate_relation(skipped, context,
+                                                         fresh));
+    };
+    append_fresh(t);
+    append_fresh(prime7);
+    assert(scratch.multiply(prime7, inverse_t));
+    assert(alpha.multiply(scratch, minus_one));
+    append_fresh(alpha);
+    assert(!skipped);
+    assert(context.relation_count() == 3);
+    assert(context.skipped_dependent_relation_count() == 0);
+
+    return 0;
+}
+
+// Appends, under keep_nonduplicate, the single-prime relations p and r and
+// then, in the refill phase, the pair u r / p (row r - row p, quotient u),
+// on the maximal order of `field` with the factor base of the primes above
+// p <= `bound_value`.  Elements are given by their coefficients in the
+// power basis of the field generator t.  Returns whether the pair was
+// skipped.
+bool refill_pair_skipped(const silex::NumberField& field,
+                         slong bound_value,
+                         const std::vector<slong>& p_coordinates,
+                         const std::vector<slong>& r_coordinates,
+                         const std::vector<slong>& u_coordinates) {
+    using Access = silex::detail::ClassGroupRelationSearchAccess;
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation));
+    silex::ClassGroupContext context(order);
+    sflint::Fmpz bound;
+    assert(set_fmpz_si(bound, bound_value));
+    assert(context.build_factor_base(sflint::FmpzConstRef(bound)));
+    const silex::FactorBase* base = context.factor_base();
+    assert(base != nullptr);
+
+    const slong n = field.degree();
+    auto element = [&](const std::vector<slong>& values) {
+        assert(static_cast<slong>(values.size()) == n);
+        sflint::FmpqPoly polynomial;
+        sflint::fmpq_poly_zero(polynomial);
+        for (slong j = 0; j < n; ++j) {
+            sflint::fmpq_poly_set_coeff_si(
+                    polynomial, j, values[static_cast<std::size_t>(j)]);
+        }
+        silex::Element out(field);
+        assert(out.set_fmpq_poly(sflint::FmpqPolyConstRef(polynomial)));
+        return out;
+    };
+    const silex::Element p = element(p_coordinates);
+    const silex::Element r = element(r_coordinates);
+    const silex::Element u = element(u_coordinates);
+
+    silex::Relation relation(*base);
+    bool skipped = true;
+    auto append = [&](const silex::Element& alpha) {
+        assert(relation.set_generator(alpha));
+        assert(Access::append_keep_nonduplicate_relation(skipped, context,
+                                                         relation));
+    };
+    append(p);
+    assert(!skipped);
+    append(r);
+    assert(!skipped);
+    assert(context.relation_count() == 2);
+
+    assert(Access::set_refill_relation_phase(context, true));
+    silex::Element inverse_p(field);
+    assert(inverse_p.invert(p));
+    silex::Element scratch(field);
+    silex::Element alpha(field);
+    assert(scratch.multiply(r, inverse_p));
+    assert(alpha.multiply(scratch, u));
+    append(alpha);
+    assert(context.relation_count() == (skipped ? 2 : 3));
+    assert(context.skipped_dependent_relation_count() == (skipped ? 1 : 0));
+    return skipped;
+}
+
+// The torsion test uses the full order w of the roots of unity.  Q(i)
+// (w = 4): 1 + t is the prime above 2 and 2 + t a prime above 5; the pair
+// t (2 + t) / (1 + t) has quotient i, of order 4, and is skipped (a test
+// with q^2 = 1 would keep it).  Q(sqrt -3) as Q(zeta_3), t^2 + t + 1 = 0
+// (w = 6): 1 - t is the prime above 3 and 3 + t a prime above 7
+// (N(3 + t) = 9 - 3 + 1); the pair (1 + t)(3 + t) / (1 - t) has quotient
+// 1 + t = -t^2, a primitive 6th root of unity, and is skipped (a test with
+// q^2 = 1 or q^3 = 1 would keep it).
+int test_refill_pair_relation_uses_full_root_of_unity_order() {
+    assert(refill_pair_skipped(quadratic_field(-1), 5, {1, 1}, {2, 1},
+                               {0, 1}));
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_zero(polynomial);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, 1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 1, 1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 2, 1);
+    const silex::NumberField zeta3 = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    assert(refill_pair_skipped(zeta3, 7, {1, -1}, {3, 1}, {1, 1}));
+    return 0;
+}
+
+// The skip is limited to fields of degree at most 3.  Q(zeta_8),
+// t^4 + 1 = 0: 1 + t is the prime above 2 (N = 2) and 2 + t a prime above
+// 17 (N = 2^4 + 1); the pair t (2 + t) / (1 + t) has the torsion quotient
+// t and is kept in the refill phase.
+int test_refill_pair_relation_kept_above_degree_three() {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_zero(polynomial);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, 1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 4, 1);
+    const silex::NumberField zeta8 = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    assert(!refill_pair_skipped(zeta8, 17, {1, 1, 0, 0}, {2, 1, 0, 0},
+                                {0, 1, 0, 0}));
     return 0;
 }
 
@@ -10219,6 +10345,8 @@ int main() {
     test_append_tracks_rank_and_skips_nonrefining_dependent_rows();
     test_keep_nonduplicate_skips_exact_repeat_only();
     test_refill_pair_relation_skips_torsion_quotient_only();
+    test_refill_pair_relation_uses_full_root_of_unity_order();
+    test_refill_pair_relation_kept_above_degree_three();
     test_generator_associate_precheck_skips_associates();
     test_generator_associate_precheck_off_above_degree_cap();
     test_small_lll_torsion_orbit_skip_keeps_counters();
