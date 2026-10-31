@@ -1087,6 +1087,9 @@ void HnfContext::swap(HnfContext& other) noexcept {
     std::swap(hnf_valid_, other.hnf_valid_);
     std::swap(hnf_transform_valid_, other.hnf_transform_valid_);
     std::swap(index_valid_, other.index_valid_);
+    std::swap(stale_basis_, other.stale_basis_);
+    std::swap(stale_hnf_rows_, other.stale_hnf_rows_);
+    std::swap(stale_mod_rank_, other.stale_mod_rank_);
 }
 
 bool HnfContext::set(const HnfContext& other) noexcept {
@@ -1127,6 +1130,11 @@ bool HnfContext::set(const HnfContext& other) noexcept {
     tmp.hnf_valid_ = other.hnf_valid_;
     tmp.hnf_transform_valid_ = other.hnf_transform_valid_;
     tmp.index_valid_ = other.index_valid_;
+    // The copied members are as stale as the source's; the flags travel
+    // with them.
+    tmp.stale_basis_ = other.stale_basis_;
+    tmp.stale_hnf_rows_ = other.stale_hnf_rows_;
+    tmp.stale_mod_rank_ = other.stale_mod_rank_;
 
     if (other.has_mod_rank_) {
         SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::class_group,
@@ -1229,6 +1237,9 @@ bool HnfContext::add_row(bool* independent,
     }
 
     bool row_modular_dependent = false;
+    if (!materialize_mod_rank()) {
+        return false;
+    }
     if (has_mod_rank_ && mod_rank_.rank() == rank_) {
         bool mod_independent = false;
         {
@@ -1271,6 +1282,9 @@ bool HnfContext::add_row(bool* independent,
         }
     }
 
+    if (!materialize_basis()) {
+        return false;
+    }
     flint::FmpzMat candidate(rank_ + 1, ambient_dim_);
     {
         SILEX_PROFILE_SCOPE(
@@ -1363,6 +1377,9 @@ bool HnfContext::add_row_defer_dependent(bool* independent,
     }
 
     bool row_modular_dependent = false;
+    if (!materialize_mod_rank()) {
+        return false;
+    }
     if (has_mod_rank_ && mod_rank_.rank() == rank_) {
         bool mod_independent = false;
         {
@@ -1414,6 +1431,9 @@ bool HnfContext::add_row_defer_dependent(bool* independent,
         }
     }
 
+    if (!materialize_basis()) {
+        return false;
+    }
     flint::FmpzMat candidate(rank_ + 1, ambient_dim_);
     {
         SILEX_PROFILE_SCOPE(
@@ -1494,6 +1514,11 @@ bool HnfContext::get_hnf_rows(flint::FmpzMatRef matrix) noexcept {
         flint::fmpz_mat_ncols(matrix) != ambient_dim_) {
         return false;
     }
+    if (stale_hnf_rows_) {
+        // A stale hnf_rows_ stands for hnf_ (see the header).
+        flint::fmpz_mat_set(matrix, hnf_);
+        return true;
+    }
     hnf_rows_.get_fmpz_mat(matrix);
     return true;
 }
@@ -1545,10 +1570,22 @@ bool HnfContext::refresh(bool require_transform) noexcept {
         return true;
     }
 
+    // Everything below rewrites hnf_, so the copies replace_hnf deferred
+    // must be built from the current hnf_ first, unless this refresh
+    // rebuilds them from the new hnf_ (pending rows: basis_ and the mod
+    // rank; always: hnf_rows_).  A deferred basis_ is read below only for
+    // rows accepted since replace_hnf, which accept_independent has
+    // materialized already, so these calls only guard the invariant.
+    if (pending_rows == 0 &&
+        (!materialize_basis() || !materialize_mod_rank())) {
+        return false;
+    }
+
     if (rank_ == 0) {
         hnf_ = flint::FmpzMat(0, ambient_dim_);
         hnf_transform_ = flint::FmpzMat(0, 0);
         hnf_rows_ = SparseMat(ambient_dim_);
+        stale_hnf_rows_ = false;
         pending_dependent_rows_ = SparseMat(ambient_dim_);
         hnf_valid_ = true;
         hnf_transform_valid_ = true;
@@ -1572,6 +1609,10 @@ bool HnfContext::refresh(bool require_transform) noexcept {
     const slong new_rows = rank_ - first_new_row;
     if (old_rows < 0 || first_new_row < 0 || first_new_row > rank_ ||
         new_rows < 0) {
+        return false;
+    }
+
+    if (new_rows > 0 && !materialize_basis()) {
         return false;
     }
 
@@ -1668,9 +1709,11 @@ bool HnfContext::refresh(bool require_transform) noexcept {
 
         hnf_rows_ = SparseMat(ambient_dim_);
         hnf_rows_.set_fmpz_mat(hnf_.raw());
+        stale_hnf_rows_ = false;
         if (pending_rows > 0) {
             basis_ = SparseMat(ambient_dim_);
             basis_.set_fmpz_mat(hnf_.raw());
+            stale_basis_ = false;
             hnf_transform_valid_ = true;
         } else {
             hnf_transform_valid_ = require_transform;
@@ -1683,13 +1726,16 @@ bool HnfContext::refresh(bool require_transform) noexcept {
     if (pending_rows > 0) {
         SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::class_group,
                             "fmpz_smat.hnf_context.refresh.mod_rank");
-        return rebuild_mod_rank();
+        if (!rebuild_mod_rank()) {
+            return false;
+        }
+        stale_mod_rank_ = false;
     }
     return true;
 }
 
 bool HnfContext::accept_independent(const SparseRow& row) noexcept {
-    if (!basis_.append_row(row)) {
+    if (!materialize_basis() || !basis_.append_row(row)) {
         return false;
     }
     ++rank_;
@@ -1734,9 +1780,12 @@ bool HnfContext::refine_dependent(bool& index_refined,
                 diagnostics_, DiagnosticsModule::class_group,
                 "fmpz_smat.hnf_context.refine_dependent.candidate_build");
         if (rank_ > 0) {
+            // refresh(false) above leaves hnf_rows_ equal to hnf_ or stale
+            // (standing for hnf_), so read hnf_ directly.
             flint::FmpzMatWindow hnf_rows_window(
                     candidate, 0, 0, rank_, ambient_dim_);
-            hnf_rows_.get_fmpz_mat(hnf_rows_window.ref());
+            flint::fmpz_mat_set(hnf_rows_window.ref(),
+                                flint::FmpzMatConstRef(hnf_));
         }
         row.get_fmpz_mat_row(candidate.raw(), rank_);
     }
@@ -1775,22 +1824,45 @@ bool HnfContext::replace_hnf(const fmpz_mat_t hnf) noexcept {
     if (fmpz_mat_nrows(hnf) != rank_ || fmpz_mat_ncols(hnf) != ambient_dim_) {
         return false;
     }
-    basis_ = SparseMat(ambient_dim_);
-    basis_.set_fmpz_mat(hnf);
     fmpz_mat_set(hnf_.raw(), hnf);
     hnf_transform_ = flint::FmpzMat(rank_, rank_);
     flint::fmpz_mat_one(flint::FmpzMatRef(hnf_transform_));
-    hnf_rows_ = SparseMat(ambient_dim_);
-    hnf_rows_.set_fmpz_mat(hnf_.raw());
     hnf_valid_ = true;
     hnf_transform_valid_ = true;
     hnf_rows_processed_ = rank_;
     update_index_from_hnf();
-    {
-        SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::class_group,
-                            "fmpz_smat.hnf_context.replace_hnf.mod_rank");
-        return rebuild_mod_rank();
+    // basis_ and hnf_rows_ (both the rows of hnf_) and the mod rank are built
+    // on first use; see the stale flags in the header.  A checkpoint that is
+    // only read through get_hnf_rows never builds them.
+    stale_basis_ = true;
+    stale_hnf_rows_ = true;
+    stale_mod_rank_ = has_mod_rank_;
+    return true;
+}
+
+bool HnfContext::materialize_basis() noexcept {
+    if (!stale_basis_) {
+        return true;
     }
+    basis_ = SparseMat(ambient_dim_);
+    basis_.set_fmpz_mat(hnf_.raw());
+    stale_basis_ = false;
+    return true;
+}
+
+bool HnfContext::materialize_mod_rank() noexcept {
+    if (!stale_mod_rank_) {
+        return true;
+    }
+    SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::class_group,
+                        "fmpz_smat.hnf_context.materialize_mod_rank");
+    // rebuild_mod_rank changes mod_rank_ only on success, so a failure
+    // leaves the flag set and the deferred state intact.
+    if (!rebuild_mod_rank()) {
+        return false;
+    }
+    stale_mod_rank_ = false;
+    return true;
 }
 
 void HnfContext::invalidate_index() noexcept {

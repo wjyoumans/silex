@@ -266,6 +266,8 @@ private:
     void invalidate_index() noexcept;
     void update_index_from_hnf() noexcept;
     bool rebuild_mod_rank() noexcept;
+    bool materialize_basis() noexcept;
+    bool materialize_mod_rank() noexcept;
 
     const DiagnosticsContext* diagnostics_ = nullptr;
     SparseMat basis_;
@@ -282,6 +284,29 @@ private:
     bool hnf_valid_ = false;
     bool hnf_transform_valid_ = false;
     bool index_valid_ = false;
+    // replace_hnf (and reset_precomputed_hnf through it) stores hnf_ and
+    // defers the three copies derived from it until first use.  While a flag
+    // is set the member it names is not maintained and its value is defined
+    // by the current hnf_:
+    //   stale_basis_:     basis_ is the rows of hnf_.  materialize_basis()
+    //                     builds it before basis_ is read or appended to
+    //                     (the add_row and add_row_defer_dependent rank
+    //                     candidates, accept_independent, refresh).
+    //   stale_hnf_rows_:  hnf_rows_ is hnf_.  get_hnf_rows copies hnf_
+    //                     instead, refine_dependent always reads hnf_, and
+    //                     refresh rebuilds hnf_rows_ whenever it rewrites hnf_.
+    //   stale_mod_rank_:  mod_rank_ (has_mod_rank_ only) is the rows of hnf_
+    //                     modulo its prime.  materialize_mod_rank() builds it
+    //                     before mod_rank_ is read (add_row,
+    //                     add_row_defer_dependent).
+    // Only replace_hnf and refresh write hnf_ while a flag is set.
+    // replace_hnf keeps the flags set, so the deferred copies follow the new
+    // hnf_; refresh builds or rebuilds each deferred copy from the hnf_ it
+    // belongs to before or as it rewrites hnf_ and clears the flag.  set()
+    // and swap() carry the flags with the members.
+    bool stale_basis_ = false;
+    bool stale_hnf_rows_ = false;
+    bool stale_mod_rank_ = false;
 };
 
 inline void swap(HnfContext& left, HnfContext& right) noexcept { left.swap(right); }

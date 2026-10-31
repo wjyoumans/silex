@@ -2008,6 +2008,322 @@ int test_hnf_context_refresh_adds_rows_to_retained_hnf() {
     return 0;
 }
 
+// HnfContext::replace_hnf defers basis_, hnf_rows_ and the mod rank (the
+// stale flags in fmpz_smat.hpp).  Each scenario below reaches replace_hnf
+// through refine_dependent and then hits one first use of a deferred copy;
+// the results must equal those of copies built eagerly at replace time.
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+struct LazyCopyCounters {
+    slong materialize_mod_rank = 0;
+    slong mod_rank_route = 0;
+    slong refresh_mod_rank = 0;
+};
+
+void lazy_copy_profile_callback(void* user,
+                                silex::DiagnosticsModule,
+                                silex::ProfileEvent event,
+                                const char*,
+                                const char* label) noexcept {
+    if (event != silex::ProfileEvent::begin_scope || label == nullptr) {
+        return;
+    }
+    auto* counters = static_cast<LazyCopyCounters*>(user);
+    if (std::strcmp(label, "fmpz_smat.hnf_context.materialize_mod_rank") ==
+        0) {
+        ++counters->materialize_mod_rank;
+    } else if (std::strcmp(label, "fmpz_smat.hnf_context.add_row.mod_rank") ==
+                       0 ||
+               std::strcmp(label,
+                           "fmpz_smat.hnf_context.add_row_defer_dependent."
+                           "mod_rank") == 0) {
+        ++counters->mod_rank_route;
+    } else if (std::strcmp(label,
+                           "fmpz_smat.hnf_context.refresh.mod_rank") == 0) {
+        ++counters->refresh_mod_rank;
+    }
+}
+#endif
+
+struct LazyCopyFixture {
+    silex::fmpz_smat::HnfContext context;
+    silex::flint::FmpzMat rows;
+    slong added = 0;
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    LazyCopyCounters counters;
+    silex::DiagnosticsContext diagnostics;
+#endif
+
+    LazyCopyFixture(slong max_rows, slong cols) : rows(max_rows, cols) {}
+
+    bool reset(ulong prime) noexcept {
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+        silex::diagnostics_context_init(diagnostics);
+        silex::diagnostics_set_profiling(
+                diagnostics, true,
+                silex::diagnostics_module_bit(
+                        silex::DiagnosticsModule::class_group),
+                lazy_copy_profile_callback, &counters);
+        context.set_diagnostics(&diagnostics);
+#endif
+        return context.reset(silex::flint::fmpz_mat_ncols(rows), prime);
+    }
+
+    // Adds the next row (entries given) and checks the independence and
+    // index_refined outputs.
+    bool add(std::initializer_list<slong> entries,
+             bool expect_independent,
+             bool expect_refined,
+             bool defer = false) noexcept {
+        slong col = 0;
+        for (const slong value : entries) {
+            set_entry_si(rows, added, col, value);
+            ++col;
+        }
+        bool independent = !expect_independent;
+        bool refined = false;
+        const bool ok =
+                defer ? context.add_fmpz_mat_row_defer_dependent(
+                                &independent,
+                                silex::flint::FmpzMatConstRef(rows), added)
+                      : context.add_fmpz_mat_row(
+                                &independent, &refined,
+                                silex::flint::FmpzMatConstRef(rows), added);
+        ++added;
+        return ok && independent == expect_independent &&
+               refined == expect_refined;
+    }
+};
+
+// The context's HNF and hnf rows are the HNF of every row added, and after a
+// refresh that consumed accepted rows (get_hnf) the transform, rebuilt from
+// the context's basis rows, maps `basis`, the basis the context must hold,
+// onto that HNF and leaves the HNF unchanged.
+bool lazy_context_consistent(silex::fmpz_smat::HnfContext& context,
+                             silex::flint::FmpzMatConstRef rows,
+                             slong used_rows,
+                             silex::flint::FmpzMatConstRef basis) noexcept {
+    const slong rank = context.rank();
+    const slong cols = silex::flint::fmpz_mat_ncols(rows);
+    if (!hnf_context_matches_prefix(context, rows, used_rows) ||
+        silex::flint::fmpz_mat_nrows(basis) != rank) {
+        return false;
+    }
+    silex::flint::FmpzMat hnf(rank, cols);
+    silex::flint::FmpzMat hnf_rows(rank, cols);
+    silex::flint::FmpzMat transform(rank, rank);
+    silex::flint::FmpzMat product(rank, cols);
+    if (!context.get_hnf(silex::flint::FmpzMatRef(hnf)) ||
+        !context.get_hnf_rows(silex::flint::FmpzMatRef(hnf_rows)) ||
+        !context.get_hnf_transform(silex::flint::FmpzMatRef(transform))) {
+        return false;
+    }
+    silex::flint::FmpzMat hnf_after(rank, cols);
+    if (!context.get_hnf(silex::flint::FmpzMatRef(hnf_after))) {
+        return false;
+    }
+    silex::flint::fmpz_mat_mul(silex::flint::FmpzMatRef(product),
+                               silex::flint::FmpzMatConstRef(transform),
+                               basis);
+    return silex::flint::fmpz_mat_equal(
+                   silex::flint::FmpzMatConstRef(hnf),
+                   silex::flint::FmpzMatConstRef(hnf_rows)) &&
+           silex::flint::fmpz_mat_equal(
+                   silex::flint::FmpzMatConstRef(hnf),
+                   silex::flint::FmpzMatConstRef(hnf_after)) &&
+           silex::flint::fmpz_mat_equal(
+                   silex::flint::FmpzMatConstRef(product),
+                   silex::flint::FmpzMatConstRef(hnf));
+}
+
+silex::flint::FmpzMat small_matrix(slong nrows,
+                                   slong ncols,
+                                   std::initializer_list<slong> entries) {
+    silex::flint::FmpzMat matrix(nrows, ncols);
+    slong k = 0;
+    for (const slong value : entries) {
+        set_entry_si(matrix, k / ncols, k % ncols, value);
+        ++k;
+    }
+    return matrix;
+}
+
+bool hnf_rows_equal(silex::fmpz_smat::HnfContext& context,
+                    silex::flint::FmpzMatConstRef expected) noexcept {
+    silex::flint::FmpzMat got(silex::flint::fmpz_mat_nrows(expected),
+                              silex::flint::fmpz_mat_ncols(expected));
+    return context.get_hnf_rows(silex::flint::FmpzMatRef(got)) &&
+           silex::flint::fmpz_mat_equal(silex::flint::FmpzMatConstRef(got),
+                                        expected);
+}
+
+// replace, then add_row: an accepted row (mod-rank route with a prime, the
+// integer rank candidate without), a refining row, and full-rank refines
+// while the copies are still deferred.
+int test_hnf_context_replace_then_add_row(ulong prime) {
+    LazyCopyFixture f(9, 3);
+    if (!f.reset(prime) || !f.add({3, 0, 0}, true, false) ||
+        // (3, 0, 0) is zero mod 3, so the eager mod rank lags rank_ here.
+        !f.add({1, 0, 0}, false, true) ||
+        !hnf_rows_equal(f.context,
+                        silex::flint::FmpzMatConstRef(
+                                small_matrix(1, 3, {1, 0, 0})))) {
+        return 1;
+    }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    // Reading the replaced HNF builds nothing.  Only the first row took the
+    // mod-rank route; the second could not, as the mod rank lagged rank_.
+    const slong with_prime = prime != 0 ? 1 : 0;
+    if (f.counters.materialize_mod_rank != 0 ||
+        f.counters.mod_rank_route != with_prime) {
+        return 1;
+    }
+#endif
+    if (!f.add({0, 2, 2}, true, false)) {
+        return 1;
+    }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    // The rebuilt mod rank (rank 1, from the replaced HNF) admits the
+    // mod-rank route, which then accepts the row.
+    if (f.counters.materialize_mod_rank != with_prime ||
+        f.counters.mod_rank_route != 2 * with_prime) {
+        return 1;
+    }
+#endif
+    if (!lazy_context_consistent(
+                f.context, silex::flint::FmpzMatConstRef(f.rows), f.added,
+                silex::flint::FmpzMatConstRef(
+                        small_matrix(2, 3, {1, 0, 0, 0, 2, 2})))) {
+        return 1;
+    }
+
+    // Refine again, then accept on the deferred copies of the new HNF.
+    if (!f.add({0, 1, 1}, false, true) || !f.add({0, 0, 4}, true, false) ||
+        !lazy_context_consistent(
+                f.context, silex::flint::FmpzMatConstRef(f.rows), f.added,
+                silex::flint::FmpzMatConstRef(small_matrix(
+                        3, 3, {1, 0, 0, 0, 1, 1, 0, 0, 4})))) {
+        return 1;
+    }
+
+    // Two full-rank refines in a row: the second replaces an HNF whose
+    // copies were never built.
+    silex::flint::Fmpz index;
+    if (!f.add({0, 0, 2}, false, true) || !f.add({0, 0, 1}, false, true) ||
+        !f.add({0, 1, 0}, false, false) ||
+        !f.context.full_rank_index(silex::flint::FmpzRef(index)) ||
+        !fmpz_is_si(index.raw(), 1) ||
+        !hnf_rows_equal(f.context,
+                        silex::flint::FmpzMatConstRef(small_matrix(
+                                3, 3, {1, 0, 0, 0, 1, 0, 0, 0, 1})))) {
+        return 1;
+    }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    // Full rank never reads the mod rank, so only the two accepts built it.
+    if (f.counters.materialize_mod_rank != 2 * with_prime) {
+        return 1;
+    }
+#endif
+    return hnf_context_matches_prefix(f.context,
+                                      silex::flint::FmpzMatConstRef(f.rows),
+                                      f.added)
+            ? 0
+            : 1;
+}
+
+// set() and swap() carry deferred copies: a copy taken right after a replace
+// accepts a row from the copied HNF, not from a stale basis.
+int test_hnf_context_replace_then_copy(ulong prime) {
+    LazyCopyFixture f(4, 3);
+    if (!f.reset(prime) || !f.add({1, 0, 0}, true, false) ||
+        !f.add({0, 2, 2}, true, false) || !f.add({0, 1, 1}, false, true)) {
+        return 1;
+    }
+    silex::fmpz_smat::HnfContext copied;
+    silex::fmpz_smat::HnfContext moved;
+    silex::fmpz_smat::HnfContext swapped;
+    if (!copied.set(f.context) || !moved.set(f.context)) {
+        return 1;
+    }
+    swapped.swap(moved);
+    silex::fmpz_smat::HnfContext assigned = std::move(swapped);
+
+    set_entry_si(f.rows, 3, 2, 4);
+    const silex::flint::FmpzMat basis =
+            small_matrix(3, 3, {1, 0, 0, 0, 1, 1, 0, 0, 4});
+    for (silex::fmpz_smat::HnfContext* context :
+         {&f.context, &copied, &assigned}) {
+        bool independent = false;
+        if (!context->add_fmpz_mat_row(
+                    &independent, silex::flint::FmpzMatConstRef(f.rows), 3) ||
+            !independent ||
+            !lazy_context_consistent(*context,
+                                     silex::flint::FmpzMatConstRef(f.rows), 4,
+                                     silex::flint::FmpzMatConstRef(basis))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// A refresh with pending rows rebuilds every deferred copy from the new
+// HNF; later accepts build on that basis.
+int test_hnf_context_replace_then_pending_refresh(ulong prime) {
+    // Full rank: the deferred row is stored without touching any copy.
+    LazyCopyFixture full(4, 2);
+    if (!full.reset(prime) || !full.add({2, 0}, true, false) ||
+        !full.add({0, 2}, true, false) || !full.add({1, 0}, false, true) ||
+        !full.add({0, 1}, false, false, true)) {
+        return 1;
+    }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    const slong refresh_before = full.counters.refresh_mod_rank;
+#endif
+    if (!lazy_context_consistent(
+                full.context, silex::flint::FmpzMatConstRef(full.rows),
+                full.added,
+                silex::flint::FmpzMatConstRef(
+                        small_matrix(2, 2, {1, 0, 0, 1})))) {
+        return 1;
+    }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    if (full.counters.materialize_mod_rank != 0 ||
+        full.counters.refresh_mod_rank != refresh_before + 1) {
+        return 1;
+    }
+#endif
+
+    // Partial rank: the deferred row is dependent but outside the lattice,
+    // so it builds the mod rank and the basis before it is stored.
+    LazyCopyFixture partial(5, 3);
+    if (!partial.reset(prime) || !partial.add({2, 0, 0}, true, false) ||
+        !partial.add({0, 2, 0}, true, false) ||
+        !partial.add({1, 0, 0}, false, true) ||
+        !partial.add({0, 1, 0}, false, false, true) ||
+        !hnf_context_matches_prefix(partial.context,
+                                    silex::flint::FmpzMatConstRef(partial.rows),
+                                    partial.added) ||
+        !partial.add({0, 0, 5}, true, false) ||
+        !lazy_context_consistent(
+                partial.context, silex::flint::FmpzMatConstRef(partial.rows),
+                partial.added,
+                silex::flint::FmpzMatConstRef(small_matrix(
+                        3, 3, {1, 0, 0, 0, 1, 0, 0, 0, 5})))) {
+        return 1;
+    }
+    return 0;
+}
+
+int test_hnf_context_replace_hnf_lazy_copies() {
+    for (const ulong prime : {ulong{0}, ulong{3}}) {
+        if (test_hnf_context_replace_then_add_row(prime) != 0 ||
+            test_hnf_context_replace_then_copy(prime) != 0 ||
+            test_hnf_context_replace_then_pending_refresh(prime) != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int test_native_cpp_raii_call_sites() {
     static_assert(!std::is_copy_constructible_v<silex::fmpz_smat::SparseRow>);
     static_assert(!std::is_copy_assignable_v<silex::fmpz_smat::SparseRow>);
@@ -2193,6 +2509,7 @@ int main() {
                    test_hnf_add_rows_relation_shape() != 0 ||
                    test_hnf_add_rows_corpus_refreshes() != 0 ||
                    test_hnf_context_refresh_adds_rows_to_retained_hnf() != 0 ||
+                   test_hnf_context_replace_hnf_lazy_copies() != 0 ||
                    test_native_cpp_raii_call_sites() != 0 ||
                    test_square_abs_det_routes() != 0
                ? 1
