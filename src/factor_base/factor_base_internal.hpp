@@ -59,7 +59,13 @@ public:
     // residue degree.  The primes are visited in the same order and through
     // the cache in the same way as by that build, so the cache afterwards is
     // the one the build would leave, and a later build at this bound (or a
-    // smaller one) decomposes no prime.  No prime ideal is copied and no
+    // smaller one) decomposes no prime.  The count fails where the build's
+    // append_prime would reject a prime for lacking prime data; its other
+    // rejections, a prime of another parent order or a repeated prime,
+    // cannot occur, since the cache is bound to one order and
+    // decompose_prime lists distinct primes (see FactorBase::append_prime).
+    // So the count succeeds exactly when the build does and equals the
+    // built length.  No prime ideal is copied and no
     // rational-prime block is formed.  On failure `count` is 0 and
     // `positive_residue_degrees` false; the cache rules of the build above
     // apply unchanged.

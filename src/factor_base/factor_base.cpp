@@ -1840,7 +1840,13 @@ bool detail::FactorBaseBlockAccess::scan_prime_ideal_norm_bounded(
             if (prime->residue_degree() <= 0) {
                 positive_residue_degrees = false;
             }
-            if (candidate != nullptr && !candidate->append_prime(*prime)) {
+            // The count fails where append_prime would reject the prime
+            // for lacking prime data, so that it fails exactly where the
+            // build does; append_prime's other rejections (another parent
+            // order, a repeated prime) cannot occur here: the cache checks
+            // the order and decompose_prime lists distinct primes.
+            if (candidate == nullptr ? !prime->has_prime_data()
+                                     : !candidate->append_prime(*prime)) {
                 return false;
             }
             ++count;
