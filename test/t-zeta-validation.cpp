@@ -1246,7 +1246,8 @@ bool check_grh_transaction_records_coarse_audit_after_index_bound(
 // nothing.
 bool check_grh_quadratic_default_value_validation_target(
         const FieldSetup& setup,
-        ulong expected_default_cutoff) noexcept {
+        ulong expected_default_cutoff,
+        ulong expected_grh_cutoff) noexcept {
     const silex::Order& order = setup.maximal_order;
     silex::detail::AnalyticClassRegulatorCache cache;
     silex::detail::AnalyticClassRegulatorCache grh_cache;
@@ -1268,6 +1269,7 @@ bool check_grh_quadratic_default_value_validation_target(
     sflint::Arb target;
     zeta_validation_tail_target(target, 128);
     return plain_audit.cutoff == expected_default_cutoff &&
+           grh_audit.cutoff == expected_grh_cutoff &&
            grh_audit.cutoff < plain_audit.cutoff &&
            grh_audit.cutoff % 9 == 0 &&
            grh_audit.max_cutoff == plain_audit.max_cutoff &&
@@ -2474,11 +2476,11 @@ int main() {
                    !check_grh_quadratic_default_value_validation_target(
                            setup_from_coefficients(x2_minus_x_minus_2500000001,
                                                    2),
-                           20007) ||
+                           20007, 3177) ||
                    !check_grh_quadratic_default_value_validation_target(
                            setup_from_coefficients(
                                    x2_minus_x_minus_250000000002, 2),
-                           20007) ||
+                           20007, 3852) ||
                    !check_grh_cubic_default_value_unchanged(
                            setup_from_coefficients(simplest_cubic_a6, 3)) ||
                    !check_grh_transaction_records_default_audit(

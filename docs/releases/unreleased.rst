@@ -152,9 +152,10 @@ Changed
   enough for the analytic index-one test, instead of the precision target
   (``2^-4`` at precision 128), which large real quadratic discriminants do
   not reach below the maximum cutoff 20007.  When no cutoff reaches the
-  validation target the previous route is taken.  Only the ``cutoff`` and
-  ``error_bound`` fields of ``zeta_bf_proof_record()`` can change.  On the
-  184 ``grh`` benchmark rows one row changes, ``x^2 - x - 250000000002``
+  validation target the previous route is taken.  The ``cutoff``,
+  ``error_bound`` and, if a request needs more than 192 bits,
+  ``work_precision`` fields of ``zeta_bf_proof_record()`` can change.  On
+  the 184 ``grh`` benchmark rows one row changes, ``x^2 - x - 250000000002``
   (``real_quadratic_d1000000000009``): ``cutoff`` 20007 to 3852,
   ``error_bound`` 0.11827 to 0.34601; every other output field of every
   row, including class groups, units, regulators and statuses, is
