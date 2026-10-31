@@ -2757,6 +2757,99 @@ int test_recursive_split_matches_enumeration_ramified() {
             {81, 0, -72, 0, 55, 0, -8, 0, 1}, 3, 4);
 }
 
+// The ramified index-divisor split builds each prime from the p-radical
+// of O/pO: ideal_from_mod_kernel (one prime above p) or
+// ideal_from_pradical_quotient_component (several).  Optimized library
+// builds store those HNFs without the hnf_is_ideal test, so this check
+// reloads each through the checked set_hnf, which must accept it unchanged,
+// and checks that the primes are the ones decompose_prime publishes, that
+// at least one is ramified, and that the product of P^e(P) is pO.
+int check_ramified_index_divisor_primes_are_ideals(
+        const std::vector<slong>& low_to_high,
+        slong rational_prime,
+        slong count) {
+    sflint::FmpqPoly polynomial;
+    poly_from_coefficients(polynomial, low_to_high);
+
+    silex::NumberField field;
+    silex::Order equation;
+    equation = order_by_polynomial(field, polynomial);
+    silex::Order maximal(field);
+    assert(maximal.maximal_order(equation));
+    assert(!maximal.is_equation_order());
+    sflint::Fmpz index;
+    assert(silex::order_index(sflint::FmpzRef(index), equation, maximal));
+    assert(fmpz_divisible_si(index.raw(), rational_prime) != 0);
+
+    sflint::Fmpz p;
+    assert(set_fmpz_si(p, rational_prime));
+    const sflint::FmpzConstRef p_ref(p);
+    std::vector<silex::Ideal> built;
+    assert(silex::detail::TestHookAccess::index_divisor_prime_ideals(
+            built, maximal, p_ref, true));
+    assert(static_cast<slong>(built.size()) == count);
+
+    silex::PrimeIdealList primes;
+    assert(silex::decompose_prime(primes, maximal, p_ref));
+    assert(primes.size() == count);
+
+    const slong n = maximal.degree();
+    slong max_ramification = 0;
+    silex::Ideal product(maximal);
+    assert(set_rational_principal(product, 1));
+    for (const silex::Ideal& ideal : built) {
+        sflint::FmpzMat stored(n, n);
+        assert(ideal.get_hnf(sflint::FmpzMatRef(stored)));
+        silex::Ideal reloaded(maximal);
+        assert(reloaded.set_hnf(sflint::FmpzMatConstRef(stored)));
+        assert(reloaded.equal(ideal));
+
+        slong matches = 0;
+        slong ramification = 0;
+        for (slong i = 0; i < primes.size(); ++i) {
+            silex::Ideal published(maximal);
+            assert(primes.at(i)->get_ideal(published));
+            if (published.equal(ideal)) {
+                ++matches;
+                ramification = primes.at(i)->ramification_index();
+            }
+        }
+        assert(matches == 1 && ramification >= 1);
+        if (ramification > max_ramification) {
+            max_ramification = ramification;
+        }
+        for (slong k = 0; k < ramification; ++k) {
+            silex::Ideal next(maximal);
+            assert(next.multiply(product, ideal));
+            product = std::move(next);
+        }
+    }
+    assert(max_ramification > 1);
+    silex::Ideal p_ideal(maximal);
+    assert(set_rational_principal(p_ideal, rational_prime));
+    assert(product.equal(p_ideal));
+    return 0;
+}
+
+int test_ramified_index_divisor_primes_are_ideals() {
+    // x^4 - 8x^3 + 2x^2 - 3 (index 8), p = 2: one prime, e = 4, f = 1, built
+    // from the p-radical kernel alone.
+    assert(check_ramified_index_divisor_primes_are_ideals({-3, 0, 2, -8, 1},
+                                                          2, 1) == 0);
+    // x^4 - x^2 + 6x + 4 (index 2), p = 2: two primes, (e, f) = (2, 1) and
+    // (1, 2), built from components of O/(p, radical).
+    assert(check_ramified_index_divisor_primes_are_ideals({4, 6, -1, 0, 1},
+                                                          2, 2) == 0);
+    // Q(sqrt(-3), sqrt(7), sqrt(-2)), p = 3: four primes with e = 2, f = 1.
+    assert(check_ramified_index_divisor_primes_are_ideals(
+                   {81, 0, -72, 0, 55, 0, -8, 0, 1}, 3, 4) == 0);
+    // x^12 + 7 (corpus row pure_x12_plus_7, index 2^9), p = 2: five primes,
+    // (e, f) = (2, 1), (2, 2), (1, 2), (1, 2), (1, 2) in reference 2.17.3
+    // idealprimedec.
+    return check_ramified_index_divisor_primes_are_ideals(
+            {7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, 2, 5);
+}
+
 // x^3 - c p^k with p > 2^64: the maximal order is not the equation order
 // and p divides the index, so the index-divisor routes decompose p with the
 // multiplication table modulo p held as fmpz residues (p does not fit a
@@ -7175,6 +7268,7 @@ int main(int argc, char** argv) {
     assert(test_index_divisor_separating_element_order() == 0);
     assert(test_recursive_split_matches_enumeration_unramified() == 0);
     assert(test_recursive_split_matches_enumeration_ramified() == 0);
+    assert(test_ramified_index_divisor_primes_are_ideals() == 0);
     assert(test_index_divisor_recursive_split_multiword_prime() == 0);
     assert(test_index_divisor_recursive_split_full_word_prime() == 0);
     assert(test_index_divisor_ramified_multiword_prime() == 0);
