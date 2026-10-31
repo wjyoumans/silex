@@ -5473,6 +5473,91 @@ int test_pow_mod_abs_slong_ui_matches_flint() {
     return 0;
 }
 
+// reduced_coefficients_value on the powers from degree_one_root_powers is
+// the plain Horner value (an nmod_mul and an nmod_add per coefficient) of
+// random polynomials at random roots, for moduli from 2 to 2^64 - 59, on
+// both sides of the one-, two- and three-word sum bounds, for lengths 0 to
+// 300 and every admissible word count.  Extreme inputs, all coefficients
+// and the root n - 1, make every second product (n - 1)^2.
+int test_reduced_coefficients_value_matches_horner() {
+    const ulong moduli[] = {
+            2,
+            3,
+            1000003,
+            UWORD(2147483647),
+            UWORD(4294967291),
+            UWORD(4294967296),
+            UWORD(4294967311),
+            UWORD(2305843009213693951),
+            UWORD(9223372036854775783),
+            UWORD(9223372036854775837),
+            UWORD(18446744073709551557),
+    };
+    const std::size_t lengths[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+                                   11, 12, 16, 17, 33, 64, 300};
+
+    nmod_t mod;
+    nmod_init(&mod, UWORD(4294967296));
+    assert(silex::detail::reduced_dot_words(0, mod) == 0);
+    assert(silex::detail::reduced_dot_words(1, mod) == 1);
+    assert(silex::detail::reduced_dot_words(2, mod) == 2);
+    nmod_init(&mod, UWORD(4294967297));
+    assert(silex::detail::reduced_dot_words(1, mod) == 2);
+    nmod_init(&mod, UWORD(1) << 63);
+    assert(silex::detail::reduced_dot_words(4, mod) == 2);
+    assert(silex::detail::reduced_dot_words(5, mod) == 3);
+    nmod_init(&mod, UWORD(18446744073709551557));
+    assert(silex::detail::reduced_dot_words(1, mod) == 2);
+    assert(silex::detail::reduced_dot_words(2, mod) == 3);
+
+    ulong state = UWORD(0x9e3779b97f4a7c15);
+    auto next = [&state]() {
+        state = state * UWORD(6364136223846793005) +
+                UWORD(1442695040888963407);
+        return state ^ (state >> 29);
+    };
+    int words_seen[4] = {0, 0, 0, 0};
+    std::vector<ulong> coefficients;
+    std::vector<ulong> powers;
+    for (const ulong n : moduli) {
+        nmod_init(&mod, n);
+        for (const std::size_t length : lengths) {
+            coefficients.assign(length, 0);
+            powers.assign(length, 0);
+            const int least = silex::detail::reduced_dot_words(length, mod);
+            ++words_seen[least];
+            for (int trial = 0; trial < 24; ++trial) {
+                const bool extreme = trial == 0;
+                ulong root = extreme ? n - 1 : next() % n;
+                if (trial == 1) {
+                    root = 0;
+                } else if (trial == 2) {
+                    root = 1;
+                }
+                for (ulong& coefficient : coefficients) {
+                    coefficient = extreme ? n - 1 : next() % n;
+                }
+                ulong expected = 0;
+                for (std::size_t i = length; i > 0; --i) {
+                    expected = nmod_add(nmod_mul(expected, root, mod),
+                                        coefficients[i - 1], mod);
+                }
+                silex::detail::degree_one_root_powers(powers.data(), length,
+                                                      root, mod);
+                for (int words = least; words <= 3; ++words) {
+                    assert(silex::detail::reduced_coefficients_value(
+                                   coefficients.data(), powers.data(), length,
+                                   words, mod) == expected);
+                }
+            }
+        }
+    }
+    // Every sum width is taken.
+    assert(words_seen[0] > 0 && words_seen[1] > 0 && words_seen[2] > 0 &&
+           words_seen[3] > 0);
+    return 0;
+}
+
 // FactoredElementsNmodReduction reduces every stored coefficient and
 // denominator through fmpz_get_nmod_fast.  For factors whose stored values
 // lie on both sides of p and of the word-size limit, positive, negative,
@@ -7315,6 +7400,7 @@ int main(int argc, char** argv) {
     assert(test_fmpz_get_nmod_fast_matches_flint() == 0);
     assert(test_pow_mod_abs_slong_ui_matches_flint() == 0);
     assert(test_factored_value_nmod_reduction_boundary_coefficients() == 0);
+    assert(test_reduced_coefficients_value_matches_horner() == 0);
     assert(test_alpha_convention_kept_after_marking_maximal() == 0);
     assert(test_prime_ideal_inverse_matches_invert() == 0);
     assert(test_prime_ideal_inverse_declines_outside_contract() == 0);

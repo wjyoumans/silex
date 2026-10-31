@@ -10,6 +10,7 @@
 #include <flint/fmpz.h>
 #include <flint/fmpz_vec.h>
 #include <flint/fmpz_factor.h>
+#include <flint/longlong.h>
 #include <flint/nf.h>
 #include <flint/nf_elem.h>
 #include <flint/nmod.h>
@@ -155,20 +156,6 @@ void stored_form_value_mod_p(ulong& numerator,
     denominator = ::fmpz_get_nmod(form.denominator, mod);
 }
 
-// Horner's rule, as in stored_form_value_mod_p, on coefficients already
-// reduced mod p, lowest degree first.
-ulong reduced_coefficients_value(const ulong* coefficients,
-                                 std::size_t length,
-                                 ulong root,
-                                 nmod_t mod) noexcept {
-    ulong accumulator = 0;
-    for (std::size_t i = length; i > 0; --i) {
-        accumulator = nmod_add(nmod_mul(accumulator, root, mod),
-                               coefficients[i - 1], mod);
-    }
-    return accumulator;
-}
-
 // The factor's value at `root` from its canonical fmpq_poly, inverting each
 // coefficient's own denominator: fails exactly when one of them is divisible
 // by p.  On success `numerator` is the value and `denominator` is 1.  This is
@@ -226,6 +213,87 @@ bool multiplicative_order_mod_prime(flint::Fmpz& out,
 }
 
 }  // namespace
+
+int reduced_dot_words(std::size_t length, nmod_t mod) noexcept {
+    if (length == 0) {
+        return 0;
+    }
+    // length (n - 1)^2 as the three words top:middle:low.  It is below
+    // 2^192 since length < 2^64 and (n - 1)^2 < 2^128.
+    ulong square_high = 0;
+    ulong square_low = 0;
+    umul_ppmm(square_high, square_low, mod.n - 1, mod.n - 1);
+    const ulong count = static_cast<ulong>(length);
+    ulong low_high = 0;
+    ulong low = 0;
+    umul_ppmm(low_high, low, square_low, count);
+    ulong top = 0;
+    ulong middle = 0;
+    umul_ppmm(top, middle, square_high, count);
+    add_ssaaaa(top, middle, top, middle, UWORD(0), low_high);
+    (void)low;
+    if (top == 0 && middle == 0) {
+        return 1;
+    }
+    return top == 0 ? 2 : 3;
+}
+
+void degree_one_root_powers(ulong* powers,
+                            std::size_t count,
+                            ulong root,
+                            nmod_t mod) noexcept {
+    if (count == 0) {
+        return;
+    }
+    powers[0] = UWORD(1);
+    for (std::size_t i = 1; i < count; ++i) {
+        powers[i] = nmod_mul(powers[i - 1], root, mod);
+    }
+}
+
+ulong reduced_coefficients_value(const ulong* coefficients,
+                                 const ulong* powers,
+                                 std::size_t length,
+                                 int words,
+                                 nmod_t mod) noexcept {
+    ulong value = 0;
+    if (words <= 1) {
+        // length (n - 1)^2 < 2^64: the sum fits in one word.
+        ulong sum = 0;
+        for (std::size_t i = 0; i < length; ++i) {
+            sum += coefficients[i] * powers[i];
+        }
+        NMOD_RED(value, sum, mod);
+    } else if (words == 2) {
+        // length (n - 1)^2 < 2^128: the sum fits in two words, and
+        // NMOD2_RED2 takes any high word.
+        ulong high = 0;
+        ulong low = 0;
+        for (std::size_t i = 0; i < length; ++i) {
+            ulong product_high = 0;
+            ulong product_low = 0;
+            umul_ppmm(product_high, product_low, coefficients[i], powers[i]);
+            add_ssaaaa(high, low, high, low, product_high, product_low);
+        }
+        NMOD2_RED2(value, high, low, mod);
+    } else {
+        // Three words.  NMOD_RED3 needs top < n, and top <= length (n - 1)^2
+        // / 2^128 < length n / 2^64 <= n, since (n - 1)^2 < n 2^64 and
+        // length < 2^64.
+        ulong top = 0;
+        ulong high = 0;
+        ulong low = 0;
+        for (std::size_t i = 0; i < length; ++i) {
+            ulong product_high = 0;
+            ulong product_low = 0;
+            umul_ppmm(product_high, product_low, coefficients[i], powers[i]);
+            add_sssaaaaaa(top, high, low, top, high, low, UWORD(0),
+                          product_high, product_low);
+        }
+        NMOD_RED3(value, top, high, low, mod);
+    }
+    return value;
+}
 
 bool primitive_root_mod_prime(flint::Fmpz& out,
                               flint::FmpzConstRef p) noexcept {
@@ -746,6 +814,7 @@ void FactoredElementsNmodReduction::reduce(ulong p) noexcept {
     // each root), every coefficient of num(x) mod p.  The first pass sizes
     // coefficients_ for the second, which writes the residues.
     std::size_t total_length = 0;
+    std::size_t max_length = 0;
     for (Factor& factor : factors_) {
         const StoredForm form =
                 stored_form(factor.factor->raw_flint_element(), factor.field);
@@ -755,7 +824,13 @@ void FactoredElementsNmodReduction::reduce(ulong p) noexcept {
                                 ? 0
                                 : static_cast<std::size_t>(form.length);
         total_length += factor.length;
+        max_length = factor.length > max_length ? factor.length : max_length;
     }
+    // values_at_degree_one_root evaluates every factor at one root as a
+    // sum of coefficients times powers of the root, summed in dot_words_
+    // words, enough for the longest factor and so for each one.
+    powers_.resize(max_length);
+    dot_words_ = reduced_dot_words(max_length, mod_);
     coefficients_.resize(total_length);
     ulong* coefficients = coefficients_.data();
     for (const Factor& factor : factors_) {
@@ -780,14 +855,16 @@ bool FactoredElementsNmodReduction::values_at_degree_one_root(
     // factor's value at the root, from the reductions mod p read from
     // reduce(), then, for each element, the product of its factor powers.
     const ulong reduced_root = root % p_;
+    degree_one_root_powers(powers_.data(), powers_.size(), reduced_root,
+                           mod_);
     for (std::size_t d = 0; d < factors_.size(); ++d) {
         const Factor& factor = factors_[d];
         ulong numerator = 0;
         ulong denominator = factor.denominator;
         if (denominator != 0) {
             numerator = reduced_coefficients_value(
-                    coefficients_.data() + factor.offset, factor.length,
-                    reduced_root, mod_);
+                    coefficients_.data() + factor.offset, powers_.data(),
+                    factor.length, dot_words_, mod_);
         } else if (!fmpq_poly_value_at_root_nmod(numerator, denominator,
                                                  *factor.factor, p_,
                                                  reduced_root, mod_)) {

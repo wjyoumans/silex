@@ -154,7 +154,37 @@ private:
     // numerator / denominator at the root.
     std::vector<ulong> numerators_;
     std::vector<ulong> denominators_;
+    // Scratch for values_at_degree_one_root: the powers 1, root, ...,
+    // root^(m - 1) mod p, for m the longest reduced factor length, and the
+    // reduced_dot_words(m, mod_) that each factor's sum takes.
+    std::vector<ulong> powers_;
+    int dot_words_ = 0;
 };
+
+// The value at a root mod n of a polynomial with coefficients reduced mod n
+// is the dot product of the coefficients, lowest degree first, with the
+// powers of the root; these helpers form it with one reduction instead of
+// the multiply and add of each Horner step.
+//
+// reduced_dot_words(length, mod) is the number of words that holds
+// length (n - 1)^2, and so every sum of at most `length` products a b with
+// 0 <= a, b < n: 0 when length is 0, else 1, 2 or 3 (as when
+// length (n - 1)^2 < 2^64, < 2^128, or not).
+int reduced_dot_words(std::size_t length, nmod_t mod) noexcept;
+// powers[i] = root^i mod n for i < count, for 0 <= root < n and n >= 2.
+void degree_one_root_powers(ulong* powers,
+                            std::size_t count,
+                            ulong root,
+                            nmod_t mod) noexcept;
+// The sum of coefficients[i] powers[i] over i < length, mod n, for entries
+// in [0, n), summed in `words` words, which must be at least
+// reduced_dot_words(length, mod).  With powers from degree_one_root_powers
+// this is the Horner value of the polynomial at the root.
+ulong reduced_coefficients_value(const ulong* coefficients,
+                                 const ulong* powers,
+                                 std::size_t length,
+                                 int words,
+                                 nmod_t mod) noexcept;
 bool element_value_at_degree_one_root(flint::Fmpz& out,
                                       const Element& element,
                                       flint::FmpzConstRef p,
