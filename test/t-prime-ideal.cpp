@@ -2767,7 +2767,8 @@ int test_recursive_split_matches_enumeration_ramified() {
 int check_ramified_index_divisor_primes_are_ideals(
         const std::vector<slong>& low_to_high,
         slong rational_prime,
-        slong count) {
+        slong count,
+        bool recursive_split) {
     sflint::FmpqPoly polynomial;
     poly_from_coefficients(polynomial, low_to_high);
 
@@ -2786,7 +2787,7 @@ int check_ramified_index_divisor_primes_are_ideals(
     const sflint::FmpzConstRef p_ref(p);
     std::vector<silex::Ideal> built;
     assert(silex::detail::TestHookAccess::index_divisor_prime_ideals(
-            built, maximal, p_ref, true));
+            built, maximal, p_ref, recursive_split));
     assert(static_cast<slong>(built.size()) == count);
 
     silex::PrimeIdealList primes;
@@ -2834,20 +2835,24 @@ int check_ramified_index_divisor_primes_are_ideals(
 int test_ramified_index_divisor_primes_are_ideals() {
     // x^4 - 8x^3 + 2x^2 - 3 (index 8), p = 2: one prime, e = 4, f = 1, built
     // from the p-radical kernel alone.
+    for (const bool recursive : {true, false}) {
     assert(check_ramified_index_divisor_primes_are_ideals({-3, 0, 2, -8, 1},
-                                                          2, 1) == 0);
+                                                          2, 1, recursive) == 0);
     // x^4 - x^2 + 6x + 4 (index 2), p = 2: two primes, (e, f) = (2, 1) and
     // (1, 2), built from components of O/(p, radical).
     assert(check_ramified_index_divisor_primes_are_ideals({4, 6, -1, 0, 1},
-                                                          2, 2) == 0);
+                                                          2, 2, recursive) == 0);
     // Q(sqrt(-3), sqrt(7), sqrt(-2)), p = 3: four primes with e = 2, f = 1.
     assert(check_ramified_index_divisor_primes_are_ideals(
-                   {81, 0, -72, 0, 55, 0, -8, 0, 1}, 3, 4) == 0);
+                   {81, 0, -72, 0, 55, 0, -8, 0, 1}, 3, 4, recursive) == 0);
     // x^12 + 7 (corpus row pure_x12_plus_7, index 2^9), p = 2: five primes,
     // (e, f) = (2, 1), (2, 2), (1, 2), (1, 2), (1, 2) in reference 2.17.3
     // idealprimedec.
-    return check_ramified_index_divisor_primes_are_ideals(
-            {7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, 2, 5);
+    assert(check_ramified_index_divisor_primes_are_ideals(
+                   {7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, 2, 5,
+                   recursive) == 0);
+    }
+    return 0;
 }
 
 // x^3 - c p^k with p > 2^64: the maximal order is not the equation order
