@@ -4223,6 +4223,21 @@ Changed
   profiling scope of the modular rank rebuild is now
   ``fmpz_smat.hnf_context.materialize_mod_rank`` (previously
   ``fmpz_smat.hnf_context.replace_hnf.mod_rank``).
+- The relation-search norm prefilter computes the norm of an integral
+  candidate of a non-equation order from the order's cached Minkowski rows
+  in Arb when the field has degree at least 8 and its defining polynomial
+  has a coefficient of at least 8 bits.  The norm is the product of the
+  candidate's embeddings.  It is accepted only when its enclosure holds a
+  single integer, which is then the exact norm.  Any other case uses
+  ``Element::norm`` as before: an ambiguous enclosure, a candidate with a
+  denominator, an order with no cached rows, or a field below the
+  threshold.  The threshold is a measured cost crossover, fixed per order
+  before the search.  Norms and prefilter decisions are unchanged.  Outputs
+  are identical on the 184-row ``grh`` corpus and on the 179 rows of the
+  proven corpus that finish within 30 minutes.  Cold ``grh`` transaction Ir:
+  ``cyclotomic_real_q10_c11_deg10`` -6.9%, ``multiquadratic_m23_m31_m47``
+  -3.3%, no row more than 0.04% higher.  Wall time has been checked only on
+  a busy machine.
 
 Fixed
 -----
