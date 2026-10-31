@@ -2,6 +2,8 @@
 
 #include "class_group_storage_internal.hpp"
 #include "relation_candidate_split_prime_memo_internal.hpp"
+#include <silex/flint/arb.hpp>
+#include <silex/flint/arb_mat.hpp>
 #include <silex/flint/arf.hpp>
 #include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
@@ -221,6 +223,20 @@ void degree_two_resultant(bool& handled,
                           const fmpz_poly_struct* f,
                           const fmpz_poly_struct* g) noexcept;
 
+// Scratch and row copy of the certified Arb norm route of the prefilter
+// (norm_prefilter_arb_coordinate_norm).  rows holds the order's cached
+// weighted Minkowski rows rounded to kArbCoordinateNormRowPrecision bits;
+// source and source_precision identify the cache it was rounded from.
+struct ArbCoordinateNorm {
+    flint::ArbMat rows{0, 0};
+    const flint::ArbMat* source = nullptr;
+    slong source_precision = 0;
+    flint::ArbMat coordinates{0, 0};
+    flint::Arb real_part;
+    flint::Arb imaginary_part;
+    flint::Arb product;
+};
+
 struct NormPrefilter {
     flint::Fmpz rational_prime_product;
     flint::Fmpz large_prime_norm_bound;
@@ -231,11 +247,68 @@ struct NormPrefilter {
     flint::FmpzPoly field_polynomial;
     flint::FmpzPoly coordinate_polynomial;
     SplitPrimeResultant split_prime_resultant;
+    ArbCoordinateNorm arb_norm;
     slong rejected_count = 0;
     bool valid = false;
     bool allow_large_prime = false;
     bool has_equation_order_norm_polynomial = false;
+    // Set by build_norm_prefilter from the order alone
+    // (norm_prefilter_prefers_arb_norm), so it is fixed before the search.
+    bool use_arb_coordinate_norm = false;
 };
+
+// Precisions of the certified Arb norm route.  Measured, not from a source,
+// and revisable: rows rounded to 128 bits left about half the enclosures on
+// the degree 10 grh corpus row ambiguous, 256 bits none.  Either way the
+// route accepts a norm only when its enclosure holds a unique integer, so the
+// precisions change cost, never the norm.
+inline constexpr slong kArbCoordinateNormRowPrecision = 256;
+inline constexpr slong kArbCoordinateNormPrecision = 128;
+
+// Whether build_norm_prefilter turns the certified Arb norm route on for
+// `order`: degree at least 8 and a defining-polynomial coefficient of at
+// least 8 bits.  A measured cost crossover, not from a source, and
+// revisable: on the grh corpus the exact norm costs more than the Arb dot
+// products only on such fields (on sparse or small-coefficient polynomials
+// the exact norm is several times cheaper).  The route gives the exact norm
+// either way, so the rule changes cost, never the norm.
+bool norm_prefilter_prefers_arb_norm(const Order& order) noexcept;
+
+// Sets unique = true and out = N(alpha) for the algebraic integer alpha with
+// coordinates `coordinates` (one row of length n) in the basis whose
+// weighted Minkowski rows are `rows` (n x n, real places first, then for
+// each of the r2 complex places sqrt(2) times the real and the imaginary
+// part), when the Arb enclosure of the norm holds exactly one integer;
+// otherwise unique = false and out is unchanged.  The norm is the product of
+// the conjugates, prod_(real) sigma(alpha) * prod_(complex) |sigma(alpha)|^2
+// (Cohen, GTM 138, Proposition 4.3.4: for monic T, Res(T, A) is the product
+// of A over the roots of T), and each weighted pair gives
+// x^2 + y^2 = 2 |sigma(alpha)|^2.  An algebraic integer has an integral
+// norm, so the unique integer of an enclosure is that norm.
+void weighted_rows_unique_integral_norm(
+        bool& unique,
+        flint::FmpzRef out,
+        ArbCoordinateNorm& scratch,
+        flint::ArbMatConstRef rows,
+        slong r1,
+        slong r2,
+        flint::FmpzMatConstRef coordinates,
+        slong precision) noexcept;
+
+// Certified Arb norm of the candidate with order coordinates
+// `coordinates` / den.  When prefilter.use_arb_coordinate_norm is set,
+// den = 1, the order has cached Minkowski rows of the right shape, and the
+// enclosure holds a unique integer, sets prefilter.norm_scratch to the norm
+// (the value Element::norm gives) and handled = true.  Otherwise handled =
+// false and the caller computes the exact norm.  Never builds Minkowski
+// rows.
+void norm_prefilter_arb_coordinate_norm(
+        bool& handled,
+        NormPrefilter& prefilter,
+        const Order& order,
+        flint::FmpzMatConstRef coordinates,
+        flint::FmpzConstRef den,
+        const DiagnosticsContext* diagnostics) noexcept;
 
 void coordinates_from_lattice_combination(
         flint::FmpzMat& out,

@@ -1,5 +1,6 @@
 #include <silex/class_group.hpp>
 
+#include <silex/embedding.hpp>
 #include <silex/order_element.hpp>
 #include <silex/relation.hpp>
 
@@ -7,6 +8,7 @@
 #include "relation_admission_cache_internal.hpp"
 #include "relation_candidate_internal.hpp"
 #include "relation_search_internal.hpp"
+#include "../order/order_internal.hpp"
 #include "../relation/relation_internal.hpp"
 #include "../unit/unit_internal.hpp"
 
@@ -1193,6 +1195,9 @@ bool build_norm_prefilter(NormPrefilter& out,
     out.allow_large_prime = allow_large_prime;
     out.rejected_count = 0;
     out.has_equation_order_norm_polynomial = false;
+    out.use_arb_coordinate_norm = false;
+    out.arb_norm.source = nullptr;
+    out.arb_norm.source_precision = 0;
     if (!base.is_defined() || base.length() <= 0) {
         return true;
     }
@@ -1234,6 +1239,7 @@ bool build_norm_prefilter(NormPrefilter& out,
             out.has_equation_order_norm_polynomial
                     ? out.field_polynomial.raw()
                     : nullptr);
+    out.use_arb_coordinate_norm = norm_prefilter_prefers_arb_norm(*order);
 
     out.valid = true;
     return true;
@@ -1388,6 +1394,140 @@ bool norm_prefilter_accepts(bool& accepts,
     }
     return norm_prefilter_accepts_current_norm(accepts, *prefilter,
                                                diagnostics);
+}
+
+bool norm_prefilter_prefers_arb_norm(const Order& order) noexcept {
+    constexpr slong kMinDegree = 8;
+    constexpr slong kMinCoefficientBits = 8;
+    if (!order.is_defined() || order.degree() < kMinDegree) {
+        return false;
+    }
+    const NumberField* field = order.parent();
+    const nf_struct* raw_field =
+            field == nullptr ? nullptr : field->raw_flint_field();
+    if (raw_field == nullptr) {
+        return false;
+    }
+    const fmpq_poly_struct* polynomial = raw_field->pol;
+    const slong bits = _fmpz_vec_max_bits(polynomial->coeffs,
+                                          polynomial->length);
+    return FLINT_ABS(bits) >= kMinCoefficientBits;
+}
+
+void weighted_rows_unique_integral_norm(
+        bool& unique,
+        flint::FmpzRef out,
+        ArbCoordinateNorm& scratch,
+        flint::ArbMatConstRef rows,
+        slong r1,
+        slong r2,
+        flint::FmpzMatConstRef coordinates,
+        slong precision) noexcept {
+    unique = false;
+    const slong n = r1 + 2 * r2;
+    const arb_mat_struct* matrix = rows.raw();
+    if (r1 < 0 || r2 < 0 || n <= 0 || arb_mat_nrows(matrix) != n ||
+        arb_mat_ncols(matrix) != n ||
+        flint::fmpz_mat_nrows(coordinates) != 1 ||
+        flint::fmpz_mat_ncols(coordinates) != n) {
+        return;
+    }
+    if (arb_mat_nrows(scratch.coordinates.raw()) != 1 ||
+        arb_mat_ncols(scratch.coordinates.raw()) != n) {
+        scratch.coordinates = flint::ArbMat(1, n);
+    }
+    arb_ptr values = arb_mat_entry(scratch.coordinates.raw(), 0, 0);
+    for (slong i = 0; i < n; ++i) {
+        arb_set_fmpz(values + i,
+                     flint::fmpz_mat_entry(coordinates, 0, i).raw());
+    }
+    // Column j of coordinates * rows is the weighted embedding j of alpha.
+    arb_struct* re = scratch.real_part.raw();
+    arb_struct* im = scratch.imaginary_part.raw();
+    arb_struct* product = scratch.product.raw();
+    const slong stride = matrix->stride;
+    arb_one(product);
+    for (slong j = 0; j < r1; ++j) {
+        arb_dot(re, nullptr, 0, values, 1, arb_mat_entry(matrix, 0, j),
+                stride, n, precision);
+        arb_mul(product, product, re, precision);
+    }
+    for (slong k = 0; k < r2; ++k) {
+        const slong column = r1 + 2 * k;
+        arb_dot(re, nullptr, 0, values, 1, arb_mat_entry(matrix, 0, column),
+                stride, n, precision);
+        arb_dot(im, nullptr, 0, values, 1,
+                arb_mat_entry(matrix, 0, column + 1), stride, n, precision);
+        arb_sqr(re, re, precision);
+        arb_sqr(im, im, precision);
+        arb_add(re, re, im, precision);
+        arb_mul(product, product, re, precision);
+    }
+    // Each weighted pair gave 2 |sigma(alpha)|^2; the scaling is exact.
+    arb_mul_2exp_si(product, product, -r2);
+    unique = arb_get_unique_fmpz(out.raw(), product) != 0;
+}
+
+void norm_prefilter_arb_coordinate_norm(
+        bool& handled,
+        NormPrefilter& prefilter,
+        const Order& order,
+        flint::FmpzMatConstRef coordinates,
+        flint::FmpzConstRef den,
+        const DiagnosticsContext* diagnostics) noexcept {
+    handled = false;
+    if (!prefilter.valid || !prefilter.use_arb_coordinate_norm ||
+        !flint::fmpz_is_one(den)) {
+        return;
+    }
+    SILEX_PROFILE_SCOPE(
+            diagnostics, DiagnosticsModule::class_group,
+            "class_group.coordinate_candidate_prefilter.arb_norm");
+    slong source_precision = 0;
+    const flint::ArbMat* source =
+            OrderAccess::cached_minkowski_embedding_rows(source_precision,
+                                                         order);
+    const EmbeddingContext* embeddings =
+            OrderAccess::minkowski_embedding_context(order);
+    const slong n = order.degree();
+    if (source == nullptr || embeddings == nullptr ||
+        !embeddings->is_defined() || embeddings->degree() != n) {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.coordinate_candidate_prefilter.arb_norm.no_rows");
+        return;
+    }
+    ArbCoordinateNorm& arb_norm = prefilter.arb_norm;
+    if (arb_norm.source != source ||
+        arb_norm.source_precision != source_precision ||
+        arb_mat_nrows(arb_norm.rows.raw()) != n) {
+        // Rounding keeps a certified enclosure of every entry.
+        arb_norm.rows = flint::ArbMat(n, n);
+        for (slong i = 0; i < n; ++i) {
+            for (slong j = 0; j < n; ++j) {
+                arb_set_round(arb_mat_entry(arb_norm.rows.raw(), i, j),
+                              arb_mat_entry(source->raw(), i, j),
+                              kArbCoordinateNormRowPrecision);
+            }
+        }
+        arb_norm.source = source;
+        arb_norm.source_precision = source_precision;
+    }
+    const Signature signature = embeddings->signature();
+    bool unique = false;
+    weighted_rows_unique_integral_norm(
+            unique, flint::FmpzRef(prefilter.norm_resultant_scratch),
+            arb_norm, flint::ArbMatConstRef(arb_norm.rows), signature.r1(),
+            signature.r2(), coordinates, kArbCoordinateNormPrecision);
+    if (!unique) {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.coordinate_candidate_prefilter.arb_norm.ambiguous");
+        return;
+    }
+    flint::fmpq_set_fmpz(flint::FmpqRef(prefilter.norm_scratch),
+                         flint::FmpzConstRef(prefilter.norm_resultant_scratch));
+    handled = true;
 }
 
 bool norm_prefilter_accepts_integral_equation_coordinates(
@@ -2033,7 +2173,21 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                       "coordinate candidate coordinate norm prefilter failed");
             return false;
         }
-        if (!norm_prefilter_handled &&
+        bool arb_norm_handled = false;
+        if (!norm_prefilter_handled && norm_prefilter != nullptr) {
+            norm_prefilter_arb_coordinate_norm(
+                    arb_norm_handled, *norm_prefilter, order,
+                    flint::FmpzMatConstRef(coordinates), den, diagnostics);
+            if (arb_norm_handled &&
+                !norm_prefilter_accepts_current_norm(
+                        prefilter_accepts, *norm_prefilter, diagnostics)) {
+                SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                          LogLevel::detail,
+                          "coordinate candidate norm prefilter failed");
+                return false;
+            }
+        }
+        if (!norm_prefilter_handled && !arb_norm_handled &&
             (!ensure_alpha() ||
              !norm_prefilter_accepts(prefilter_accepts, norm_prefilter,
                                      alpha, diagnostics))) {

@@ -189,6 +189,21 @@ public:
     static const EmbeddingContext* minkowski_embedding_context(
             const Order& order) noexcept;
 
+    // The weighted Minkowski rows detail::order_minkowski_embedding_rows
+    // caches in the order's shared data, read without the copy that function
+    // makes and without building them: row i is the weighted embedding of
+    // order basis element w_i (real places first, then for each complex
+    // place sqrt(2) times its real and imaginary parts).  Sets `precision`
+    // to the precision the rows were built at.  Returns null, leaving
+    // `precision` unchanged, when `order` is undefined or has no basis or no
+    // rows are cached.  A later build at a higher precision replaces the
+    // rows in place, in the same unsynchronized way as the embedding
+    // context, so a reader must not hold the pointer across a call that can
+    // build Minkowski rows of the same order data.
+    static const flint::ArbMat* cached_minkowski_embedding_rows(
+            slong& precision,
+            const Order& order) noexcept;
+
     // Whether the order's basis is exactly the identity matrix
     // (fmpq_mat_is_one: diagonal entries 1 with denominator 1, all other
     // entries 0), so order coordinates are power-basis coefficients.  The

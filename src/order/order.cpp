@@ -1829,6 +1829,24 @@ const EmbeddingContext* OrderAccess::minkowski_embedding_context(
     return &order.data_->minkowski_embedding_context_;
 }
 
+const flint::ArbMat* OrderAccess::cached_minkowski_embedding_rows(
+        slong& precision,
+        const Order& order) noexcept {
+    if (!order.has_basis()) {
+        return nullptr;
+    }
+    const OrderData& data = *order.data_;
+    if (!data.has_minkowski_embedding_rows_ ||
+        flint::arb_mat_nrows_value(data.minkowski_embedding_rows_) !=
+                data.degree_ ||
+        flint::arb_mat_ncols_value(data.minkowski_embedding_rows_) !=
+                data.degree_) {
+        return nullptr;
+    }
+    precision = data.minkowski_embedding_precision_;
+    return &data.minkowski_embedding_rows_;
+}
+
 bool OrderAccess::basis_is_identity(const Order& order) noexcept {
     if (!order.has_basis()) {
         return false;

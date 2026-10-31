@@ -1,10 +1,23 @@
 #include "class_group/relation_candidate_internal.hpp"
+#include "order/order_internal.hpp"
+#include "test_support.hpp"
 
+#include <silex/element.hpp>
+#include <silex/embedding.hpp>
+#include <silex/flint/arb_mat.hpp>
 #include <silex/flint/fmpq.hpp>
+#include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpz.hpp>
+#include <silex/flint/fmpz_mat.hpp>
+#include <silex/flint/fmpz_poly.hpp>
+#include <silex/order.hpp>
+#include <silex/order_element.hpp>
 
+#include <flint/arb.h>
+#include <flint/arb_mat.h>
 #include <flint/fmpq.h>
 #include <flint/fmpz.h>
+#include <flint/fmpz_poly.h>
 #include <flint/ulong_extras.h>
 
 #include <cstdio>
@@ -406,6 +419,259 @@ int test_random_high_powers_match_old_loop() noexcept {
     return failures == before ? 0 : 1;
 }
 
+// The degree-8 field of x^8 + 129 x^5 - 201 x^2 + 6 x + 3 (Eisenstein at 3,
+// so irreducible; 8-bit coefficients), or of `polynomial` when given.
+silex::NumberField field_from_coefficients(const slong* coefficients,
+                                           slong length) noexcept {
+    sflint::FmpzPoly polynomial;
+    for (slong i = 0; i < length; ++i) {
+        fmpz_poly_set_coeff_si(polynomial.raw(), i, coefficients[i]);
+    }
+    return silex::test::field_by_polynomial(
+            sflint::FmpzPolyConstRef(polynomial));
+}
+
+constexpr slong kArbFieldCoefficients[] = {3, 6, -201, 0, 0, 129, 0, 0, 1};
+
+// Z[theta] of `field` with the basis 1, theta + 1, theta^2 + theta, ...,
+// so order coordinates are not power-basis coefficients.
+silex::Order shifted_equation_order(const silex::NumberField& field) noexcept {
+    const slong n = field.degree();
+    sflint::FmpqMat basis(n, n);
+    for (slong i = 0; i < n; ++i) {
+        fmpq_one(fmpq_mat_entry(basis.raw(), i, i));
+        if (i > 0) {
+            fmpq_one(fmpq_mat_entry(basis.raw(), i, i - 1));
+        }
+    }
+    silex::Order order(field);
+    const bool ok = order.set_basis(sflint::FmpqMatConstRef(basis));
+    check(ok, "shifted equation order basis");
+    return order;
+}
+
+bool cache_minkowski_rows(const silex::Order& order, slong precision) noexcept {
+    sflint::ArbMat rows(order.degree(), order.degree());
+    return silex::detail::order_minkowski_embedding_rows(
+            sflint::ArbMatRef(rows), order, precision);
+}
+
+void random_coordinates(sflint::FmpzMat& coordinates,
+                        ulong& state,
+                        ulong magnitude) noexcept {
+    for (slong i = 0; i < fmpz_mat_ncols(coordinates.raw()); ++i) {
+        const slong value = static_cast<slong>(
+                next_random(state) % (2 * magnitude + 1)) -
+                static_cast<slong>(magnitude);
+        fmpz_set_si(fmpz_mat_entry(coordinates.raw(), 0, i), value);
+    }
+}
+
+bool exact_norm(sflint::Fmpq& out,
+                const silex::Order& order,
+                const sflint::FmpzMat& coordinates) noexcept {
+    silex::OrderElement element(order);
+    silex::Element alpha(*order.parent());
+    return element.set_coordinates(sflint::FmpzMatConstRef(coordinates)) &&
+           element.get_element(alpha) && alpha.norm(sflint::FmpqRef(out));
+}
+
+void enable_arb_route(relation_search::NormPrefilter& prefilter,
+                      const silex::Order& order) noexcept {
+    prefilter.valid = true;
+    prefilter.use_arb_coordinate_norm =
+            relation_search::norm_prefilter_prefers_arb_norm(order);
+    prefilter.arb_norm.source = nullptr;
+    prefilter.arb_norm.source_precision = 0;
+}
+
+// Above the cost threshold the certified Arb route gives the exact norm.
+int test_arb_norm_matches_exact_norm() noexcept {
+    const int before = failures;
+    const silex::NumberField field =
+            field_from_coefficients(kArbFieldCoefficients, 9);
+    const silex::Order order = shifted_equation_order(field);
+    check(relation_search::norm_prefilter_prefers_arb_norm(order),
+          "degree 8, 8-bit polynomial takes the Arb route");
+    check(cache_minkowski_rows(order, 128), "Minkowski rows cached");
+
+    relation_search::NormPrefilter prefilter;
+    enable_arb_route(prefilter, order);
+    sflint::FmpzMat coordinates(1, order.degree());
+    sflint::Fmpq expected;
+    sflint::Fmpz one;
+    fmpz_one(one.raw());
+    ulong state = 0x5eed1121;
+    slong handled_count = 0;
+    slong small_handled_count = 0;
+    for (int trial = 0; trial < 200; ++trial) {
+        random_coordinates(coordinates, state, trial < 100 ? 20 : 2000);
+        bool handled = false;
+        relation_search::norm_prefilter_arb_coordinate_norm(
+                handled, prefilter, order,
+                sflint::FmpzMatConstRef(coordinates),
+                sflint::FmpzConstRef(one), nullptr);
+        if (!handled) {
+            continue;
+        }
+        ++handled_count;
+        if (trial < 100) {
+            ++small_handled_count;
+        }
+        check(exact_norm(expected, order, coordinates), "exact norm");
+        check(fmpq_equal(prefilter.norm_scratch.raw(), expected.raw()) != 0,
+              "Arb norm equals the exact norm");
+    }
+    // Coordinates up to 20 give norms well inside the 128-bit working
+    // precision; up to 2000 most norms have about 240 bits and their
+    // enclosures are left to the exact norm.
+    check(small_handled_count == 100,
+          "Arb route certifies every small-coordinate norm");
+    check(handled_count > small_handled_count,
+          "Arb route certifies some large-coordinate norms");
+
+    // A zero candidate has norm 0.
+    fmpz_mat_zero(coordinates.raw());
+    bool handled = false;
+    relation_search::norm_prefilter_arb_coordinate_norm(
+            handled, prefilter, order, sflint::FmpzMatConstRef(coordinates),
+            sflint::FmpzConstRef(one), nullptr);
+    check(handled && fmpq_is_zero(prefilter.norm_scratch.raw()) != 0,
+          "Arb norm of zero");
+
+    // A denominator other than one takes the exact path.
+    random_coordinates(coordinates, state, 20);
+    sflint::Fmpz two;
+    fmpz_set_ui(two.raw(), 2);
+    relation_search::norm_prefilter_arb_coordinate_norm(
+            handled, prefilter, order, sflint::FmpzMatConstRef(coordinates),
+            sflint::FmpzConstRef(two), nullptr);
+    check(!handled, "den != 1 falls back to the exact norm");
+    return failures == before ? 0 : 1;
+}
+
+// An enclosure holding more than one integer is not accepted: the route
+// leaves the norm unset and the caller computes it exactly.
+int test_ambiguous_enclosure_falls_back() noexcept {
+    const int before = failures;
+    const silex::NumberField field =
+            field_from_coefficients(kArbFieldCoefficients, 9);
+    const silex::Order order = shifted_equation_order(field);
+    check(cache_minkowski_rows(order, 128), "Minkowski rows cached");
+    const slong n = order.degree();
+    sflint::FmpzMat coordinates(1, n);
+    ulong state = 0xa5b1;
+    random_coordinates(coordinates, state, 20);
+    sflint::Fmpq expected;
+    check(exact_norm(expected, order, coordinates), "exact norm");
+
+    slong precision = 0;
+    const sflint::ArbMat* cached =
+            silex::detail::OrderAccess::cached_minkowski_embedding_rows(
+                    precision, order);
+    check(cached != nullptr && precision == 128, "cached rows read");
+    if (cached == nullptr) {
+        return 1;
+    }
+    const silex::EmbeddingContext* embeddings =
+            silex::detail::OrderAccess::minkowski_embedding_context(order);
+    check(embeddings != nullptr, "embedding context read");
+    if (embeddings == nullptr) {
+        return 1;
+    }
+    const silex::Signature signature = embeddings->signature();
+    check(signature.r1() > 0 && signature.r2() > 0,
+          "test field has real and complex places");
+    relation_search::ArbCoordinateNorm scratch;
+    sflint::Fmpz norm;
+    bool unique = false;
+    relation_search::weighted_rows_unique_integral_norm(
+            unique, sflint::FmpzRef(norm), scratch,
+            sflint::ArbMatConstRef(*cached), signature.r1(), signature.r2(),
+            sflint::FmpzMatConstRef(coordinates), 128);
+    check(unique && fmpz_equal(norm.raw(), fmpq_numref(expected.raw())) != 0,
+          "tight rows give the exact norm");
+
+    // Widen every entry: the enclosure then holds several integers.
+    sflint::ArbMat wide(n, n);
+    arb_mat_set(wide.raw(), cached->raw());
+    for (slong i = 0; i < n; ++i) {
+        for (slong j = 0; j < n; ++j) {
+            arb_add_error_2exp_si(arb_mat_entry(wide.raw(), i, j), -4);
+        }
+    }
+    fmpz_set_si(norm.raw(), -12345);
+    relation_search::weighted_rows_unique_integral_norm(
+            unique, sflint::FmpzRef(norm), scratch,
+            sflint::ArbMatConstRef(wide), signature.r1(), signature.r2(),
+            sflint::FmpzMatConstRef(coordinates), 128);
+    check(!unique && fmpz_equal_si(norm.raw(), -12345) != 0,
+          "ambiguous enclosure is rejected and leaves the output");
+
+    // Through the prefilter: rows cached at 16 bits only cannot pin a
+    // large norm down, so the route hands the candidate back.
+    const silex::Order coarse = shifted_equation_order(field);
+    check(cache_minkowski_rows(coarse, 16), "coarse Minkowski rows cached");
+    relation_search::NormPrefilter prefilter;
+    enable_arb_route(prefilter, coarse);
+    random_coordinates(coordinates, state, 1000000);
+    fmpq_set_si(prefilter.norm_scratch.raw(), 7, 1);
+    sflint::Fmpz one;
+    fmpz_one(one.raw());
+    bool handled = true;
+    relation_search::norm_prefilter_arb_coordinate_norm(
+            handled, prefilter, coarse, sflint::FmpzMatConstRef(coordinates),
+            sflint::FmpzConstRef(one), nullptr);
+    check(!handled && fmpq_equal_si(prefilter.norm_scratch.raw(), 7) != 0,
+          "coarse rows fall back to the exact norm");
+
+    // An order without cached rows also falls back; no rows are built.
+    const silex::Order uncached = shifted_equation_order(field);
+    enable_arb_route(prefilter, uncached);
+    relation_search::norm_prefilter_arb_coordinate_norm(
+            handled, prefilter, uncached,
+            sflint::FmpzMatConstRef(coordinates), sflint::FmpzConstRef(one),
+            nullptr);
+    check(!handled, "no cached rows falls back to the exact norm");
+    check(silex::detail::OrderAccess::cached_minkowski_embedding_rows(
+                  precision, uncached) == nullptr,
+          "the route builds no rows");
+    return failures == before ? 0 : 1;
+}
+
+// Below the cost threshold (degree < 8, or every coefficient below 8 bits)
+// the route stays off and the exact norm is used.
+int test_below_threshold_takes_exact_norm() noexcept {
+    const int before = failures;
+    constexpr slong sparse[] = {-5, 0, 0, 0, 0, 0, 0, 0, 1};
+    constexpr slong small_degree[] = {3, 6, -201, 0, 0, 129, 1};
+    constexpr slong seven_bits[] = {3, 6, -105, 0, 0, 123, 0, 0, 1};
+    const slong* polynomials[] = {sparse, small_degree, seven_bits};
+    const slong lengths[] = {9, 7, 9};
+    for (int k = 0; k < 3; ++k) {
+        const silex::NumberField field =
+                field_from_coefficients(polynomials[k], lengths[k]);
+        const silex::Order order = shifted_equation_order(field);
+        check(!relation_search::norm_prefilter_prefers_arb_norm(order),
+              "below the threshold the Arb route is off");
+        check(cache_minkowski_rows(order, 128), "Minkowski rows cached");
+        relation_search::NormPrefilter prefilter;
+        enable_arb_route(prefilter, order);
+        sflint::FmpzMat coordinates(1, order.degree());
+        ulong state = 0x7e57 + static_cast<ulong>(k);
+        random_coordinates(coordinates, state, 20);
+        sflint::Fmpz one;
+        fmpz_one(one.raw());
+        bool handled = true;
+        relation_search::norm_prefilter_arb_coordinate_norm(
+                handled, prefilter, order,
+                sflint::FmpzMatConstRef(coordinates),
+                sflint::FmpzConstRef(one), nullptr);
+        check(!handled, "below the threshold the exact norm is used");
+    }
+    return failures == before ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
@@ -413,7 +679,12 @@ int main() {
     const int strip = test_strip_forms_match_trial_division();
     const int powers = test_screen_with_high_prime_powers();
     const int random_powers = test_random_high_powers_match_old_loop();
-    return screen != 0 || strip != 0 || powers != 0 || random_powers != 0
+    const int arb_exact = test_arb_norm_matches_exact_norm();
+    const int arb_ambiguous = test_ambiguous_enclosure_falls_back();
+    const int arb_threshold = test_below_threshold_takes_exact_norm();
+    return screen != 0 || strip != 0 || powers != 0 || random_powers != 0 ||
+                           arb_exact != 0 || arb_ambiguous != 0 ||
+                           arb_threshold != 0
                    ? 1
                    : 0;
 }
