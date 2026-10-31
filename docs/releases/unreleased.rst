@@ -256,6 +256,20 @@ Changed
   ``x^16 - x - 1``, whose kernel calls are at degree 16 and keep the loop
   form, is unchanged in ``grh`` mode and 0.009% more in ``proven`` mode
   (8.8e4 instructions, from the degree dispatch).
+- The same word-size kernel takes the high word of its Barrett quotient
+  product from ``unsigned __int128`` where the compiler provides it
+  (``__SIZEOF_INT128__``), instead of FLINT's ``umul_ppmm``, which is a C
+  routine on 32-bit halves when FLINT is built without assembly.  The
+  128-bit product of two words is exact, so the quotient and every residue
+  are unchanged; the ``umul_ppmm`` form is kept for other compilers and is
+  still compiled and tested everywhere, against the ``__int128`` form, a
+  schoolbook reference and ``nmod_poly_powmod_x_ui_preinv``.  Callgrind
+  instruction counts of the class/unit transaction, ``proven`` mode:
+  ``random_d9_h4_s8`` 4.33% fewer, ``random_d10_h2_s21`` 4.04% fewer,
+  ``random_d9_h2_s8`` 3.48% fewer (4.5171e9 to 4.3314e9 in total, 4.11%
+  fewer); in ``grh`` mode the same rows are 1.52%, 0.83% and 1.32% fewer.
+  Outputs are identical, with timing keys removed, on the 184-row ``grh``
+  and ``proven`` corpus rows that finish on both builds.
 - On the ``grh`` small-field path (degree 2 to 8) the factor-base size
   probes after the first only count the prime ideals of their base instead
   of building it, and the minimum-size base is built only when the
