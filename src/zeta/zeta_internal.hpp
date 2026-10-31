@@ -195,7 +195,7 @@ class TestHookAccess;
 // `primes` receives p, `batch_counts` the number of linear factors of the
 // defining polynomial of `order` modulo p from the batched word pass,
 // `per_prime_counts` the same number from the per-prime path (the closed
-// form for a quadratic, the word kernel above degree 6 where it applies,
+// form for a quadratic, the word kernel from degree 3 where it applies,
 // then the nmod path), and
 // `nmod_counts` from the per-prime nmod path alone; each is -1 where that
 // path does not apply to p.  All three run with the cyclotomic closed form

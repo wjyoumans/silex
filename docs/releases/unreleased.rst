@@ -4274,7 +4274,7 @@ Changed
   and 5 rows, 1.5% fewer over 43 rows of degree 1 to 3 (3.0% fewer over
   the 22 cubic rows), 5.1% fewer over the degree 6 rows and 0.24% fewer
   over the 184-row corpus; ``pure_x6_plus_5`` 11.4% fewer.  No row rises
-  by more than 8 instructions.  No timing has been measured.
+  by more than 2e-6 of its count (run-to-run callgrind noise).  No timing has been measured.
 
 Fixed
 -----

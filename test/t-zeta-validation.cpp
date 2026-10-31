@@ -1789,6 +1789,8 @@ bool check_linear_factor_batches() noexcept {
     const slong quadratic_odd[] = {-2500000001, -1};
     // x^3 - x - 1 (D = -23): a cubic with no index divisor.
     const slong cubic[] = {-1, -1, 0};
+    // x^3 + x^2 + 2x + 3: every lower coefficient nonzero, so the dense fold.
+    const slong cubic_dense[] = {3, 2, 1};
     const slong quintic[] = {-1, -1, 0, 0, 0};
     // The seventh cyclotomic polynomial.
     const slong sextic[] = {1, 1, 1, 1, 1, 1};
@@ -1865,6 +1867,8 @@ bool check_linear_factor_batches() noexcept {
            check_linear_factor_batch(
                    setup_from_coefficients(quadratic_odd, 2), true) &&
            check_linear_factor_batch(setup_from_coefficients(cubic, 3),
+                                     true) &&
+           check_linear_factor_batch(setup_from_coefficients(cubic_dense, 3),
                                      true) &&
            check_linear_factor_batch(setup_from_coefficients(quintic, 5),
                                      true) &&
