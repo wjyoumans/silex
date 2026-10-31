@@ -3785,6 +3785,15 @@ followed by one validation.  Growing after a single repeat only added
 relations on the release corpus, where the next 2-relation refill usually
 ends a one-round stall.  The relation cap ``max_relations`` still bounds
 every refill.
+A second Silex rule, also not in Hecke or PARI, counts the rounds whose unit
+extraction leaves the unit group below full rank (unit rank above zero).
+From the fourth such round on, the next refill asks for at least twice the
+previous refill target (at least 4), up to 8 relations; a larger target from
+the repeat rule stays.  On the release corpus most rows reach full unit rank
+within three such rounds and keep the 2-relation refills.  Starting at the
+third round, or stopping at 4 or 6 relations, made rows a few refills from
+full rank run into the small-field attempt's relation budget and redo the
+computation.
 Proven and unknown requests keep the 2-relation refill.
 
 The ``grh`` pivot relation search combines the two sources.  It keeps

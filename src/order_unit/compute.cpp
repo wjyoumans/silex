@@ -5121,6 +5121,11 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
     bool have_previous_refill_bound = false;
     bool previous_refill_class_unchanged = false;
     slong repeated_refill_rounds = 0;
+    // grh refill rounds that ended with the unit group below full rank, and
+    // the target of the previous refill
+    // (detail::stalled_unit_relation_refill_target).
+    slong rank_stalled_refill_rounds = 0;
+    slong previous_relation_refill_target = detail::kRelationRefillInitial;
     for (;;) {
         bool candidate_units_ready = false;
         bool certified = false;
@@ -5497,6 +5502,22 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
         }
         relation_refill_target = detail::next_relation_refill_target(
                 relation_refill_target, repeated_refill_rounds);
+        // A round whose unit extraction left the unit group below full rank
+        // also grows the refill from the
+        // detail::kRelationRefillRankStallStart-th such round on.
+        if (options.requested_certification == CertificationMode::grh &&
+            rank > 0 && !candidate_units_ready &&
+            !detail::ComputeTestSeams::rank_stall_refill_growth_disabled()) {
+            if (rank_stalled_refill_rounds < WORD_MAX) {
+                ++rank_stalled_refill_rounds;
+            }
+            relation_refill_target =
+                    detail::stalled_unit_relation_refill_target(
+                            relation_refill_target,
+                            previous_relation_refill_target,
+                            rank_stalled_refill_rounds);
+        }
+        previous_relation_refill_target = relation_refill_target;
         if (relation_refill_target > detail::kRelationRefillInitial) {
             SILEX_PROFILE_EVENT(active_diagnostics,
                                 DiagnosticsModule::unit_group,

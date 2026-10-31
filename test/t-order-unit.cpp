@@ -17548,7 +17548,8 @@ int test_grh_runs_deferred_saturation_when_extension_appends_nothing() {
 // The grh class/unit loop refill starts at the reference 2 relations, keeps
 // 2 after a single repeated validation, doubles from the second consecutive
 // repeat on, restarts at 2 when a round does not repeat, and saturates at
-// WORD_MAX.
+// WORD_MAX; rank-stalled rounds grow it as stalled_unit_relation_refill_target
+// says.
 int test_relation_refill_target_rule() {
     using silex::detail::kRelationRefillGrowthRepeats;
     using silex::detail::kRelationRefillInitial;
@@ -17567,6 +17568,23 @@ int test_relation_refill_target_rule() {
            2 * (WORD_MAX / 2));
     assert(next_relation_refill_target(WORD_MAX / 2 + 1, 5) == WORD_MAX);
     assert(next_relation_refill_target(WORD_MAX, WORD_MAX) == WORD_MAX);
+    // After rank-stalled rounds: unchanged before the fourth, then twice
+    // the previous target (at least 2), at most 8, never below `current`.
+    using silex::detail::kRelationRefillRankStallCap;
+    using silex::detail::kRelationRefillRankStallStart;
+    using silex::detail::stalled_unit_relation_refill_target;
+    assert(kRelationRefillRankStallStart == 4);
+    assert(kRelationRefillRankStallCap == 8);
+    assert(stalled_unit_relation_refill_target(2, 2, 0) == 2);
+    assert(stalled_unit_relation_refill_target(2, 2, 3) == 2);
+    assert(stalled_unit_relation_refill_target(4, 2, 3) == 4);
+    assert(stalled_unit_relation_refill_target(2, 2, 4) == 4);
+    assert(stalled_unit_relation_refill_target(2, 0, 4) == 4);
+    assert(stalled_unit_relation_refill_target(2, 4, 5) == 8);
+    assert(stalled_unit_relation_refill_target(2, 3, 5) == 6);
+    assert(stalled_unit_relation_refill_target(2, 8, 6) == 8);
+    assert(stalled_unit_relation_refill_target(16, 8, 6) == 16);
+    assert(stalled_unit_relation_refill_target(2, WORD_MAX, WORD_MAX) == 8);
     // The internal relation options default to the reference stop.
     const silex::detail::ClassGroupRelationOptions relation_options;
     assert(relation_options.extension_relation_target ==

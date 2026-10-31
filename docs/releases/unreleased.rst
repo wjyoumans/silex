@@ -145,6 +145,34 @@ Added
 
 Changed
 -------
+- The ``grh`` class/unit computation also grows its relation refill after
+  refills whose unit extraction leaves the unit group below full rank
+  (unit rank above zero): from the fourth such round on, the next refill
+  asks for twice the previous target, at least 4 and at most 8 relations
+  (Silex's own rule, not a PARI or Hecke one).  Rows that reach full unit
+  rank within three such rounds are unchanged.  Class groups, statuses,
+  unit rank and regulator are unchanged on all 184 ``grh`` benchmark rows,
+  and all 67 ``proven``-mode rows match exactly.  Five ``grh`` rows publish
+  different relation bookkeeping: ``x^4 - 10x^3 - 6x^2 + 10x + 1``
+  (``simplest_quartic_t10``) now publishes from the first small-field
+  attempt, without the Galois-image retry (``relation_count`` 13 to 35,
+  ``relation_kernel_unit_count`` 7 to 29, ``relation_sources.random_product``
+  6 to 28, ``skipped_dependent_relation_count`` 10 to 21); ``x^4 - 7``
+  (``pure_x4_minus_7``: ``relation_count`` 34 to 36, kernel units 27 to 29,
+  ``random_product`` 18 to 20); ``x^6 - 4x^5 - 3x^4 - 2x^3 + 8x^2 + x + 8``
+  (``random_d6_h8_s60_proven``: ``relation_count`` 29 to 35, kernel units
+  16 to 22, ``random_product`` 16 to 22);
+  ``x^4 - 6x^3 - 6x^2 + 6x + 1`` (``simplest_quartic_t6``:
+  ``skipped_dependent_relation_count`` 11 to 13) and
+  ``x^4 - 2x^2 + 3x - 5`` (``quartic_disc35019_proven``: skipped dependent
+  relations 6 to 7).  ``regulator_radius`` is unchanged on every row.  Cold
+  class/unit instruction counts fall 3.55% summed over the 44 degree 4 and
+  5 rows: ``pure_x4_minus_7`` 28.8%, ``simplest_quartic_t10`` 26.7%,
+  ``simplest_quartic_t6`` 11.6%, ``quartic_disc35019_proven`` 10.3% and
+  ``random_d6_h8_s60_proven`` 1.6% fewer; no other row changes by more than
+  0.01%.  Starting the growth earlier or stopping it below 8 made rows a
+  few refills from full rank run into the small-field attempt's relation
+  budget and redo the computation.
 - The grh small-field class/unit attempt no longer counts relations that
   leave the relation rank unchanged toward its relation budget; it leaves
   out at most twice the budget of them (Silex's own bound, not a PARI rule),

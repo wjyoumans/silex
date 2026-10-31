@@ -91,6 +91,37 @@ inline slong next_relation_refill_target(slong current,
     return current > WORD_MAX / 2 ? WORD_MAX : 2 * current;
 }
 
+// grh refill rounds whose unit extraction left the unit group below full
+// rank (unit rank > 0) after which the refill target also grows
+// (stalled_unit_relation_refill_target), and the target that growth stops
+// at.
+inline constexpr slong kRelationRefillRankStallStart = 4;
+inline constexpr slong kRelationRefillRankStallCap = 8;
+
+// The refill target of the next grh class/unit loop slice once
+// `rank_stalls` refill rounds, counting the one just run, ended with the
+// unit group below full rank: `current` (next_relation_refill_target)
+// before the kRelationRefillRankStallStart-th such round, and from then on
+// at least twice `previous`, the target of the previous slice (at least
+// kRelationRefillInitial), up to kRelationRefillRankStallCap; a larger
+// `current` stays.  A Silex rule, not in the reference: on the grh release
+// corpus most rows reach full unit rank within three such rounds and keep
+// the reference 2-relation slices, while the few that stall longer
+// (degree 4 to 6) reach it in fewer, larger slices.  Starting earlier, or
+// stopping below 8, made rows that are a few slices from full rank run
+// into the first attempt's relation budget and redo the computation.
+inline slong stalled_unit_relation_refill_target(slong current,
+                                                 slong previous,
+                                                 slong rank_stalls) noexcept {
+    if (rank_stalls < kRelationRefillRankStallStart) {
+        return current;
+    }
+    const slong grown = previous >= kRelationRefillRankStallCap / 2
+            ? kRelationRefillRankStallCap
+            : 2 * max_slong(previous, kRelationRefillInitial);
+    return max_slong(current, grown);
+}
+
 bool rank_zero_torsion(flint::FmpzRef best_order,
                        OrderElement& best_generator,
                        const Order& order) noexcept;
@@ -231,6 +262,16 @@ public:
                 std::memory_order_relaxed);
     }
 
+    // compute_with_relation_class_group_: true while a grh refill round
+    // that left the unit group below full rank should not grow the next
+    // refill (stalled_unit_relation_refill_target), so a test keeps reaching
+    // the longer rank stalls of the 2-relation refills.  Read once per such
+    // round.
+    static bool rank_stall_refill_growth_disabled() noexcept {
+        return rank_stall_refill_growth_disabled_.load(
+                std::memory_order_relaxed);
+    }
+
 private:
     friend class TestHookAccess;
     inline static std::atomic<slong>
@@ -251,6 +292,7 @@ private:
     inline static std::atomic<unsigned long>
             grh_small_field_early_rank_stalls_{0};
     inline static std::atomic<bool> grh_small_field_attempt_skipped_{false};
+    inline static std::atomic<bool> rank_stall_refill_growth_disabled_{false};
     inline static std::atomic<unsigned long>
             grh_minimum_base_deferred_builds_{0};
 };

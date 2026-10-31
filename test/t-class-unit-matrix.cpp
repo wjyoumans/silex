@@ -3138,7 +3138,8 @@ bool grh_class_unit_transaction(sflint::Fmpz& bound,
                                 const char* regulator,
                                 const silex::DiagnosticsContext* diagnostics =
                                         nullptr,
-                                slong* rank_neutral_left_out = nullptr) {
+                                slong* rank_neutral_left_out = nullptr,
+                                slong* relation_count = nullptr) {
     namespace detail = silex::detail;
     FieldSetup setup = setup_from_coefficients(coefficients, degree);
     sflint::Fmpz factor_base_bound;
@@ -3182,13 +3183,18 @@ bool grh_class_unit_transaction(sflint::Fmpz& bound,
         *rank_neutral_left_out = detail::ClassGroupRelationSearchAccess::
                 uncapped_rank_neutral_relations(class_group);
     }
+    if (relation_count != nullptr) {
+        *relation_count = class_group.relation_count();
+    }
     return true;
 }
 
 // The grh small-field Galois-image retry (compute_class_unit_transaction).
 // x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10; totally real,
-// cyclic of order 4, field discriminant 390224): the first attempt on the
-// small base (bound 49) stalls below full unit rank: it stops after
+// cyclic of order 4, field discriminant 390224): with 2-relation refills
+// throughout (the refill growth after rank-stalled rounds turned off, see
+// test_grh_rank_stall_refill_growth for the default) the first attempt on
+// the small base (bound 49) stalls below full unit rank: it stops after
 // kGrhSmallFieldEarlyStallExtractions unit extractions below full rank
 // (grh_small_field_early_rank_stall; before that limit it ran on to its
 // relation budget, with the same result); the retry adds the images of its relations under the automorphisms
@@ -3214,8 +3220,11 @@ int test_grh_small_field_galois_image_retry() {
             TestHookAccess::grh_small_field_galois_image_retries();
     unsigned long early_stalls =
             TestHookAccess::grh_small_field_early_rank_stalls();
-    if (!grh_class_unit_transaction(bound, images, t10, 4, 1, 3,
-                                    t10_regulator) ||
+    TestHookAccess::set_rank_stall_refill_growth_disabled(true);
+    const bool retried_ok = grh_class_unit_transaction(bound, images, t10, 4,
+                                                       1, 3, t10_regulator);
+    TestHookAccess::set_rank_stall_refill_growth_disabled(false);
+    if (!retried_ok ||
         !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 49) ||
         images <= 0) {
         std::cerr << "grh small-field Galois-image retry: t = 10 not "
@@ -3309,6 +3318,104 @@ int test_grh_small_field_galois_image_retry() {
         std::cerr << "grh small-field Galois-image retry: x^4 - 7 not "
                      "published on the small base without a retry\n";
         return 1;
+    }
+    return 0;
+}
+
+// The grh refill growth after rank-stalled rounds
+// (stalled_unit_relation_refill_target): from the fourth refill round whose
+// unit extraction leaves the unit group below full rank, the next refill
+// asks for twice the previous target, up to 8 relations.
+// x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10; h = 1, unit
+// rank 3): with 2-relation refills the first attempt on the small base
+// (bound 49) stalls below full rank until the early rank stall stops it
+// and the Galois-image retry publishes with 13 relations
+// (test_grh_small_field_galois_image_retry); with the growth the first
+// attempt reaches full rank and publishes with 35 relations, no early
+// stall, no retry and no images.
+// x^4 - 7 (h = 2, unit rank 2): the first attempt publishes on the small
+// base (bound 25) either way, with 34 relations from 2-relation refills and
+// 36 with the growth.  Its relation budget is close: starting the growth at
+// the third such round, or stopping it at 4 or 6, made this attempt run
+// into the budget below full rank and leave the small base, so the row
+// pins the rule.
+// The relation counts are the published class_group relation_count; they
+// change with any change to the refill schedule or the relation search.
+// Regulators as in test_grh_small_field_galois_image_retry.
+int test_grh_rank_stall_refill_growth() {
+    using silex::detail::TestHookAccess;
+    struct Row {
+        const char* name;
+        slong coefficients[4];
+        slong class_number;
+        slong unit_rank;
+        const char* regulator;
+        slong small_base_bound;
+        slong relations_grown;
+        slong relations_two;
+    };
+    const Row rows[] = {
+            {"simplest quartic t = 10",
+             {1, 10, -6, -10},
+             1,
+             3,
+             "18.307001405872469213932667499922795904247568956747 +/- 1e-45",
+             49,
+             35,
+             13},
+            {"x^4 - 7",
+             {-7, 0, 0, 0},
+             2,
+             2,
+             "14.229975145405511722395637833443108790 +/- 1e-35",
+             25,
+             36,
+             34},
+    };
+    for (const Row& row : rows) {
+        const unsigned long retries =
+                TestHookAccess::grh_small_field_galois_image_retries();
+        const unsigned long early_stalls =
+                TestHookAccess::grh_small_field_early_rank_stalls();
+        sflint::Fmpz bound;
+        slong images = -1;
+        slong relations = -1;
+        if (!grh_class_unit_transaction(bound, images, row.coefficients, 4,
+                                        row.class_number, row.unit_rank,
+                                        row.regulator, nullptr, nullptr,
+                                        &relations) ||
+            !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound),
+                                   row.small_base_bound) ||
+            images != 0 ||
+            TestHookAccess::grh_small_field_galois_image_retries() !=
+                    retries ||
+            TestHookAccess::grh_small_field_early_rank_stalls() !=
+                    early_stalls) {
+            std::cerr << "grh rank-stall refill growth: " << row.name
+                      << " not published by the first small-field "
+                         "attempt\n";
+            return 1;
+        }
+        if (relations != row.relations_grown) {
+            std::cerr << "grh rank-stall refill growth: " << row.name
+                      << " published " << relations << " relations, "
+                      << "expected " << row.relations_grown << "\n";
+            return 1;
+        }
+        images = -1;
+        relations = -1;
+        TestHookAccess::set_rank_stall_refill_growth_disabled(true);
+        const bool two_ok = grh_class_unit_transaction(
+                bound, images, row.coefficients, 4, row.class_number,
+                row.unit_rank, row.regulator, nullptr, nullptr, &relations);
+        TestHookAccess::set_rank_stall_refill_growth_disabled(false);
+        if (!two_ok || relations != row.relations_two) {
+            std::cerr << "grh rank-stall refill growth: " << row.name
+                      << " with 2-relation refills published " << relations
+                      << " relations, expected " << row.relations_two
+                      << "\n";
+            return 1;
+        }
     }
     return 0;
 }
@@ -3425,7 +3532,9 @@ void count_unready_extraction_log(void* user,
 // no images.
 // x^6 - 28x^4 + 93x^3 - 92x^2 + 23x - 1 (signature (4, 1), field
 // discriminant -450124, trivial automorphism group, class number 1, unit
-// rank 4).  The first attempt makes at least
+// rank 4).  With 2-relation refills throughout (the refill growth after
+// rank-stalled rounds turned off; with it the attempt reaches full rank
+// after 4 such extractions) the first attempt makes at least
 // kGrhSmallFieldEarlyStallExtractions (8 when written) unit extractions
 // below full rank before it publishes; the count is read from the detail
 // log of the extraction.  It depends on the defining polynomial through the
@@ -3450,10 +3559,13 @@ int test_grh_small_field_early_stall_without_automorphisms() {
             TestHookAccess::grh_small_field_early_rank_stalls();
     sflint::Fmpz bound;
     slong images = -1;
-    if (!grh_class_unit_transaction(
-                bound, images, sextic, 6, 1, 4,
-                "5.4523021715975588027565943168230461328997676 +/- 1e-35",
-                &diagnostics)) {
+    TestHookAccess::set_rank_stall_refill_growth_disabled(true);
+    const bool computed = grh_class_unit_transaction(
+            bound, images, sextic, 6, 1, 4,
+            "5.4523021715975588027565943168230461328997676 +/- 1e-35",
+            &diagnostics);
+    TestHookAccess::set_rank_stall_refill_growth_disabled(false);
+    if (!computed) {
         std::cerr << "grh early stall without automorphisms: result "
                      "changed\n";
         return 1;
@@ -4506,6 +4618,7 @@ int main() {
     status |= test_grh_small_field_budget_skips_rank_neutral_relations();
     status |= test_grh_small_field_saturation_publishes_small_base();
     status |= test_grh_small_field_galois_image_retry();
+    status |= test_grh_rank_stall_refill_growth();
     status |= test_grh_small_field_rank_neutral_relation_limit();
     status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_real_quadratic_h_gt_one_proven_saturation();

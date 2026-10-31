@@ -395,6 +395,15 @@ public:
         return ComputeTestSeams::grh_small_field_early_rank_stalls_.load(
                 std::memory_order_relaxed);
     }
+    // While on, a grh refill round that leaves the unit group below full
+    // rank keeps the refill target of next_relation_refill_target instead
+    // of growing it (stalled_unit_relation_refill_target), so a test written
+    // against a long rank stall keeps reaching it.  Skips no invariant: the
+    // refill target only sizes the relation slices.
+    static void set_rank_stall_refill_growth_disabled(bool on) noexcept {
+        ComputeTestSeams::rank_stall_refill_growth_disabled_.store(
+                on, std::memory_order_relaxed);
+    }
 
     // Sets the failure injected into every later run of FLINT's certified
     // first LLL phase (CertifiedLllTestSeams, lat/certified_lll_internal.hpp),
