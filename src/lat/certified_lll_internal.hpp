@@ -93,9 +93,12 @@ enum class CertifiedLllRoute {
 // Both are exact; the cutoff only chooses the cheaper one, so it never
 // changes a decision, a route or a returned basis.  Measured on a busy
 // machine: the integer test was 1.5 to 23 times faster on every matrix the
-// class/unit rows produced (at most 14 bits after the phase), and on dense
-// reduced n x n matrices it stays at least as fast up to about 16 bits for
-// n up to 81, while above about 20 bits it falls behind as n grows.  The
+// class/unit rows produced before the cutoff was raised (at most 14 bits
+// after the phase), and on dense reduced n x n matrices it stays at least as
+// fast up to about 16 bits for n up to 81.  The earlier remark that it falls
+// behind above about 20 bits as n grows concerns the exact recurrence; the
+// 16 to 21-bit timings below were probably decided by the interval screen
+// and do not measure that recurrence.  The
 // cutoff is 20 rather than 16 for the unit-candidate kernel's phase
 // outputs of 17 to 20 bits (10 x 70 to 16 x 76 on the grh row
 // real_quadratic_d1000000000009): on those the integer test took about an

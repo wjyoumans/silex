@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -1115,10 +1116,49 @@ int test_lll_certifier_integer_window() {
                lll_certificate_holds(silex::flint::FmpzMatConstRef(basis),
                                      config_ref) == reference;
     };
+    // Lovasz equality with delta = 1/2 (a caller's value), eta = 0.51:
+    // b1 = (10t, 0), b2 = (t, 7t) gives (delta - mu^2) |b1|^2 = 49 t^2 =
+    // |b2*|^2 with mu = 1/10 not a binary fraction.  The interval screen
+    // cannot prove the non-strict inequality, so it must return false, and
+    // the exact recurrence on B B^T must accept; with the last entry one
+    // lower it must reject.  The 2 x 2 cases below sit about 2^-19 from a
+    // bound, which the screen decides, so they reach the recurrence only on
+    // rejections.
+    auto exact_recurrence = [&](const FmpzMat& basis, bool expected) {
+        FmpzMat gram(fmpz_mat_nrows(basis.raw()), fmpz_mat_nrows(basis.raw()));
+        fmpz_mat_gram(gram.raw(), basis.raw());
+        const silex::flint::FmpzMatConstRef gram_ref(gram);
+        return !silex::lat::detail::gram_interval_screen_proves_lll_reduced(
+                       gram_ref, 0.5, 0.51) &&
+               silex::lat::detail::integer_gram_is_lll_reduced(
+                       gram_ref, 0.5, 0.51) == expected &&
+               (fmpz_mat_is_reduced_gram(gram.raw(), 0.5, 0.51) != 0) ==
+                       expected;
+    };
+    slong exact_accepted = 0;
     for (const slong bits : {17, 18, 19, 20}) {
         FmpzMat basis(2, 2);
         fmpz_one(scale.raw());
         fmpz_mul_2exp(scale.raw(), scale.raw(), bits - 1);
+        for (const int sign : {-1, 1}) {
+            fmpz_mat_zero(basis.raw());
+            fmpz_set_ui(fmpz_mat_entry(basis.raw(), 0, 0), 10);
+            fmpz_mul_2exp(fmpz_mat_entry(basis.raw(), 0, 0),
+                          fmpz_mat_entry(basis.raw(), 0, 0), bits - 4);
+            fmpz_set_ui(fmpz_mat_entry(basis.raw(), 1, 0), 1);
+            fmpz_mul_2exp(fmpz_mat_entry(basis.raw(), 1, 0),
+                          fmpz_mat_entry(basis.raw(), 1, 0), bits - 4);
+            fmpz_mul_ui(fmpz_mat_entry(basis.raw(), 1, 1),
+                        fmpz_mat_entry(basis.raw(), 1, 0), 7);
+            fmpz_mul_si(fmpz_mat_entry(basis.raw(), 1, 1),
+                        fmpz_mat_entry(basis.raw(), 1, 1), sign);
+            if (std::labs(fmpz_mat_max_bits(basis.raw())) != bits) return 1;
+            if (!exact_recurrence(basis, true)) return 1;
+            fmpz_sub_si(fmpz_mat_entry(basis.raw(), 1, 1),
+                        fmpz_mat_entry(basis.raw(), 1, 1), sign);
+            if (!exact_recurrence(basis, false)) return 1;
+            exact_accepted += 1;
+        }
         // |mu| = v / scale against eta: floor(eta scale) is at most eta and
         // one more is above it (eta scale is not an integer here).
         fmpz_mul(value.raw(), fmpq_numref(eta.raw()), scale.raw());
@@ -1149,6 +1189,7 @@ int test_lll_certifier_integer_window() {
             if (!agrees(basis, bits, offset)) return 1;
         }
     }
+    if (exact_accepted != 8) return 1;
     flint_rand_t state;
     flint_rand_init(state);
     slong window_bases = 0;

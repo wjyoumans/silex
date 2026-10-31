@@ -125,9 +125,11 @@ Gram--Schmidt recurrence of Cohen, *A Course in Computational Algebraic
 Number Theory*, GTM 138, Algorithm 2.6.7, step 2; otherwise by
 ``fmpz_mat_is_reduced`` itself.  The cutoff only chooses the cheaper exact
 test: on a busy machine the integer test was faster on every matrix the
-class/unit rows produced up to 14 bits after the reducer and on dense
-reduced matrices up to about 16 bits with 81 rows, and slower above about 20
-bits as the row count grows.  The cutoff was raised from 16 to 20 bits for
+class/unit rows produced before the cutoff was raised (up to 14 bits after
+the reducer) and on dense reduced matrices up to about 16 bits with 81 rows;
+it may be slower above about 20 bits as the row count grows, a case not
+measured, since the later 16 to 21-bit timings were probably decided by the
+interval screen and not by the exact recurrence.  The cutoff was raised from 16 to 20 bits for
 the unit-candidate kernel bases of 17 to 20 bits (up to 16 by 76 on the grh
 row ``real_quadratic_d1000000000009``), where the integer test takes about
 an eighth of the instructions of ``fmpz_mat_is_reduced``.  The result is the matrix and transformation

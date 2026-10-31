@@ -187,7 +187,8 @@ Changed
 - The certified first LLL phase decides its exact reducedness certificate
   with the integer Gram-Schmidt test up to 20 bits of reduced entries,
   instead of 16, and with ``fmpz_mat_is_reduced`` above.  Both tests decide
-  the same predicate, so every route, basis and published result is
+  the same predicate for the parameters every caller uses
+  (``eta^2 < delta``), so every route, basis and published result is
   unchanged; on the 37 ``grh`` class/unit rows measured, outputs are
   identical.  The unit-candidate kernel bases of 17 to 20 bits of
   ``x^2 - x - 250000000002`` (``real_quadratic_d1000000000009``) now take
