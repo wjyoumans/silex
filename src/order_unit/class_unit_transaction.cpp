@@ -82,6 +82,8 @@ bool select_small_field_base(
     // the B_min base nor any smaller one reaches R, so both carry the same
     // generation record (unconditional generation unavailable, GRH
     // generation at B_grh), and the floor would only keep the base at B_min.
+    // At R == B_min the B_min base is verified to R and a smaller base
+    // would not be, so the floor must still apply: the comparison is `<=`.
     if (flint::fmpz_cmp(flint::FmpzConstRef(small_field.requirement),
                         minimum_bound) <= 0 &&
         flint::fmpz_cmp(flint::FmpzConstRef(small_field.requirement),

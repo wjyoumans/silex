@@ -16948,6 +16948,59 @@ int test_grh_small_field_base_floored_at_generation_requirement() {
     return 0;
 }
 
+// When R > B_min the floor at R is not applied (select_small_field_base):
+// neither base reaches R, so a smaller base carries the same generation
+// record as the minimum-size base.  The record of the run with the
+// small-field attempt equals the record of the run with the attempt
+// disabled.  x^3 + x + 200 and x^8 - 3.
+int test_grh_small_field_record_matches_disabled_when_requirement_exceeds_minimum() {
+    const std::vector<std::vector<slong>> fields = {
+            {200, 1, 0, 1}, {-3, 0, 0, 0, 0, 0, 0, 0, 1}};
+    for (const std::vector<slong>& coefficients : fields) {
+        sflint::Fmpz minimum_bound;
+        sflint::Fmpz grh_bound;
+        silex::detail::GrhSmallFieldBase small_field;
+        grh_bounds(coefficients, minimum_bound, grh_bound, small_field);
+        assert(small_field.have_requirement);
+        assert(sflint::fmpz_cmp(
+                       sflint::FmpzConstRef(small_field.requirement),
+                       sflint::FmpzConstRef(minimum_bound)) > 0);
+        // The attempt is made (an unconditional floor at R would select
+        // no smaller base).
+        assert(small_field.selected);
+
+        const TransactionRun small = run_transaction(
+                coefficients, silex::CertificationMode::grh, 5000, 500);
+        silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
+        const TransactionRun disabled = run_transaction(
+                coefficients, silex::CertificationMode::grh, 5000, 500);
+        silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
+        assert(small.ok && disabled.ok);
+        assert(small.audit.final_result_published &&
+               disabled.audit.final_result_published);
+        assert(small.generation_status == disabled.generation_status);
+        assert(sflint::fmpz_equal(
+                sflint::FmpzConstRef(small.generation_bound),
+                sflint::FmpzConstRef(disabled.generation_bound)));
+        assert(small.class_group_certification ==
+               disabled.class_group_certification);
+        assert(small.audit.class_group_certification ==
+               disabled.audit.class_group_certification);
+        assert(small.audit.unit_group_certification ==
+               disabled.audit.unit_group_certification);
+        assert(sflint::fmpz_equal(sflint::FmpzConstRef(small.class_order),
+                                  sflint::FmpzConstRef(disabled.class_order)));
+        assert(small.invariants == disabled.invariants);
+        assert(small.free_rank == disabled.free_rank);
+        assert(small.relation_saturation_status ==
+               disabled.relation_saturation_status);
+        assert(small.analytic_class_regulator_status ==
+               disabled.analytic_class_regulator_status);
+        assert(small.zeta_bf_proof_status == disabled.zeta_bf_proof_status);
+    }
+    return 0;
+}
+
 // The small-field bound is raised to the reference's nthideal(n) (buch2.c
 // 2.17.3:603-637, applied at :3823), whose grouped in-place update is not
 // the norm of the n-th smallest non-inert prime ideal.  x^3 - 2: 2 and 3
@@ -18171,6 +18224,7 @@ int main() {
     test_grh_small_field_fallback_keeps_results();
     test_grh_small_field_forced_fallback_builds_minimum_base();
     test_grh_small_field_base_floored_at_generation_requirement();
+    test_grh_small_field_record_matches_disabled_when_requirement_exceeds_minimum();
     test_grh_small_field_base_raised_to_reference_nth_ideal();
     test_relation_refill_target_rule();
     test_grh_relation_refill_grows_on_repeated_validation();
