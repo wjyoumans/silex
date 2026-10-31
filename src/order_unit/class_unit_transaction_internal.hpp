@@ -13,6 +13,7 @@
 namespace silex::detail {
 
 struct CyclotomicGaloisImages;
+struct PrimeDecompositionCache;
 
 struct RelationFactorBasePlan;
 struct ZetaBfResidueDegreeCache;
@@ -394,13 +395,25 @@ slong grh_small_field_candidate_budget(slong relation_budget) noexcept;
 // `generation_basis`, when given, the theorem that gave it (bdf or bach).
 // `norm_bounded_base`, when given, receives on success the factor base built
 // by build_prime_ideal_norm_bounded(out) for that size test (every prime
-// ideal in it checked to have positive residue degree); it is left
-// unchanged on failure.
+// ideal in it checked to have positive residue degree), unless the
+// small-field base below is selected; it is left unchanged then, and on
+// failure.
 //
 // `small_field`, when given and the order has degree 2 to
 // kGrhSmallFieldMaxDegree, also receives the small-field base of the
 // first grh attempt (see GrhSmallFieldBase); it is left unselected
-// otherwise, and on failure.
+// otherwise, and on failure.  On this path every probe after the first
+// only counts the prime ideals of its base
+// (FactorBaseBlockAccess::count_prime_ideal_norm_bounded_cached), and the
+// B_min base is built only when the small-field base is not selected: the
+// selected attempt does not use it, and a fallback from it builds it then
+// from `decompositions`.
+//
+// `decompositions`, when given, is the decomposition cache of the probes
+// (PrimeDecompositionCache); it must be empty or come from builds over
+// `order`, and afterwards holds every prime the probes reached, so a later
+// build at a bound up to `out` decomposes no prime.  Without it the probes
+// use a cache of their own.
 bool grh_factor_base_bound(
         flint::Fmpz& out,
         const Order& order,
@@ -408,7 +421,8 @@ bool grh_factor_base_bound(
         flint::Fmpz* generation_bound = nullptr,
         ClassGroupGenerationBasis* generation_basis = nullptr,
         FactorBase* norm_bounded_base = nullptr,
-        GrhSmallFieldBase* small_field = nullptr) noexcept;
+        GrhSmallFieldBase* small_field = nullptr,
+        PrimeDecompositionCache* decompositions = nullptr) noexcept;
 
 bool compute_class_unit_transaction(
         OrderUnitGroup& units,

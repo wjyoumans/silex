@@ -52,6 +52,24 @@ public:
             flint::FmpzConstRef bound,
             PrimeDecompositionCache& cache,
             const DiagnosticsContext* diagnostics = nullptr) noexcept;
+    // Counts, without building it, the base that
+    // build_prime_ideal_norm_bounded_cached(base, bound, cache) builds for a
+    // base over `order`: `count` receives its number of prime ideals and
+    // `positive_residue_degrees` whether every one of them has positive
+    // residue degree.  The primes are visited in the same order and through
+    // the cache in the same way as by that build, so the cache afterwards is
+    // the one the build would leave, and a later build at this bound (or a
+    // smaller one) decomposes no prime.  No prime ideal is copied and no
+    // rational-prime block is formed.  On failure `count` is 0 and
+    // `positive_residue_degrees` false; the cache rules of the build above
+    // apply unchanged.
+    static bool count_prime_ideal_norm_bounded_cached(
+            slong& count,
+            bool& positive_residue_degrees,
+            const Order& order,
+            flint::FmpzConstRef bound,
+            PrimeDecompositionCache& cache,
+            const DiagnosticsContext* diagnostics = nullptr) noexcept;
     // The body of FactorBase::build_prime_ideal_norm_bounded_impl, with
     // the optional decomposition cache of the overload above.
     static bool build_prime_ideal_norm_bounded(
@@ -73,6 +91,26 @@ public:
     // build_lll_relation_base_impl(bound, true) builds.  Fails, possibly
     // leaving base unchanged, if a norm cannot be computed or a copy fails.
     static bool order_lll_relation_base_by_norm(FactorBase& base) noexcept;
+
+private:
+    // The prime loop shared by build_prime_ideal_norm_bounded and
+    // count_prime_ideal_norm_bounded_cached, over the maximal order
+    // `parent`.  Every prime ideal the build keeps is counted in `count`
+    // (which the caller sets to 0) and, when `candidate` is given, appended
+    // to it with its rational-prime block completeness recorded; a prime
+    // ideal of nonpositive residue degree clears
+    // `positive_residue_degrees` (which the caller sets to true).
+    static bool scan_prime_ideal_norm_bounded(
+            FactorBase* candidate,
+            slong& count,
+            bool& positive_residue_degrees,
+            const Order& parent,
+            flint::FmpzConstRef bound,
+            bool include_inert_primes,
+            slong degree_limit,
+            bool retain_one_split_prime,
+            PrimeDecompositionCache* cache,
+            const DiagnosticsContext* diagnostics) noexcept;
 };
 
 // Proven generation bound used by factor_base_class_group_bound for degree

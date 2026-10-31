@@ -50,8 +50,9 @@ bool build_checked_norm_bounded_base(
 
 // Fills `small_field` for an order of degree 2 to
 // kGrhSmallFieldMaxDegree once grh_factor_base_bound
-// has found the minimum-size bound `minimum_bound` and its base
-// `minimum_base`; see GrhSmallFieldBase.  `grh_bound_base`, when defined, is
+// has found the minimum-size bound `minimum_bound`, whose base has
+// `minimum_base_length` prime ideals; see GrhSmallFieldBase.
+// `grh_bound_base`, when defined, is
 // the base at the GRH bound `grh_bound` and may be taken over.  Returns
 // false on an internal failure; `small_field` is then left unselected and
 // the transaction runs on the minimum-size base alone, as when no smaller
@@ -59,14 +60,14 @@ bool build_checked_norm_bounded_base(
 bool select_small_field_base(
         GrhSmallFieldBase& small_field,
         const Order& order,
-        const FactorBase& minimum_base,
+        slong minimum_base_length,
         FactorBase& grh_bound_base,
         flint::FmpzConstRef grh_bound,
         flint::FmpzConstRef minimum_bound,
         detail::PrimeDecompositionCache& decompositions,
         const DiagnosticsContext* diagnostics) noexcept {
     small_field.selected = false;
-    small_field.fallback_base_length = minimum_base.length();
+    small_field.fallback_base_length = minimum_base_length;
     small_field.have_requirement = proven_generation_requirement(
             flint::FmpzRef(small_field.requirement),
             small_field.requirement_route, order);
@@ -128,6 +129,7 @@ bool select_policy(
         RelationFactorBasePlan& relation_factor_base_plan,
         FactorBase& grh_norm_bounded_base,
         GrhSmallFieldBase& grh_small_field,
+        detail::PrimeDecompositionCache& grh_decompositions,
         const Order& order,
         flint::FmpzConstRef requested_bound,
         const ClassGroupComputeOptions& options) noexcept {
@@ -163,7 +165,8 @@ bool select_policy(
                     selected_bound, order, options.diagnostics,
                     &policy.grh_generation_bound,
                     &policy.grh_generation_basis,
-                    &grh_norm_bounded_base, &grh_small_field)) {
+                    &grh_norm_bounded_base, &grh_small_field,
+                    &grh_decompositions)) {
             return false;
         }
         policy.factor_base_bound =
@@ -250,7 +253,8 @@ bool grh_factor_base_bound(
         flint::Fmpz* generation_bound,
         ClassGroupGenerationBasis* generation_basis,
         FactorBase* norm_bounded_base,
-        GrhSmallFieldBase* small_field) noexcept {
+        GrhSmallFieldBase* small_field,
+        detail::PrimeDecompositionCache* shared_decompositions) noexcept {
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                         "class_group.grh_factor_base_bound");
     if (small_field != nullptr) {
@@ -278,7 +282,10 @@ bool grh_factor_base_bound(
     // Each doubling rebuilds the base from p = 2 in the same order as a
     // fresh build_prime_ideal_norm_bounded(out); the decompositions of the
     // rational primes an earlier probe reached are reused, not recomputed.
-    detail::PrimeDecompositionCache decompositions;
+    detail::PrimeDecompositionCache local_decompositions;
+    detail::PrimeDecompositionCache& decompositions =
+            shared_decompositions != nullptr ? *shared_decompositions
+                                             : local_decompositions;
     const bool small_field_wanted = small_field != nullptr &&
             order.degree() >= 2 && order.degree() <= kGrhSmallFieldMaxDegree &&
             !ComputeTestSeams::grh_small_field_disabled();
@@ -292,6 +299,52 @@ bool grh_factor_base_bound(
         // number of probes.
         SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                             "class_group.grh_factor_base_bound.probe");
+        if (small_field_wanted && !first_probe) {
+            // A later probe on the small-field path only counts its base:
+            // the count is the length of the base the build below would
+            // give, through the same cache, so the size test, the
+            // small-field selection and fallback_base_length are those of
+            // the built base, and a failed residue-degree check fails here
+            // as the build would.  The B_min base is built only when the
+            // small-field base is not selected; otherwise the transaction
+            // builds it if the attempt falls back.  (The first probe is
+            // still built: at more than kMinimumFactorBaseSize prime ideals
+            // the small-field bound, at least the GRH bound, is not below
+            // B_min, so the base is needed, and at fewer it may become the
+            // small-field base.)
+            slong count = 0;
+            bool positive_residue_degrees = false;
+            if (!detail::FactorBaseBlockAccess::
+                        count_prime_ideal_norm_bounded_cached(
+                                count, positive_residue_degrees, order,
+                                flint::FmpzConstRef(out), decompositions,
+                                diagnostics) ||
+                !positive_residue_degrees) {
+                return false;
+            }
+            if (count <= kMinimumFactorBaseSize) {
+                flint::fmpz_mul_2exp(flint::FmpzRef(out),
+                                     flint::FmpzConstRef(out), UWORD(1));
+                continue;
+            }
+            if (!select_small_field_base(*small_field, order, count,
+                                         grh_bound_base,
+                                         flint::FmpzConstRef(grh_bound),
+                                         flint::FmpzConstRef(out),
+                                         decompositions, diagnostics)) {
+                small_field->selected = false;
+            }
+            if (!small_field->selected && norm_bounded_base != nullptr) {
+                FactorBase minimum_base;
+                if (!build_checked_norm_bounded_base(
+                            minimum_base, order, flint::FmpzConstRef(out),
+                            decompositions, diagnostics)) {
+                    return false;
+                }
+                norm_bounded_base->swap(minimum_base);
+            }
+            return true;
+        }
         FactorBase probe(order);
         if (!build_checked_norm_bounded_base(probe, order,
                                              flint::FmpzConstRef(out),
@@ -300,8 +353,8 @@ bool grh_factor_base_bound(
         }
         if (probe.length() > kMinimumFactorBaseSize) {
             if (small_field_wanted &&
-                !select_small_field_base(*small_field, order, probe,
-                                         grh_bound_base,
+                !select_small_field_base(*small_field, order,
+                                         probe.length(), grh_bound_base,
                                          flint::FmpzConstRef(grh_bound),
                                          flint::FmpzConstRef(out),
                                          decompositions, diagnostics)) {
@@ -698,12 +751,16 @@ bool compute_class_unit_transaction(
     RelationFactorBasePlan relation_factor_base_plan;
     FactorBase grh_norm_bounded_base;
     GrhSmallFieldBase grh_small_field;
+    // The decompositions of the grh probes, kept so that a fallback from the
+    // small-field attempt builds the minimum-size base without decomposing
+    // a prime again.
+    PrimeDecompositionCache grh_decompositions;
     const auto factor_base_bound_start =
             std::chrono::steady_clock::now();
     if (!select_policy(
                 audit.policy, transaction_factor_base_bound,
                 relation_factor_base_plan, grh_norm_bounded_base,
-                grh_small_field, order, factor_base_bound,
+                grh_small_field, grh_decompositions, order, factor_base_bound,
                 transaction_options)) {
         audit.failure_stage = ClassUnitStage::factor_base_bound;
         audit.failure_reason = "execution_policy_selection_failed";
@@ -813,10 +870,15 @@ bool compute_class_unit_transaction(
             order.degree() >= kSmallFieldGaloisImageMinDegree) {
             stall.early_stall_images = &galois_images;
         }
-        outcome = run_class_unit_attempt(
-                units, class_group, order, grh_small_field.bound,
-                grh_small_field.base, grh_small_field, small_field_options,
-                run_plan, precision, audit, true, nullptr, &stall);
+        if (ComputeTestSeams::grh_small_field_attempt_skipped()) {
+            outcome = ClassUnitAttemptOutcome::computation_failed;
+        } else {
+            outcome = run_class_unit_attempt(
+                    units, class_group, order, grh_small_field.bound,
+                    grh_small_field.base, grh_small_field,
+                    small_field_options, run_plan, precision, audit, true,
+                    nullptr, &stall);
+        }
         // Galois-image retry.  When the attempt stalled with a unit group of
         // less than full rank on a field of degree at least
         // kSmallFieldGaloisImageMinDegree that has automorphisms (found by
@@ -886,6 +948,22 @@ bool compute_class_unit_transaction(
             audit.last_validation_outcome = nullptr;
             audit.factor_base_size_limit_exceeded = false;
             audit.relation_search_budget_cap = RelationSearchBudgetCap::none;
+            // grh_factor_base_bound left the minimum-size base unbuilt
+            // because the small-field base was selected; build it now, from
+            // the probes' decompositions, as the base the probes would have
+            // handed out.  Should the build fail, the base stays undefined
+            // and the run below builds its own norm-bounded base at the same
+            // bound, as for any transaction without a probe base.
+            if (!grh_norm_bounded_base.is_defined()) {
+                ComputeTestSeams::count_grh_minimum_base_deferred_build();
+                FactorBase minimum_base;
+                if (build_checked_norm_bounded_base(
+                            minimum_base, order,
+                            flint::FmpzConstRef(transaction_factor_base_bound),
+                            grh_decompositions, options.diagnostics)) {
+                    grh_norm_bounded_base.swap(minimum_base);
+                }
+            }
         }
     }
     if (!grh_small_field.selected ||

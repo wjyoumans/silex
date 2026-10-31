@@ -616,6 +616,94 @@ int test_norm_bounded_build_with_decomposition_cache() {
     return 0;
 }
 
+// count_prime_ideal_norm_bounded_cached counts exactly the base
+// build_prime_ideal_norm_bounded_cached builds at the same bound, through
+// the cache in the same way: over growing and shrinking bounds, on a cubic,
+// a quartic and a quadratic order, the count equals the built length, every
+// counted prime ideal has positive residue degree, the counted cache equals
+// the built cache entry for entry, and a build after a count decomposes no
+// prime.  A cache bound to another order fails the count with count 0.
+int test_norm_bounded_count_matches_build() {
+    silex::NumberField cubic = cubic_field();
+    silex::Order cubic_equation = silex::test::equation_order(cubic);
+    silex::Order cubic_maximal(cubic);
+    assert(cubic_maximal.maximal_order(cubic_equation));
+    silex::NumberField quartic = quartic_field();
+    silex::Order quartic_equation = silex::test::equation_order(quartic);
+    silex::Order quartic_maximal(quartic);
+    assert(quartic_maximal.maximal_order(quartic_equation));
+    silex::NumberField quadratic = quadratic_field(-87);
+    silex::Order quadratic_equation = silex::test::equation_order(quadratic);
+    silex::Order quadratic_maximal(quadratic);
+    assert(quadratic_maximal.maximal_order(quadratic_equation));
+
+    const silex::Order* orders[] = {&cubic_maximal, &quartic_maximal,
+                                    &quadratic_maximal};
+    const slong bounds[] = {2, 4, 8, 16, 32, 64, 12, 200, 104, 1000};
+    for (const silex::Order* order : orders) {
+        silex::detail::PrimeDecompositionCache counted_cache;
+        silex::detail::PrimeDecompositionCache built_cache;
+        for (const slong value : bounds) {
+            sflint::Fmpz bound;
+            assert(set_fmpz_si(bound, value));
+            slong count = -1;
+            bool positive = false;
+            assert(silex::detail::FactorBaseBlockAccess::
+                           count_prime_ideal_norm_bounded_cached(
+                                   count, positive, *order,
+                                   sflint::FmpzConstRef(bound),
+                                   counted_cache));
+            silex::FactorBase built(*order);
+            assert(silex::detail::FactorBaseBlockAccess::
+                           build_prime_ideal_norm_bounded_cached(
+                                   built, sflint::FmpzConstRef(bound),
+                                   built_cache));
+            silex::FactorBase fresh(*order);
+            assert(fresh.build_prime_ideal_norm_bounded(
+                    sflint::FmpzConstRef(bound)));
+            assert(count == built.length());
+            assert(count == fresh.length());
+            assert(positive);
+            assert(counted_cache.decompositions.size() ==
+                   built_cache.decompositions.size());
+            assert(counted_cache.skipped_smallest_residue_degree ==
+                   built_cache.skipped_smallest_residue_degree);
+            for (std::size_t i = 0; i < counted_cache.decompositions.size();
+                 ++i) {
+                assert(counted_cache.decompositions[i].size() ==
+                       built_cache.decompositions[i].size());
+            }
+            // The build after the count reads every prime from the cache.
+            const std::size_t cached_primes =
+                    counted_cache.decompositions.size();
+            const std::vector<slong> skipped =
+                    counted_cache.skipped_smallest_residue_degree;
+            silex::FactorBase after_count(*order);
+            assert(silex::detail::FactorBaseBlockAccess::
+                           build_prime_ideal_norm_bounded_cached(
+                                   after_count, sflint::FmpzConstRef(bound),
+                                   counted_cache));
+            assert(counted_cache.decompositions.size() == cached_primes);
+            assert(counted_cache.skipped_smallest_residue_degree == skipped);
+            assert(after_count.equal(built));
+        }
+    }
+
+    sflint::Fmpz bound;
+    assert(set_fmpz_si(bound, 64));
+    silex::detail::PrimeDecompositionCache other;
+    other.order = quadratic_maximal;
+    slong count = -1;
+    bool positive = true;
+    assert(!silex::detail::FactorBaseBlockAccess::
+                    count_prime_ideal_norm_bounded_cached(
+                            count, positive, cubic_maximal,
+                            sflint::FmpzConstRef(bound), other));
+    assert(count == 0 && !positive);
+    assert(other.decompositions.empty());
+    return 0;
+}
+
 silex::NumberField monic_field(const slong* coefficients,
                                slong degree) noexcept {
     sflint::FmpqPoly polynomial;
@@ -1342,6 +1430,7 @@ int main() {
     assert(test_lll_relation_base_order() == 0);
     assert(test_lll_relation_base_from_norm_bounded() == 0);
     assert(test_norm_bounded_build_with_decomposition_cache() == 0);
+    assert(test_norm_bounded_count_matches_build() == 0);
     assert(test_norm_bounded_build_skips_primes_over_the_bound() == 0);
     assert(test_defining_polynomial_residue_degrees_shared_by_order() == 0);
     assert(test_equal_copies_and_independent_builds() == 0);

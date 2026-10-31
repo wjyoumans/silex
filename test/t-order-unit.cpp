@@ -16646,8 +16646,14 @@ int test_grh_small_field_fallback_keeps_results() {
     assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 13));
     assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 104));
 
+    // The fallback builds the minimum-size base that grh_factor_base_bound
+    // left unbuilt while the small-field base was selected.
+    const unsigned long deferred_builds =
+            silex::detail::TestHookAccess::grh_minimum_base_deferred_builds();
     const TransactionRun run = run_transaction(
             quadratic, silex::CertificationMode::grh, 5000, 500);
+    assert(silex::detail::TestHookAccess::grh_minimum_base_deferred_builds() ==
+           deferred_builds + 1);
     assert(run.ok && run.audit.final_result_published);
     assert(sflint::fmpz_equal_si(
             sflint::FmpzConstRef(
@@ -16667,6 +16673,105 @@ int test_grh_small_field_fallback_keeps_results() {
     assert(run.generation_status == silex::ProofState::verified);
     assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
                                  9));
+    return 0;
+}
+
+// grh_factor_base_bound only counts the probes after the first on the
+// small-field path and builds the minimum-size base only when the
+// small-field base is not selected; a fallback from the selected attempt
+// builds it then.  x^3 - 4x + 1 (as in
+// test_grh_small_field_base_used_on_degree_three: small-field bound 9,
+// minimum-size bound 144 with 31 prime ideals): with the small field
+// selected no base is handed out, and fallback_base_length is the 31 of the
+// base handed out when the small field is disabled, which equals a fresh
+// build at 144.  With the attempt skipped through the test seam the
+// transaction builds that base once and publishes the minimum-size run
+// (bound 144) with the results of the run with the small field disabled:
+// h = 1, unit rank 2, the same regulator, generation verified to 3.  A
+// transaction that publishes on the small-field base builds no such base.
+int test_grh_small_field_forced_fallback_builds_minimum_base() {
+    const std::vector<slong> cubic = {1, -4, 0, 1};
+    sflint::FmpzPoly polynomial;
+    slong degree = 0;
+    for (const slong coefficient : cubic) {
+        sflint::fmpz_poly_set_coeff_si(polynomial, degree++, coefficient);
+    }
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpzPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation));
+
+    sflint::Fmpz minimum_bound;
+    silex::FactorBase unbuilt;
+    silex::detail::GrhSmallFieldBase small_field;
+    assert(silex::detail::grh_factor_base_bound(
+            minimum_bound, order, nullptr, nullptr, nullptr, &unbuilt,
+            &small_field));
+    assert(small_field.selected);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 144));
+    assert(!unbuilt.is_defined());
+    assert(small_field.fallback_base_length == 31);
+
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
+    sflint::Fmpz disabled_bound;
+    silex::FactorBase handed_out;
+    silex::detail::GrhSmallFieldBase disabled_small_field;
+    assert(silex::detail::grh_factor_base_bound(
+            disabled_bound, order, nullptr, nullptr, nullptr, &handed_out,
+            &disabled_small_field));
+    assert(!disabled_small_field.selected);
+    assert(sflint::fmpz_equal(sflint::FmpzConstRef(disabled_bound),
+                              sflint::FmpzConstRef(minimum_bound)));
+    silex::FactorBase rebuilt(order);
+    assert(rebuilt.build_prime_ideal_norm_bounded(
+            sflint::FmpzConstRef(minimum_bound)));
+    assert(handed_out.equal(rebuilt));
+    assert(handed_out.length() == small_field.fallback_base_length);
+    const TransactionRun disabled = run_transaction(
+            cubic, silex::CertificationMode::grh, 5000, 500);
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
+    assert(disabled.ok && disabled.audit.final_result_published);
+
+    const unsigned long before_published =
+            silex::detail::TestHookAccess::grh_minimum_base_deferred_builds();
+    const TransactionRun published = run_transaction(
+            cubic, silex::CertificationMode::grh, 5000, 500);
+    assert(silex::detail::TestHookAccess::grh_minimum_base_deferred_builds() ==
+           before_published);
+    assert(published.ok && published.audit.final_result_published);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    published.audit.policy.selected_factor_base_bound),
+            9));
+
+    const unsigned long before_fallback =
+            silex::detail::TestHookAccess::grh_minimum_base_deferred_builds();
+    silex::detail::TestHookAccess::set_grh_small_field_attempt_skipped(true);
+    const TransactionRun fallback = run_transaction(
+            cubic, silex::CertificationMode::grh, 5000, 500);
+    silex::detail::TestHookAccess::set_grh_small_field_attempt_skipped(false);
+    assert(silex::detail::TestHookAccess::grh_minimum_base_deferred_builds() ==
+           before_fallback + 1);
+    assert(fallback.ok && fallback.audit.final_result_published);
+    assert(fallback.audit.failure_reason == nullptr);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    fallback.audit.policy.selected_factor_base_bound),
+            144));
+    assert(sflint::fmpz_equal(
+            sflint::FmpzConstRef(fallback.audit.policy.selected_factor_base_bound),
+            sflint::FmpzConstRef(
+                    disabled.audit.policy.selected_factor_base_bound)));
+    assert(sflint::fmpz_is_one(sflint::FmpzConstRef(fallback.class_order)));
+    assert(fallback.invariants.empty() && disabled.invariants.empty());
+    assert(fallback.free_rank == 2 && disabled.free_rank == 2);
+    assert(fallback.regulator.has_value() && disabled.regulator.has_value());
+    assert(::arb_equal(fallback.regulator->raw(),
+                       disabled.regulator->raw()) != 0);
+    assert(fallback.generation_status == silex::ProofState::verified);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(fallback.generation_bound), 3));
     return 0;
 }
 
@@ -17936,6 +18041,7 @@ int main() {
     test_grh_small_field_base_used_on_degree_three();
     test_grh_small_field_base_used_up_to_degree_eight();
     test_grh_small_field_fallback_keeps_results();
+    test_grh_small_field_forced_fallback_builds_minimum_base();
     test_grh_small_field_base_floored_at_generation_requirement();
     test_grh_small_field_base_raised_to_reference_nth_ideal();
     test_relation_refill_target_rule();

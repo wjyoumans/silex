@@ -1650,6 +1650,29 @@ bool detail::FactorBaseBlockAccess::build_prime_ideal_norm_bounded_cached(
                                           &cache, diagnostics);
 }
 
+bool detail::FactorBaseBlockAccess::count_prime_ideal_norm_bounded_cached(
+        slong& count,
+        bool& positive_residue_degrees,
+        const Order& order,
+        flint::FmpzConstRef bound,
+        PrimeDecompositionCache& cache,
+        const DiagnosticsContext* diagnostics) noexcept {
+    SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
+                        "factor_base.norm_bounded.count");
+    count = 0;
+    positive_residue_degrees = false;
+    slong counted = 0;
+    bool positive = true;
+    if (!scan_prime_ideal_norm_bounded(nullptr, counted, positive, order,
+                                       bound, true, 0, false, &cache,
+                                       diagnostics)) {
+        return false;
+    }
+    count = counted;
+    positive_residue_degrees = positive;
+    return true;
+}
+
 bool detail::FactorBaseBlockAccess::build_prime_ideal_norm_bounded(
         FactorBase& base,
         flint::FmpzConstRef bound,
@@ -1660,8 +1683,35 @@ bool detail::FactorBaseBlockAccess::build_prime_ideal_norm_bounded(
         const DiagnosticsContext* diagnostics) noexcept {
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                         "factor_base.norm_bounded.build");
-    const Order& parent = base.parent_;
-    if (!base.is_defined() || fmpz_cmp_ui(bound.raw(), 2) < 0 ||
+    if (!base.is_defined()) {
+        return false;
+    }
+    FactorBase candidate(base.parent_);
+    slong count = 0;
+    bool positive = true;
+    if (!scan_prime_ideal_norm_bounded(&candidate, count, positive,
+                                       base.parent_, bound,
+                                       include_inert_primes, degree_limit,
+                                       retain_one_split_prime, cache,
+                                       diagnostics)) {
+        return false;
+    }
+    base.swap(candidate);
+    return true;
+}
+
+bool detail::FactorBaseBlockAccess::scan_prime_ideal_norm_bounded(
+        FactorBase* candidate,
+        slong& count,
+        bool& positive_residue_degrees,
+        const Order& parent,
+        flint::FmpzConstRef bound,
+        bool include_inert_primes,
+        slong degree_limit,
+        bool retain_one_split_prime,
+        PrimeDecompositionCache* cache,
+        const DiagnosticsContext* diagnostics) noexcept {
+    if (!parent.has_basis() || fmpz_cmp_ui(bound.raw(), 2) < 0 ||
         !parent.is_maximal() || degree_limit < 0) {
         return false;
     }
@@ -1681,7 +1731,6 @@ bool detail::FactorBaseBlockAccess::build_prime_ideal_norm_bounded(
         }
     }
 
-    FactorBase candidate(parent);
     flint::Fmpz p;
     fmpz_set_ui(p.raw(), 2);
     PrimeIdealList local;
@@ -1788,9 +1837,13 @@ bool detail::FactorBaseBlockAccess::build_prime_ideal_norm_bounded(
                         *prime, flint::FmpzConstRef(p), bound)) {
                 continue;
             }
-            if (!candidate.append_prime(*prime)) {
+            if (prime->residue_degree() <= 0) {
+                positive_residue_degrees = false;
+            }
+            if (candidate != nullptr && !candidate->append_prime(*prime)) {
                 return false;
             }
+            ++count;
             ++retained;
             // reference's quadratic FBquad stores one prime form for a split
             // rational prime; its inverse represents the conjugate class.
@@ -1798,24 +1851,22 @@ bool detail::FactorBaseBlockAccess::build_prime_ideal_norm_bounded(
                 break;
             }
         }
-        if (retained > 0) {
+        if (candidate != nullptr && retained > 0) {
             // The source factor-base generator marks LV[p] when every prime in the cached
             // decomposition survives the relation-base filters.  Retain that
             // fact here so init_rel and subFBgen need not decompose p again.
             bool found = false;
-            const slong block = candidate.block_position(
+            const slong block = candidate->block_position(
                     flint::FmpzConstRef(p), found);
             if (!found) {
                 return false;
             }
-            candidate.blocks_[static_cast<std::size_t>(block)].complete =
+            candidate->blocks_[static_cast<std::size_t>(block)].complete =
                     retained == decomposed.size();
         }
 
         fmpz_nextprime(p.raw(), p.raw(), 1);
     }
-
-    base.swap(candidate);
     return true;
 }
 

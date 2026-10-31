@@ -195,6 +195,23 @@ public:
                 1, std::memory_order_relaxed);
     }
 
+    // compute_class_unit_transaction: true while the grh small-field first
+    // attempt, once selected, should not run and count as failed, so the
+    // transaction takes its fallback to the minimum-size base.  Read once
+    // per transaction.
+    static bool grh_small_field_attempt_skipped() noexcept {
+        return grh_small_field_attempt_skipped_.load(
+                std::memory_order_relaxed);
+    }
+    // compute_class_unit_transaction: counts the minimum-size bases built
+    // for a fallback from the grh small-field attempt, which
+    // grh_factor_base_bound leaves unbuilt while that attempt is selected.
+    // One relaxed increment per build; it never changes a result.
+    static void count_grh_minimum_base_deferred_build() noexcept {
+        grh_minimum_base_deferred_builds_.fetch_add(
+                1, std::memory_order_relaxed);
+    }
+
     // grh_small_field_early_rank_stall (class_unit_transaction.cpp): counts
     // the grh small-field first attempts it stops as rank-stalled.  One
     // relaxed increment per stop; it never changes a result.
@@ -220,6 +237,9 @@ private:
             grh_small_field_galois_image_retries_{0};
     inline static std::atomic<unsigned long>
             grh_small_field_early_rank_stalls_{0};
+    inline static std::atomic<bool> grh_small_field_attempt_skipped_{false};
+    inline static std::atomic<unsigned long>
+            grh_minimum_base_deferred_builds_{0};
 };
 
 const char* validate_refine_outcome_name(ValidateRefineOutcome outcome)

@@ -304,6 +304,22 @@ public:
                 on, std::memory_order_relaxed);
     }
 
+    // While on, a grh transaction whose small-field first attempt is
+    // selected does not run that attempt and counts it as failed, so it
+    // falls back to the minimum-size base.  Skips no invariant: a real
+    // attempt can fail and fall back the same way.
+    static void set_grh_small_field_attempt_skipped(bool on) noexcept {
+        ComputeTestSeams::grh_small_field_attempt_skipped_.store(
+                on, std::memory_order_relaxed);
+    }
+    // Minimum-size bases built for a fallback from the grh small-field
+    // attempt since the process started.  Read-only; a test compares the
+    // counts before and after a call.
+    static unsigned long grh_minimum_base_deferred_builds() noexcept {
+        return ComputeTestSeams::grh_minimum_base_deferred_builds_.load(
+                std::memory_order_relaxed);
+    }
+
     // Calls of word_quotient_log_resolve that took the shared walk and the
     // baby-step giant-step route since the process started.  Read-only; a
     // test compares the counts before and after a call.
