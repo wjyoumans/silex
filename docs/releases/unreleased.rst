@@ -271,6 +271,15 @@ Changed
   ``cyclotomic_35_phi24`` 7.2% fewer, ``cyclotomic_39_phi24`` 6.3% fewer,
   ``cyclotomic_84_phi24`` 4.2% fewer, ``cyclotomic_45_phi24`` 3.8% fewer
   and ``cyclotomic_25_phi20`` 1.0% fewer.
+- The reduced evaluation of factored elements at a degree-one root mod p,
+  used by the ``proven`` saturation columns, evaluates every distinct factor
+  as the sum of its reduced coefficients times a table of the root's powers,
+  built once per root, accumulated in one to three words and reduced once,
+  instead of a reduced multiply and add per Horner step.  The residues are
+  the same, so the columns are unchanged.  Outputs are identical on the
+  three measured rows.  Callgrind instruction counts of the class/unit
+  transaction, ``proven`` mode (no timing): ``random_d9_h4_s8`` 5.8% fewer,
+  ``random_d10_h2_s21`` 4.2% fewer and ``random_d9_h2_s8`` 3.3% fewer.
 - The degree-one saturation candidate search computes the index of the
   equation order in the order once per auxiliary-prime scan instead of rebuilding
   the equation order for every candidate prime.  The same auxiliary primes
