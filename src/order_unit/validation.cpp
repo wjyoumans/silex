@@ -545,7 +545,9 @@ bool analytic_index_bound_for_validation(
     // does (refined_index_bound_for_validation).  When the coarse
     // enclosure's least integer is at least 2 and the narrower value would
     // need a scan, the coarse bound B is kept, unless B >= 2^19, where the
-    // default hR decides before that check.  Any other outcome is recomputed below from the default hR, so every
+    // default hR decides before that check.  Any other outcome is
+    // recomputed below from the default hR (a degree-two grh request first
+    // takes the cached coarse value in its place, see below), so every
     // failure comes from the same value as before.
     //
     // Under GRH and the generation prerequisites B bounds the integer
@@ -597,26 +599,48 @@ bool analytic_index_bound_for_validation(
             return true;
         }
     }
-    {
-        SILEX_PROFILE_SCOPE(
-                units.diagnostics(), DiagnosticsModule::unit_group,
-                "unit_group.validation_analytic_index_bound.ensure_product");
-        // `accept_grh_generation` is true exactly for a grh request, which
-        // also accepts a GRH-conditional hR: take the Belabas-Friedman
-        // residue there instead of the quadratic L(1, chi) sum.
-        if (!analytic_cache.ensure(order, precision, units.diagnostics(),
-                                   class_group.factor_base(), false,
-                                   accept_grh_generation)) {
+    // In degree two the grh default hR is the coarse value itself when it
+    // is cached (AnalyticClassRegulatorCache::ensure): its log radius,
+    // below 1/4, meets the validation target, below (1/2) log 2, that the
+    // default route would compute to.  A bound from it is a bound from a
+    // GRH enclosure of hR, as above.  Where it gives no bound, the default
+    // route's value is computed and decides instead, so every failure still
+    // comes from that value.
+    for (;;) {
+        {
+            SILEX_PROFILE_SCOPE(
+                    units.diagnostics(), DiagnosticsModule::unit_group,
+                    "unit_group.validation_analytic_index_bound."
+                    "ensure_product");
+            // `accept_grh_generation` is true exactly for a grh request,
+            // which also accepts a GRH-conditional hR: take the
+            // Belabas-Friedman residue there instead of the quadratic
+            // L(1, chi) sum.
+            if (!analytic_cache.ensure(order, precision, units.diagnostics(),
+                                       class_group.factor_base(), false,
+                                       accept_grh_generation)) {
+                return false;
+            }
+        }
+        {
+            SILEX_PROFILE_SCOPE(
+                    units.diagnostics(), DiagnosticsModule::unit_group,
+                    "unit_group.validation_analytic_index_bound.index_bound");
+            if (validation_index_bound_from_product(
+                        index_bound, units, class_group,
+                        analytic_cache.value(), precision,
+                        accept_grh_generation)) {
+                return true;
+            }
+        }
+        if (!analytic_cache.value_reuses_index_one()) {
             return false;
         }
-    }
-    {
-        SILEX_PROFILE_SCOPE(
+        SILEX_PROFILE_EVENT(
                 units.diagnostics(), DiagnosticsModule::unit_group,
-                "unit_group.validation_analytic_index_bound.index_bound");
-        return validation_index_bound_from_product(
-                index_bound, units, class_group, analytic_cache.value(),
-                precision, accept_grh_generation);
+                "unit_group.validation_analytic_index_bound."
+                "index_one_reuse_declined");
+        analytic_cache.decline_index_one_reuse();
     }
 }
 
@@ -1827,7 +1851,8 @@ bool try_validate_refine_loop(ClassGroupContext& class_group,
                     // index-one value that was accepted as index one, the
                     // refined value (log radius below 1/q) whose enclosure
                     // held the single integer one, or the default zeta
-                    // route's value (in degree two at the cutoff of the
+                    // route's value (in degree two the coarse value when
+                    // ensure() took it, otherwise at the cutoff of the
                     // validation target, zeta_residue_impl); a seeded value
                     // has no audit data and records none.
                     // The record cannot fail here: the presentation exists,

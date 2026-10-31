@@ -1305,38 +1305,103 @@ bool check_grh_cubic_default_value_unchanged(
 // a coarse cutoff of 3168, but the coarse value does not show index one at
 // the first test.  The refined value is tried there and does not decide: no
 // cutoff up to the default maximum reaches log radius 1/14, which a coarse
-// bound of 7 or more asks for.  The default hR then decides the bounds and
-// stays cached, so ensure_index_one() declines afterwards and the
-// transaction records the default audit, not the coarse one.  The first test
-// shows index above one only on the relation set the initial search keeps
-// without its torsion-redundant pair test; with that test the cleaner set
-// is index one at the first test and the coarse audit is recorded, so the
-// test is turned off here (`disable_initial_pair_test`) to reach the
-// default-audit route.  x^2 - x - 250000000002 (D = 1000000000009, coarse
-// cutoff 3465, refined value unreachable from log radius 1/14) reaches it
-// with the test on.  The default audit is the one of the grh request's
-// default hR, at the validation cutoff
-// (check_grh_quadratic_default_value_validation_target).
-bool check_grh_transaction_records_default_audit(
+// bound of 7 or more asks for.  The default hR then decides the bounds.  In
+// degree two the grh default hR is the cached coarse value itself (its log
+// radius, below 1/4, meets the validation target), so no second value is
+// computed: it stays cached, ensure_index_one() declines afterwards, and the
+// transaction records the coarse audit (cutoff, error bound and work
+// precision of the Theorem 7 value).  The first test shows index above one
+// only on the relation set the initial search keeps without its
+// torsion-redundant pair test; with that test the cleaner set is index one
+// at the first test, so the test is turned off here
+// (`disable_initial_pair_test`) to reach the default-hR route.
+// x^2 - x - 250000000002 (D = 1000000000009, coarse cutoff 3465, refined
+// value unreachable from log radius 1/14) reaches it with the test on.
+//
+// The cache takes the coarse value only for a grh call at the coarse
+// value's precision: a call without the flag, a call at another precision,
+// and a call after decline_index_one_reuse() compute the default route's
+// value (the precision-target cutoff `expected_default_cutoff` without the
+// flag, the validation cutoff `expected_validation_cutoff` with it, see
+// check_grh_quadratic_default_value_validation_target).
+bool check_grh_transaction_records_reused_coarse_audit(
         const FieldSetup& setup,
         ulong coarse_cutoff,
         ulong refined_denominator,
+        ulong expected_default_cutoff,
+        ulong expected_validation_cutoff,
         bool disable_initial_pair_test) noexcept {
+    const silex::Order& order = setup.maximal_order;
     silex::detail::AnalyticClassRegulatorCache cache;
-    if (!cache.ensure_index_one(setup.maximal_order, 128) ||
+    if (!cache.ensure_index_one(order, 128) ||
         cache.value_bf_audit() == nullptr ||
         cache.value_bf_audit()->cutoff != coarse_cutoff ||
-        cache.ensure_index_one_refined(setup.maximal_order, 128,
-                                       refined_denominator) ||
-        !cache.ensure(setup.maximal_order, 128, nullptr, nullptr, false,
-                      true)) {
+        cache.value_reuses_index_one()) {
+        return false;
+    }
+    sflint::Arb coarse_value;
+    sflint::arb_set(coarse_value, cache.value());
+    sflint::Arb coarse_error_bound;
+    sflint::arb_set(coarse_error_bound, cache.value_bf_audit()->error_bound);
+    const ulong coarse_max_cutoff = cache.value_bf_audit()->max_cutoff;
+    const slong coarse_work_precision = cache.value_bf_audit()->work_precision;
+    if (cache.ensure_index_one_refined(order, 128, refined_denominator) ||
+        !cache.ensure(order, 128, nullptr, nullptr, false, true) ||
+        !cache.value_reuses_index_one() || cache.value_unconditional()) {
         return false;
     }
     const silex::detail::ZetaBfRouteAudit* audit = cache.value_bf_audit();
-    if (audit == nullptr || audit->cutoff == coarse_cutoff) {
+    if (audit == nullptr || audit->cutoff != coarse_cutoff ||
+        audit->max_cutoff != coarse_max_cutoff ||
+        audit->requested_precision != 128 ||
+        audit->work_precision != coarse_work_precision ||
+        ::arb_equal(audit->error_bound.raw(), coarse_error_bound.raw()) ==
+                0 ||
+        ::arb_equal(cache.value().raw(), coarse_value.raw()) == 0) {
         return false;
     }
-    const silex::detail::ZetaBfRouteAudit& default_audit = *audit;
+    // The cached coarse value serves the next grh call, and
+    // ensure_index_one() then declines.
+    if (!cache.ensure(order, 128, nullptr, nullptr, false, true) ||
+        !cache.value_reuses_index_one() ||
+        cache.ensure_index_one(order, 128)) {
+        return false;
+    }
+    // Not served to a call without the flag.
+    if (!cache.ensure(order, 128) || cache.value_reuses_index_one() ||
+        cache.value_bf_audit() == nullptr ||
+        cache.value_bf_audit()->cutoff != expected_default_cutoff) {
+        return false;
+    }
+    // Not taken at another precision.
+    silex::detail::AnalyticClassRegulatorCache other_precision;
+    if (!other_precision.ensure_index_one(order, 128) ||
+        !other_precision.ensure(order, 256, nullptr, nullptr, false, true) ||
+        other_precision.value_reuses_index_one() ||
+        other_precision.value_bf_audit() == nullptr ||
+        other_precision.value_bf_audit()->cutoff ==
+                coarse_cutoff) {
+        return false;
+    }
+    // Declined: the default route's value replaces the coarse one, and the
+    // coarse value is not taken again for the order.
+    silex::detail::AnalyticClassRegulatorCache declined;
+    if (!declined.ensure_index_one(order, 128) ||
+        !declined.ensure(order, 128, nullptr, nullptr, false, true) ||
+        !declined.value_reuses_index_one()) {
+        return false;
+    }
+    declined.decline_index_one_reuse();
+    if (!declined.ensure(order, 128, nullptr, nullptr, false, true) ||
+        declined.value_reuses_index_one() ||
+        declined.value_bf_audit() == nullptr ||
+        declined.value_bf_audit()->cutoff != expected_validation_cutoff ||
+        declined.ensure_index_one(order, 128) ||
+        !declined.ensure(order, 128, nullptr, nullptr, false, true) ||
+        declined.value_reuses_index_one()) {
+        return false;
+    }
+
     silex::ClassGroupContext class_group;
     IndexBoundScopeCounts counts;
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
@@ -1355,13 +1420,29 @@ bool check_grh_transaction_records_default_audit(
 #endif
     const std::optional<silex::ClassGroupZetaBfProofRecord> record =
             class_group.zeta_bf_proof_record();
-    return record.has_value() && record->cutoff == default_audit.cutoff &&
-           record->max_cutoff == default_audit.max_cutoff &&
-           record->requested_precision ==
-                   default_audit.requested_precision &&
-           record->work_precision == default_audit.work_precision &&
+    return record.has_value() && record->cutoff == coarse_cutoff &&
+           record->max_cutoff == coarse_max_cutoff &&
+           record->requested_precision == 128 &&
+           record->work_precision == coarse_work_precision &&
            ::arb_equal(record->error_bound.raw(),
-                       default_audit.error_bound.raw()) != 0;
+                       coarse_error_bound.raw()) != 0;
+}
+
+// In degree three the grh default hR is never the coarse value: ensure()
+// computes the default route's value after ensure_index_one().
+bool check_grh_cubic_default_value_not_coarse(
+        const FieldSetup& setup) noexcept {
+    silex::detail::AnalyticClassRegulatorCache cache;
+    if (!cache.ensure_index_one(setup.maximal_order, 128) ||
+        cache.value_bf_audit() == nullptr) {
+        return false;
+    }
+    const ulong coarse_cutoff = cache.value_bf_audit()->cutoff;
+    return cache.ensure(setup.maximal_order, 128, nullptr, nullptr, false,
+                        true) &&
+           !cache.value_reuses_index_one() &&
+           cache.value_bf_audit() != nullptr &&
+           cache.value_bf_audit()->cutoff != coarse_cutoff;
 }
 
 // The skip of the refined index-one value is never taken where that value
@@ -2483,14 +2564,16 @@ int main() {
                            20007, 3852) ||
                    !check_grh_cubic_default_value_unchanged(
                            setup_from_coefficients(simplest_cubic_a6, 3)) ||
-                   !check_grh_transaction_records_default_audit(
+                   !check_grh_cubic_default_value_not_coarse(
+                           setup_from_coefficients(simplest_cubic_a6, 3)) ||
+                   !check_grh_transaction_records_reused_coarse_audit(
                            setup_from_coefficients(x2_minus_x_minus_2500000001,
                                                    2),
-                           3168, 14, true) ||
-                   !check_grh_transaction_records_default_audit(
+                           3168, 14, 20007, 3177, true) ||
+                   !check_grh_transaction_records_reused_coarse_audit(
                            setup_from_coefficients(
                                    x2_minus_x_minus_250000000002, 2),
-                           3465, 14, false) ||
+                           3465, 14, 20007, 3852, false) ||
                    !check_index_one_target_unreachable(
                            setup_from_coefficients(x4_minus_7, 4), 12,
                            false) ||

@@ -2951,11 +2951,19 @@ maximum.  The validation target is enough for the index-one test: an error
 below ``(1/2) log 2`` keeps the enclosure of ``h_cand R_cand / hR`` below
 two at index one (footnote 1 of the paper).  For
 ``x^2 - x - 250000000002`` (``D = 1000000000009``) the cutoff is 3852,
-error bound 0.346, instead of 20007, error bound 0.118.  Only the cutoff
-and error bound of the recorded audit change.  The value is wider, so an
-index bound above one taken from it can be larger; every consumer of that
-bound needs only an upper bound.  When no cutoff up to 20007 reaches the
-validation target, the precision-target route is taken as before.  The
+error bound 0.346, instead of 20007, error bound 0.118.  The value is
+wider, so an index bound above one taken from it can be larger; every
+consumer of that bound needs only an upper bound.  When no cutoff up to
+20007 reaches the validation target, the precision-target route is taken
+as before.  When the coarse index-one value is already computed at the
+request's precision, the default value is that coarse value instead of a
+second evaluation: its Theorem 7 error bound plus numerical radius is
+below ``1/4``, inside the validation target ``0.6931/2``, and it encloses
+``hR`` under GRH like the Theorem 1 value.  Where the coarse value gives
+no index bound, the validation-target value is computed and decides, so
+every failure still comes from that value.  The recorded audit is then the
+coarse one; for ``D = 1000000000009`` it has cutoff 3465, error bound
+0.2496 and work precision 64.  The
 ``proven`` validation enclosure itself excludes degree two, where a
 ``proven`` request has the unconditional ``L(1, chi_D)`` value, and stays
 off for ``grh``, where it would also turn off the coarse and refined

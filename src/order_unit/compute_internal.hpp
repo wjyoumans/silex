@@ -521,8 +521,33 @@ public:
             return false;
         }
 
+        // In degree two a grh value needs only a log radius below
+        // (1/2) log 2 (the validation target, zeta_residue_impl).  The
+        // coarse index-one value cached at this precision
+        // (ensure_index_one) is a Belabas-Friedman enclosure of hR under
+        // GRH with total log radius below 1/4 (Belabas-Friedman 2015,
+        // Theorem 7, with the numerical radius included), so it meets that
+        // target and is taken instead of a second evaluation; its audit
+        // is the value's audit.  decline_index_one_reuse() turns this off
+        // for the order, after which the default route is computed.
+        if (route_accepts_grh_residue && order.degree() == 2 &&
+            !index_one_reuse_declined_ && index_one_valid_ > 0 &&
+            index_one_precision_ == precision) {
+            flint::arb_set(flint::ArbRef(value_),
+                           flint::ArbConstRef(index_one_value_));
+            copy_bf_audit_(value_bf_audit_, index_one_audit_);
+            value_bf_audit_valid_ = true;
+            value_unconditional_ = false;
+            value_accept_grh_residue_ = true;
+            value_reuses_index_one_ = true;
+            precision_ = precision;
+            valid_ = 1;
+            return true;
+        }
+
         value_unconditional_ = false;
         value_bf_audit_valid_ = false;
+        value_reuses_index_one_ = false;
         value_accept_grh_residue_ = route_accepts_grh_residue;
         // A grh request shares this order's cache with ensure_index_one,
         // which fills it over the same primes, so the default-route
@@ -559,6 +584,7 @@ public:
         // value that a call without accept_grh_residue would recompute.
         value_unconditional_ = false;
         value_bf_audit_valid_ = false;
+        value_reuses_index_one_ = false;
         value_accept_grh_residue_ = false;
         validation_active_ = false;
         index_one_active_ = false;
@@ -600,6 +626,27 @@ public:
                                                    : nullptr;
     }
 
+    // True only when value() is the coarse index-one value that ensure()
+    // took as a degree-two grh value instead of the default route's.
+    bool value_reuses_index_one() const noexcept {
+        return !validation_active_ && !index_one_active_ && valid_ > 0 &&
+               value_reuses_index_one_;
+    }
+
+    // Stops ensure() from taking the coarse index-one value for this order
+    // and drops that value if it is the cached one, so the next ensure()
+    // computes the default route's value.  The grh index bound calls it
+    // when the coarse value gives no bound, so that every failure comes
+    // from the default value (analytic_index_bound_for_validation).
+    void decline_index_one_reuse() noexcept {
+        if (value_reuses_index_one_) {
+            valid_ = 0;
+            value_reuses_index_one_ = false;
+            value_bf_audit_valid_ = false;
+        }
+        index_one_reuse_declined_ = true;
+    }
+
     // Makes value() the grh index-one hR, a Belabas-Friedman value whose
     // log radius is below 1/4 (index_one_class_regulator_product_for_
     // validation), and returns true; the next ensure() or seed() switches
@@ -608,7 +655,7 @@ public:
     // already cached at `precision` or more (it is at least as narrow, or,
     // for a degree-two grh value, which takes the validation target, its
     // log radius is below (1/2) log 2, still enough to recognize index
-    // one), or
+    // one; there it is usually this coarse value itself, see ensure), or
     // when the index-one value is unavailable (degree one, or no cutoff up
     // to the default maximum reaches 1/4).  The caller must
     // use the default value from ensure() for anything other than
@@ -903,6 +950,10 @@ private:
     bool value_accept_grh_residue_ = false;
     ZetaBfRouteAudit value_bf_audit_;
     bool value_bf_audit_valid_ = false;
+    // Whether value_ is the coarse index-one value (see ensure), and
+    // whether ensure() may take it for this order.
+    bool value_reuses_index_one_ = false;
+    bool index_one_reuse_declined_ = false;
     flint::Arb bf_value_;
     flint::Arb bf_error_bound_;
     ulong bf_cutoff_ = 0;
@@ -951,6 +1002,20 @@ private:
                                   log_radius_denominator);
     }
 
+    static void copy_bf_audit_(ZetaBfRouteAudit& out,
+                               const ZetaBfRouteAudit& in) noexcept {
+        flint::arb_set(flint::ArbRef(out.error_bound),
+                       flint::ArbConstRef(in.error_bound));
+        out.cutoff = in.cutoff;
+        out.max_cutoff = in.max_cutoff;
+        out.requested_precision = in.requested_precision;
+        out.work_precision = in.work_precision;
+        flint::arb_set(flint::ArbRef(out.theorem7_prime_sum),
+                       flint::ArbConstRef(in.theorem7_prime_sum));
+        out.theorem7_log_radius_denominator =
+                in.theorem7_log_radius_denominator;
+    }
+
     void reset_for_order_if_needed_(const Order& order) noexcept {
         if (bf_residue_degree_cache_has_order_ &&
             bf_residue_degree_cache_order_.has_same_data(order)) {
@@ -978,6 +1043,7 @@ private:
         bf_residue_degree_cache_.linear_factor_count_hint = 0;
         bf_residue_degree_cache_order_ = order;
         bf_residue_degree_cache_has_order_ = true;
+        index_one_reuse_declined_ = false;
         bf_valid_ = 0;
         validation_valid_ = 0;
         validation_active_ = false;

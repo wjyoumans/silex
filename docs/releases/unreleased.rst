@@ -163,22 +163,31 @@ Changed
   to 12700 on those two rows; factor attempts unchanged at 2515 and 2930).
   Diagnostics counts and profile labels of the honesty search change.
 - The default ``hR`` of a ``grh`` class/unit request in degree two, used
-  when the coarse and refined index-one values do not decide, takes the
-  cutoff of the Hecke ``Clgp.jl`` validation target: the least cutoff whose
-  Belabas--Friedman Theorem 1 error bound is below ``0.6931/2 - 2^-20``,
-  enough for the analytic index-one test, instead of the precision target
-  (``2^-4`` at precision 128), which large real quadratic discriminants do
-  not reach below the maximum cutoff 20007.  When no cutoff reaches the
-  validation target the previous route is taken.  The ``cutoff``,
-  ``error_bound`` and, if a request needs more than 192 bits,
-  ``work_precision`` fields of ``zeta_bf_proof_record()`` can change.  On
-  the 184 ``grh`` benchmark rows one row changes, ``x^2 - x - 250000000002``
-  (``real_quadratic_d1000000000009``): ``cutoff`` 20007 to 3852,
-  ``error_bound`` 0.11827 to 0.34601; every other output field of every
-  row, including class groups, units, regulators and statuses, is
-  unchanged.  Its cold class/unit instruction count falls 13.1%
-  (``real_quadratic_d10000000005`` is unchanged, decided by the coarse
-  value at cutoff 3168).
+  when the coarse and refined index-one values do not decide, is the
+  coarse index-one value itself when that value is already computed at the
+  request's precision: its Belabas--Friedman Theorem 7 error bound plus
+  numerical radius is below ``1/4``, inside the Hecke ``Clgp.jl``
+  validation target ``0.6931/2`` that the analytic index-one test needs,
+  so no second evaluation is made.  Otherwise it takes the cutoff of that
+  validation target: the least cutoff whose Belabas--Friedman Theorem 1
+  error bound is below ``0.6931/2 - 2^-20``, instead of the precision
+  target (``2^-4`` at precision 128), which large real quadratic
+  discriminants do not reach below the maximum cutoff 20007.  When no
+  cutoff reaches the validation target the previous route is taken.  Where
+  the coarse value gives no index bound, the validation-target value is
+  computed and decides, so every failure still comes from it.  The
+  ``cutoff``, ``error_bound`` and ``work_precision`` fields of
+  ``zeta_bf_proof_record()`` can change; when the coarse value is taken
+  they are its cutoff, its Theorem 7 error bound and its work precision.
+  On the 184 ``grh`` benchmark rows one row changes,
+  ``x^2 - x - 250000000002`` (``real_quadratic_d1000000000009``):
+  ``cutoff`` 20007 to 3465, ``error_bound`` 0.11827 to 0.24959,
+  ``work_precision`` 192 to 64; every other output field of every row,
+  including class groups, units, regulators and statuses, is unchanged.
+  Its cold class/unit instruction count falls 13.1% with the
+  validation-target cutoff (3852), and its class/unit transaction count a
+  further 4.6% when the coarse value is taken instead (``real_quadratic_d10000000005`` is unchanged, decided
+  by the coarse value at cutoff 3168).
 - The signature lower bound for the regulator, used by the proven unit-index
   bound, evaluates Zimmert's Satz 3 at each of its 15 fixed gamma values at
   16-bit precision first, and at full precision only where that enclosure's
