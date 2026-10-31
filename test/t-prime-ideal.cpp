@@ -1902,6 +1902,90 @@ void monogenic_record_callback(void* user,
     }
 }
 
+// The word-prime determinant screen of the monogenic generator search.  In
+// the degree-ten field above, 43 runs the search and no candidate generates
+// the maximal order: the screen rejects every candidate (1 among them, whose
+// powers are all equal), none reaches the exact check, and the complete
+// search is recorded.  For the cubic, 17 takes the monogenic branch: the
+// screen rejects 1 and passes exactly one candidate, the generator the exact
+// check then confirms.  The counts need a profiling build.
+struct MonogenicScreenCounter {
+    slong rejected = 0;
+    slong passed = 0;
+};
+
+void monogenic_screen_callback(void* user,
+                               silex::DiagnosticsModule,
+                               silex::ProfileEvent event,
+                               const char*,
+                               const char* label) noexcept {
+    MonogenicScreenCounter* counter =
+            static_cast<MonogenicScreenCounter*>(user);
+    if (event != silex::ProfileEvent::event || label == nullptr) {
+        return;
+    }
+    if (std::strcmp(label,
+                    "prime_ideal.find_monogenic_generator.screen_rejected") ==
+        0) {
+        ++counter->rejected;
+    }
+    if (std::strcmp(label,
+                    "prime_ideal.find_monogenic_generator.screen_passed") ==
+        0) {
+        ++counter->passed;
+    }
+}
+
+int test_monogenic_generator_screen() {
+    const auto run = [](const std::vector<slong>& low_to_high,
+                        slong rational_prime, bool expect_generator) {
+        sflint::FmpqPoly polynomial;
+        poly_from_coefficients(polynomial, low_to_high);
+        silex::NumberField field;
+        silex::Order equation = order_by_polynomial(field, polynomial);
+        silex::Order order(field);
+        assert(order.maximal_order(equation));
+        silex::Order reference(field);
+        assert(reference.maximal_order(equation));
+
+        silex::DiagnosticsContext diagnostics;
+        silex::diagnostics_context_init(diagnostics);
+        MonogenicScreenCounter counter;
+        silex::diagnostics_set_profiling(
+                diagnostics, true,
+                silex::diagnostics_module_bit(
+                        silex::DiagnosticsModule::prime_ideal),
+                monogenic_screen_callback, &counter);
+
+        sflint::Fmpz p;
+        assert(set_fmpz_si(p, rational_prime));
+        silex::PrimeIdealList primes;
+        assert(silex::decompose_prime(primes, order, sflint::FmpzConstRef(p),
+                                      0, &diagnostics));
+        silex::PrimeIdealList expected;
+        assert(silex::decompose_prime(expected, reference,
+                                      sflint::FmpzConstRef(p)));
+        assert(published_residue_degrees(primes) ==
+               published_residue_degrees(expected));
+        // A complete search without a generator is recorded; one that finds
+        // a generator records nothing.
+        assert(silex::detail::OrderAccess::monogenic_generator_absent(order) ==
+               !expect_generator);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+        assert(counter.rejected >= 1);
+        assert(counter.passed == (expect_generator ? 1 : 0));
+#else
+        (void)counter;
+#endif
+    };
+
+    run({238831, -228566, -128567, 146666, -15113, -13352, 2746, 334, -97,
+         -2, 1},
+        43, false);
+    run({54043, 3179, -102, 1}, 17, true);
+    return 0;
+}
+
 int test_monogenic_generator_failure_memo() {
     sflint::FmpqPoly polynomial;
     poly_from_coefficients(polynomial,
@@ -7076,6 +7160,7 @@ int main(int argc, char** argv) {
     assert(test_index_divisor_cache_inert_principal() == 0);
     assert(test_residue_degrees_cyclotomic_real_q10_c11() == 0);
     assert(test_monogenic_generator_failure_memo() == 0);
+    assert(test_monogenic_generator_screen() == 0);
     assert(test_residue_degrees_basis_element_route() == 0);
     assert(test_basis_element_charpoly_cache() == 0);
     assert(test_ideal_build_failure_seam() == 0);

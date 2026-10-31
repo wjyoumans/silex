@@ -3016,12 +3016,146 @@ enum class MonogenicCandidate : unsigned char {
     failed,
 };
 
+// Word-size screen of the test in monogenic_candidate.  The powers
+// 1, beta, ..., beta^(n-1) are a basis of the order exactly when the integer
+// determinant of their order coordinates is +-1.  Reduction modulo a word
+// modulus m is a ring map, so the coordinates of the powers modulo m follow
+// from the multiplication table modulo m, and a determinant of +-1 is 1 or
+// m - 1 modulo m.  A candidate whose determinant modulo m is neither is
+// therefore not a generator: the screen never rejects a generator, and every
+// candidate it passes still goes through the exact check, so the candidates
+// that pass the exact check, and the generator the search returns, are those
+// of the exact check alone.  m is the prime 2^28 - 57: below 2^28, a product
+// of two residues is below 2^56, so the coordinates of a power add up to 255
+// such products in one word before reducing.
+static_assert(FLINT_BITS == 64);
+constexpr ulong kMonogenicScreenModulus = (UWORD(1) << 28) - 57;
+constexpr slong kMonogenicScreenTermsPerReduction = 255;
+
+class MonogenicScreen {
+public:
+    explicit MonogenicScreen(slong n) noexcept
+        : table_(n * n, n, kMonogenicScreenModulus),
+          multiplication_(n, n, kMonogenicScreenModulus),
+          powers_(n, n, kMonogenicScreenModulus),
+          lu_(n, n, kMonogenicScreenModulus),
+          permutation_(static_cast<std::size_t>(n)) {
+    }
+
+    // Reduces the multiplication table of `order` (row i * n + j: the
+    // coordinates of b_i * b_j) modulo m and stores the coordinates of 1 as
+    // the first power, which is the same for every candidate.
+    bool init(const Order& order,
+              const flint::FmpzMat& multiplication_table) noexcept {
+        const slong n = order.degree();
+        flint::FmpzVec one(n);
+        if (!order_one_coords(one, order)) {
+            return false;
+        }
+        fmpz_mat_get_nmod_mat(table_.raw(), multiplication_table.raw());
+        const nmod_t mod = powers_.raw()->mod;
+        for (slong j = 0; j < n; ++j) {
+            nmod_mat_entry(powers_.raw(), 0, j) =
+                    fmpz_get_nmod(one.data() + j, mod);
+        }
+        return true;
+    }
+
+    // False when the powers of the element with order coordinates
+    // `candidate` are not a basis of the order; true when they may be.
+    bool may_generate(const flint::FmpzVec& candidate) noexcept {
+        const slong n = candidate.length();
+        const nmod_t mod = powers_.raw()->mod;
+
+        // Row i of multiplication_ is the coordinates of b_i * beta, the sum
+        // over j of candidate_j times table row i * n + j.
+        nmod_mat_zero(multiplication_.raw());
+        for (slong j = 0; j < n; ++j) {
+            const ulong c = fmpz_get_nmod(candidate.data() + j, mod);
+            if (c == 0) {
+                continue;
+            }
+            for (slong i = 0; i < n; ++i) {
+                ulong* out = nmod_mat_entry_ptr(multiplication_.raw(), i, 0);
+                const ulong* row = nmod_mat_entry_ptr(table_.raw(), i * n + j,
+                                                      0);
+                if (c == 1) {
+                    for (slong k = 0; k < n; ++k) {
+                        out[k] = nmod_add(out[k], row[k], mod);
+                    }
+                } else if (c == mod.n - 1) {
+                    for (slong k = 0; k < n; ++k) {
+                        out[k] = nmod_sub(out[k], row[k], mod);
+                    }
+                } else {
+                    for (slong k = 0; k < n; ++k) {
+                        out[k] = nmod_addmul(out[k], c, row[k], mod);
+                    }
+                }
+            }
+        }
+
+        // Row r of powers_ is beta^r = beta^(r-1) * beta: coordinate k is
+        // the sum over i of coordinate i of beta^(r-1) times entry (i, k) of
+        // multiplication_.  This is order_coords_mul(beta^r, beta^(r-1),
+        // candidate) modulo m.
+        for (slong r = 1; r < n; ++r) {
+            ulong* out = nmod_mat_entry_ptr(powers_.raw(), r, 0);
+            const ulong* previous = nmod_mat_entry_ptr(powers_.raw(), r - 1, 0);
+            for (slong k = 0; k < n; ++k) {
+                ulong sum = 0;
+                slong terms = 0;
+                for (slong i = 0; i < n; ++i) {
+                    sum += previous[i] *
+                           nmod_mat_entry(multiplication_.raw(), i, k);
+                    if (++terms == kMonogenicScreenTermsPerReduction) {
+                        NMOD_RED(sum, sum, mod);
+                        terms = 0;
+                    }
+                }
+                NMOD_RED(out[k], sum, mod);
+            }
+        }
+
+        // LU = P powers_ with L unit lower triangular, so the determinant is
+        // +- the product of the pivots, and 0 when nmod_mat_lu finds the
+        // matrix rank-deficient (m is prime, as nmod_mat_lu requires).
+        nmod_mat_set(lu_.raw(), powers_.raw());
+        if (nmod_mat_lu(permutation_.data(), lu_.raw(), 1) < n) {
+            return false;
+        }
+        ulong pivots = 1;
+        for (slong i = 0; i < n; ++i) {
+            pivots = nmod_mul(pivots, nmod_mat_entry(lu_.raw(), i, i), mod);
+        }
+        return pivots == 1 || pivots == mod.n - 1;
+    }
+
+private:
+    flint::NmodMat table_;
+    flint::NmodMat multiplication_;
+    flint::NmodMat powers_;
+    flint::NmodMat lu_;
+    std::vector<slong> permutation_;
+};
+
 MonogenicCandidate monogenic_candidate(
         flint::FmpzPoly& chi,
         Element& beta,
         const Order& order,
         const flint::FmpzVec& candidate,
-        const flint::FmpzMat& multiplication_table) noexcept {
+        const flint::FmpzMat& multiplication_table,
+        MonogenicScreen& screen,
+        const DiagnosticsContext* diagnostics) noexcept {
+    if (!screen.may_generate(candidate)) {
+        SILEX_PRIME_IDEAL_PROFILE_EVENT(
+                diagnostics,
+                "prime_ideal.find_monogenic_generator.screen_rejected");
+        return MonogenicCandidate::not_generator;
+    }
+    SILEX_PRIME_IDEAL_PROFILE_EVENT(
+            diagnostics, "prime_ideal.find_monogenic_generator.screen_passed");
+
     const slong n = order.degree();
     flint::FmpzMat powers(n, n);
     flint::FmpzMat multiplication_by_beta(n, n);
@@ -3088,11 +3222,17 @@ bool find_monogenic_generator(flint::FmpzPoly& chi,
     if (!build_multiplication_table(multiplication_table, order)) {
         return false;
     }
+    // A failure here would fail every candidate, which records nothing.
+    MonogenicScreen screen(n);
+    if (!screen.init(order, multiplication_table)) {
+        return false;
+    }
 
     bool complete = true;
     const auto try_candidate = [&]() noexcept {
-        const MonogenicCandidate result = monogenic_candidate(
-                chi, beta, order, candidate, multiplication_table);
+        const MonogenicCandidate result =
+                monogenic_candidate(chi, beta, order, candidate,
+                                    multiplication_table, screen, diagnostics);
         if (result == MonogenicCandidate::failed) {
             complete = false;
         }
