@@ -605,7 +605,14 @@ bool analytic_index_bound_for_validation(
     // default route would compute to.  A bound from it is a bound from a
     // GRH enclosure of hR, as above.  Where it gives no bound, the default
     // route's value is computed and decides instead, so every failure still
-    // comes from that value.
+    // comes from that value.  The first pass of the loop repeats the coarse
+    // outcome exactly (the coarse index-one outcome calls
+    // validation_index_bound_from_product on the same value at the same
+    // precision with the same flag), so a decline happens only after the
+    // coarse value gave no bound, and the second pass is main's path: the
+    // default route's value.  A degree-two request whose default route
+    // would have failed numerically can now get its bound from the coarse
+    // enclosure; this is the only change in which requests succeed.
     for (;;) {
         {
             SILEX_PROFILE_SCOPE(

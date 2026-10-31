@@ -1301,6 +1301,12 @@ bool check_grh_cubic_default_value_unchanged(
                        plain_audit.error_bound.raw()) != 0;
 }
 
+bool error_bound_below_quarter(const sflint::Arb& error_bound) noexcept {
+    sflint::Arb quarter;
+    sflint::arb_set_d(quarter, 0.25);
+    return sflint::arb_lt(error_bound, quarter);
+}
+
 // The real quadratic field of x^2 - x - 2500000001 (D = 10000000005) has
 // a coarse cutoff of 3168, but the coarse value does not show index one at
 // the first test.  The refined value is tried there and does not decide: no
@@ -1330,12 +1336,19 @@ bool check_grh_transaction_records_reused_coarse_audit(
         ulong refined_denominator,
         ulong expected_default_cutoff,
         ulong expected_validation_cutoff,
+        slong expected_coarse_work_precision,
         bool disable_initial_pair_test) noexcept {
     const silex::Order& order = setup.maximal_order;
     silex::detail::AnalyticClassRegulatorCache cache;
+    // The coarse audit's work precision is pinned directly, and its error
+    // bound must lie below 1/4 (the release-note numbers: 64 and 0.24959
+    // for D = 1000000000009).
     if (!cache.ensure_index_one(order, 128) ||
         cache.value_bf_audit() == nullptr ||
         cache.value_bf_audit()->cutoff != coarse_cutoff ||
+        cache.value_bf_audit()->work_precision !=
+                expected_coarse_work_precision ||
+        !error_bound_below_quarter(cache.value_bf_audit()->error_bound) ||
         cache.value_reuses_index_one()) {
         return false;
     }
@@ -2569,11 +2582,11 @@ int main() {
                    !check_grh_transaction_records_reused_coarse_audit(
                            setup_from_coefficients(x2_minus_x_minus_2500000001,
                                                    2),
-                           3168, 14, 20007, 3177, true) ||
+                           3168, 14, 20007, 3177, 64, true) ||
                    !check_grh_transaction_records_reused_coarse_audit(
                            setup_from_coefficients(
                                    x2_minus_x_minus_250000000002, 2),
-                           3465, 14, 20007, 3852, false) ||
+                           3465, 14, 20007, 3852, 64, false) ||
                    !check_index_one_target_unreachable(
                            setup_from_coefficients(x4_minus_7, 4), 12,
                            false) ||

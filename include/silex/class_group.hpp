@@ -387,17 +387,22 @@ public:
     // absolute error below 1/q, q = max(8, 2B) for the coarse bound B) when
     // its enclosure of the index holds the single integer one; otherwise
     // (no cutoff up to 20007, or neither value decides) the default zeta
-    // route, which recomputes the value.  In degree two that value is the
+    // route, which outside degree two recomputes the value.  In degree two that value is the
     // coarse index-one value itself when one was computed at the same
     // precision and gives an index bound (its audit is then the coarse
     // one), and otherwise takes the Clgp.jl validation target: its
     // Theorem 1 error bound is below 0.6931/2 - 2^-20 at the least such
     // cutoff up to 20007 (when none is, the precision-target route of the
-    // other degrees).  Such coarse
-    // and refined values are then discarded, so a field can pay up to part of one or two extra
-    // analytic evaluations.  A field whose default
-    // route fails can be accepted when the coarse value shows index one.  Its error bound need not meet the target for the requested
-    // precision (unlike `try_certify_class_unit_with_zeta_bf`).
+    // other degrees).  Outside degree two such coarse and refined values are
+    // then discarded, so a field can pay up to part of one or two extra
+    // analytic evaluations; in degree two the reused coarse value is not
+    // discarded or recomputed.  A field whose default route fails can be
+    // accepted when the coarse value shows index one or, in degree two,
+    // gives the index bound: there a numerical failure of the default
+    // route's value is served by the coarse Theorem 7 enclosure, and every
+    // remaining failure still comes from the default route's value, which
+    // is computed after the coarse value declines.  Its error bound need
+    // not meet the target for the requested precision (unlike `try_certify_class_unit_with_zeta_bf`).
     ProofState zeta_bf_proof_status() const noexcept;
     bool zeta_bf_proof_record(ulong& cutoff,
                               ulong& max_cutoff,

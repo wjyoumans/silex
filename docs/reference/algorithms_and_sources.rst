@@ -2922,7 +2922,9 @@ needs only an upper bound.  Hecke ``_validate_class_unit_group`` likewise
 feeds its ``idx < 20`` test from a residue at tolerance ``log(2)/2``, which
 is coarser than the 1/4 used here.  Only a coarse enclosure with no integer,
 non-finite ends, or failed GRH prerequisites, or ``B`` at least ``2^19``,
-reaches the next step: with coarse
+reaches the next step (in degree two the default value that decides after
+the refined step is the same coarse value, with the same bound, so the
+default route's value is computed only if the coarse value gave no bound): with coarse
 index bound ``B``, the validation index bound tries a refined value of
 the same route, whose Theorem 7 bound is below ``1/q - 2^-20`` with
 ``q = max(8, 2B)``, under the same rule, and only then when ``B`` is below
@@ -2960,8 +2962,10 @@ request's precision, the default value is that coarse value instead of a
 second evaluation: its Theorem 7 error bound plus numerical radius is
 below ``1/4``, inside the validation target ``0.6931/2``, and it encloses
 ``hR`` under GRH like the Theorem 1 value.  Where the coarse value gives
-no index bound, the validation-target value is computed and decides, so
-every failure still comes from that value.  The recorded audit is then the
+no index bound, the default route's value is computed and decides, so
+every remaining failure still comes from that value; a degree-two request
+whose default route would have failed numerically can now get its bound
+from the coarse enclosure, which meets the same validation target.  The recorded audit is then the
 coarse one; for ``D = 1000000000009`` it has cutoff 3465, error bound
 0.2496 and work precision 64.  The
 ``proven`` validation enclosure itself excludes degree two, where a

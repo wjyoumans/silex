@@ -174,8 +174,10 @@ Changed
   target (``2^-4`` at precision 128), which large real quadratic
   discriminants do not reach below the maximum cutoff 20007.  When no
   cutoff reaches the validation target the previous route is taken.  Where
-  the coarse value gives no index bound, the validation-target value is
-  computed and decides, so every failure still comes from it.  The
+  the coarse value gives no index bound, the default route's value is
+  computed and decides, so every remaining failure still comes from it;
+  in degree two a request whose default route would have failed
+  numerically can now get its index bound from the coarse enclosure.  The
   ``cutoff``, ``error_bound`` and ``work_precision`` fields of
   ``zeta_bf_proof_record()`` can change; when the coarse value is taken
   they are its cutoff, its Theorem 7 error bound and its work precision.
@@ -185,8 +187,8 @@ Changed
   ``work_precision`` 192 to 64; every other output field of every row,
   including class groups, units, regulators and statuses, is unchanged.
   Its cold class/unit instruction count falls 13.1% with the
-  validation-target cutoff (3852), and its class/unit transaction count a
-  further 4.6% when the coarse value is taken instead (``real_quadratic_d10000000005`` is unchanged, decided
+  validation-target cutoff (3852), and its class/unit transaction instruction
+  count falls a further 4.6% when the coarse value is taken instead (``real_quadratic_d10000000005`` is unchanged, decided
   by the coarse value at cutoff 3168).
 - The signature lower bound for the regulator, used by the proven unit-index
   bound, evaluates Zimmert's Satz 3 at each of its 15 fixed gamma values at
