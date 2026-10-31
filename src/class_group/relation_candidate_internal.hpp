@@ -284,7 +284,11 @@ bool norm_prefilter_prefers_arb_norm(const Order& order) noexcept;
 // (Cohen, GTM 138, Proposition 4.3.4: for monic T, Res(T, A) is the product
 // of A over the roots of T), and each weighted pair gives
 // x^2 + y^2 = 2 |sigma(alpha)|^2.  An algebraic integer has an integral
-// norm, so the unique integer of an enclosure is that norm.
+// norm, so the unique integer of an enclosure is that norm.  That alpha is
+// an algebraic integer is the caller's precondition: this helper takes raw
+// rows and coordinates, and the guarantee comes from the caller using an
+// Order's integer coordinates, since Order::set_basis accepts only a basis
+// whose lattice contains 1 and is closed under multiplication.
 void weighted_rows_unique_integral_norm(
         bool& unique,
         flint::FmpzRef out,

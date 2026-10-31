@@ -550,6 +550,43 @@ int test_arb_norm_matches_exact_norm() noexcept {
     return failures == before ? 0 : 1;
 }
 
+// One prefilter reused across a rebuild of the order's cached rows at a
+// higher precision recopies them (the copy is keyed on the source rows and
+// their precision) and still gives the exact norm.
+int test_copy_refreshes_after_row_rebuild() noexcept {
+    const int before = failures;
+    const silex::NumberField field =
+            field_from_coefficients(kArbFieldCoefficients, 9);
+    const silex::Order order = shifted_equation_order(field);
+    check(cache_minkowski_rows(order, 128), "Minkowski rows cached at 128");
+    relation_search::NormPrefilter prefilter;
+    enable_arb_route(prefilter, order);
+    sflint::FmpzMat coordinates(1, order.degree());
+    sflint::Fmpq expected;
+    sflint::Fmpz one;
+    fmpz_one(one.raw());
+    ulong state = 0x5eed1122;
+    random_coordinates(coordinates, state, 20);
+    bool handled = false;
+    relation_search::norm_prefilter_arb_coordinate_norm(
+            handled, prefilter, order, sflint::FmpzMatConstRef(coordinates),
+            sflint::FmpzConstRef(one), nullptr);
+    check(handled, "route handles the candidate at 128 bits");
+    const slong first_precision = prefilter.arb_norm.source_precision;
+    check(cache_minkowski_rows(order, 512), "Minkowski rows rebuilt at 512");
+    random_coordinates(coordinates, state, 20);
+    relation_search::norm_prefilter_arb_coordinate_norm(
+            handled, prefilter, order, sflint::FmpzMatConstRef(coordinates),
+            sflint::FmpzConstRef(one), nullptr);
+    check(handled, "route handles the candidate after the rebuild");
+    check(prefilter.arb_norm.source_precision > first_precision,
+          "copy refreshed to the higher source precision");
+    check(exact_norm(expected, order, coordinates), "exact norm");
+    check(fmpq_equal(prefilter.norm_scratch.raw(), expected.raw()) != 0,
+          "norm after the rebuild equals the exact norm");
+    return failures == before ? 0 : 1;
+}
+
 // An enclosure holding more than one integer is not accepted: the route
 // leaves the norm unset and the caller computes it exactly.
 int test_ambiguous_enclosure_falls_back() noexcept {
@@ -681,10 +718,11 @@ int main() {
     const int random_powers = test_random_high_powers_match_old_loop();
     const int arb_exact = test_arb_norm_matches_exact_norm();
     const int arb_ambiguous = test_ambiguous_enclosure_falls_back();
+    const int arb_refresh = test_copy_refreshes_after_row_rebuild();
     const int arb_threshold = test_below_threshold_takes_exact_norm();
     return screen != 0 || strip != 0 || powers != 0 || random_powers != 0 ||
                            arb_exact != 0 || arb_ambiguous != 0 ||
-                           arb_threshold != 0
+                           arb_refresh != 0 || arb_threshold != 0
                    ? 1
                    : 0;
 }
