@@ -1648,6 +1648,49 @@ start-precision change above.  The diagnostics profile labels of the route are
 ``double_rows_arb_fallback``, ``lll_reduction_reused``, and
 ``class_group.honesty_enumerate_witness.double_rows_arb_retry``.
 
+In degree 2 the ``proven`` honesty search first takes an exact integer route
+(``T2EnumerationGram::exact_quadratic``, ``t2_exact_quadratic_setup`` in
+``ideal_t2_enumeration.cpp``) instead of the Arb or double-row setup.  The
+witness ideals are integral ``Ideal`` objects of the order, so no denominator
+is involved.  The T2 form of a quadratic order is the integral Gram matrix
+``G_ij = Tr(b_i tau(b_j))`` of its basis, with ``tau`` the identity in the
+real case and complex conjugation in the imaginary case; it is formed from
+``Order::trace_matrix``, and the Gram of the ideal's HNF basis ``H`` is
+``H G_O H^T``, computed entry by entry in ``fmpz``.  The 2 by 2 form is then
+Gauss reduced with exact integers (Cohen, *A Course in Computational
+Algebraic Number Theory*, GTM 138, Alg. 1.3.14, and Alg. 5.4.2 for forms),
+giving ``|2b| <= a <= c`` for the reduced Gram ``[[a, b], [b, c]]``.  The
+reduction replaces the rounding-scale loop, the LLL, the pivot test and the
+precision retries; it needs no working precision.  PARI's
+``Fincke_Pohst_ideal`` instead runs LLL and ``gaussred_from_QR`` in
+floating-point reals, so this is a recorded deviation (see
+:doc:`../development/source_fidelity`).  The reduction only shortens the search;
+the enumerated vectors are still accepted only by the exact
+``factor_base_principal_witness`` check, so no proof rule changes.
+
+The exact route fails closed.  It is accepted only when
+
+#. the determinant of the Gram equals ``|disc(O)| N(I)^2``, ``a > 0`` and
+   ``a c - b^2 > 0``;
+#. the transform ``U`` of the reduction has ``|det U| = 1``;
+#. ``|2b| <= a <= c`` holds; and
+#. the reduced Gram equals the exact Gram of the rows ``U H``.
+
+It reports the data as unavailable, and the setup continues with the
+double-row route above, when a Gram entry or reduced-basis entry exceeds
+``2^53`` (the enumeration reads doubles), a check above fails, or the Gauss
+reduction reaches its step cap.  The step cap is not a failure because no
+bound on the number of reduction steps is proved for it.  If the enumeration
+of the exact data ends without a witness, the honesty search resets its
+counts and enumerates the ideal again with the double-row setup and its Arb
+retry, so every ideal for which that setup gives a witness still gives one.
+The diagnostics profile labels are
+``class_group.finite_enumeration_setup.exact_quadratic``,
+``exact_quadratic_unavailable`` and
+``class_group.honesty_enumerate_witness.exact_quadratic_retry``.  The selected
+basis, the order of candidates and the counts can differ from the double-row
+route's.
+
 Adjoining a dependent unit ``y`` to a full-rank unit group follows Hecke
 v0.38.6 ``src/NumFieldOrd/NfOrd/Unit/UnitGrpCtx.jl:_add_dependent_unit!`` and
 ``Unit/Relation.jl:_find_rational_relation!``.  Silex computes the

@@ -65,6 +65,22 @@ source-backed mathematics.
 Recorded intentional deviations
 -------------------------------
 
+The degree-2 ``proven`` honesty witness search forms the T2 setup of each
+witness ideal in exact integers: the integral trace-form Gram of the ideal's
+HNF basis, Gauss reduced with exact integer arithmetic (Cohen, GTM 138,
+Alg. 1.3.14 and, for forms, Alg. 5.4.2), instead of PARI
+``Fincke_Pohst_ideal``'s floating-point LLL and ``gaussred_from_QR`` at the
+field precision.  The witness search is not a completeness proof: every
+candidate must pass the exact ``factor_base_principal_witness`` check, and
+exhaustion is never a claim, so the reduction only orders and bounds the
+search.  The route fails closed (determinant, positivity, unimodularity,
+reduction-inequality and Gram-recomputation checks); on a failed check, an
+entry above ``2^53``, or the reduction step cap, and when its enumeration
+finds no witness, the previous double-row and Arb setup runs, so no ideal
+that had a witness loses it.  The selected basis, candidate order and counts
+can differ from the earlier setup's.  See
+:doc:`../reference/algorithms_and_sources`.
+
 Unit reduction applies approximate coefficients.  Hecke v0.38.6
 ``src/NumFieldOrd/NfOrd/Clgp/Map.jl:reduce_mod_units`` (lines 638-658) computes
 ``round_approx`` when exact rounding raises ``InexactError``, then doubles the

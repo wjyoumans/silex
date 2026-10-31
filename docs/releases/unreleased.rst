@@ -145,6 +145,21 @@ Added
 
 Changed
 -------
+- The ``proven`` honesty witness search forms the T2 setup of each degree-2
+  witness ideal with exact integer arithmetic (the integral trace-form Gram
+  of the HNF basis, Gauss reduced) instead of Arb rows, LLL and double rows,
+  and falls back to the previous setup when a check fails, an entry exceeds
+  ``2^53``, or the enumeration finds no witness.  Published class groups,
+  regulators and units are unchanged on 179 of the 184 benchmark rows
+  (proven); the other five (degree 32 to 40 cyclotomic fields) give no output
+  within 300 s with either build.
+  Instruction counts of the class and unit transaction (callgrind, ``proven``,
+  machine loaded): ``real_quadratic_d10000000005``
+  1,062,423,901 to 984,614,867 (-7.32%) and
+  ``imaginary_quadratic_d10000000799`` 543,350,052 to 499,900,859 (-8.00%).
+  The candidates enumerated change with the basis (26441 to 26415 and 12797
+  to 12700 on those two rows; factor attempts unchanged at 2515 and 2930).
+  Diagnostics counts and profile labels of the honesty search change.
 - The default ``hR`` of a ``grh`` class/unit request in degree two, used
   when the coarse and refined index-one values do not decide, takes the
   cutoff of the Hecke ``Clgp.jl`` validation target: the least cutoff whose
