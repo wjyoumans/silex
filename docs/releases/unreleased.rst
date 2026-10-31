@@ -3288,7 +3288,9 @@ Changed
   20 in every round, Silex defers the pass for every index and has no
   per-round unit-search measure.  The deferred pass stays pending while
   extension slices append relations; it runs only when an extension slice
-  fails or appends nothing, or before acceptance, and a failed extension
+  fails or appends nothing (and, when validation accepts index one on the
+  relations of the deferral, it ends without running; see below), and a
+  failed extension
   with a deferred pass runs that pass and continues when it appended
   relations.  Class groups, unit groups,
   regulators and proof labels are unchanged on the class/unit benchmark
@@ -3297,9 +3299,10 @@ Changed
   ``simplest_cubic_a0`` (85 relations instead of 84: the saturation relation
   is not added and two more random-product relations are used; same class
   group and units).
-  When validation reaches index one with no relation appended since a
-  deferred pass, that pass runs before acceptance, so
-  ``relation_saturation_status()`` and its per-ell records are as before.
+  When validation accepts index one with no relation appended since a
+  deferred pass, that pass ends without running (see the next entry), so
+  ``relation_saturation_status()`` and its per-ell records stay as they were
+  at the deferral.
   On ``simplest_cubic_a0`` the extension relation reaches index one before
   the pass runs, and the status is ``not_checked`` instead of ``verified``.
   ``proven`` requests are unchanged.  Outputs, statuses and proof labels are
@@ -3308,6 +3311,22 @@ Changed
   compared); instruction counts fall by 25.6% on
   ``lmfdb_8_8_73116160000_2``.  With a user-set ``max_relations`` the
   deferred pass may not run before the relation budget is exhausted.
+
+- Under ``grh``, when class/unit validation accepts index one on the same
+  relations that a pending deferred class-relation saturation pass recorded
+  (no relation appended since), that pass now ends without running.  At
+  acceptance the index bound is at most one, so the pass has nothing to find
+  under the generation hypothesis that the ``grh`` acceptance already
+  assumes, and ``grh`` acceptance does not read the status it would leave.
+  ``relation_saturation_status()`` reads ``not_checked`` instead of
+  ``unavailable`` on such rows; on the class/unit benchmark corpus only
+  ``real_quadratic_d1000000000009`` changed, and its other outputs are
+  unchanged.  Cold transaction instructions on that row fall by about 8.1%
+  (instruction counts, no wall-clock timing).  Behavior change: such a run
+  now publishes its ``grh``-conditional result where an internal failure of
+  the skipped pass (for example an undecided square test in degree 10 or
+  more) would previously have ended it with ``class_saturation_failed``.
+  The pass is no input to the label, and ``proven`` requests are unchanged.
 
 - Unit-basis reduction of the stored units no longer lets their factored
   form grow without bound.  When a transform would give the stored units more

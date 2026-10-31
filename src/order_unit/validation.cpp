@@ -936,8 +936,8 @@ bool saturate_candidate_class_relations_with_units(
     // RelationSaturationMemo::defer_until_extension_stalls).  While the
     // deferral is pending every bounded pass is deferred; the pending pass
     // runs only through run_deferred_class_relation_saturation, when an
-    // extension slice fails or appends nothing, or before acceptance on the
-    // relations of the last deferral.
+    // extension slice fails or appends nothing.  A grh acceptance at index
+    // one on the relations of the last deferral ends the pass unrun.
     //
     // A stall alone (an extension slice that left the index bound at or
     // above the deferred bound) does not run the pass: that slice appended

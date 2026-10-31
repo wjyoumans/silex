@@ -3826,7 +3826,8 @@ deferred pass returns at once, so it may never run before the search reports
 that its relation budget is exhausted; the default limit is unaffected.  When validation reaches index one on the same relations
 as a deferred pass (no relation appended since, for example after unit
 refinement alone), the deferred pass ends without running: the accepted
-index-one bound on those relations leaves it nothing to find, and ``grh``
+index-one bound on those relations leaves it nothing to find under the
+generation bound that acceptance assumes (GRH for ``grh``), and ``grh``
 acceptance does not read the status it would leave.  ``relation_saturation_status()``
 and the per-ell records then stay as they were at the deferral.  When an extension slice appends
 relations, the status is ``not_checked`` until a later pass, as after any
