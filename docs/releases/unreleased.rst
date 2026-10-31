@@ -4147,6 +4147,24 @@ Changed
   ``imaginary_quadratic_d10000000799`` is 0.03% higher (1.26708e9 to
   1.26741e9).  No timing has been measured.
 
+- The ``proven`` analytic finish first checks the regulator product of a
+  subset of the relations: relations independent modulo a word-size prime
+  plus ``unit_rank + 12`` others.  Only a ``finished`` subset decision is
+  taken; otherwise the full check runs as before.  The subset is tried on the
+  first finish check of a relation search and after a full check that did not
+  report a relation defect.  Acceptance is analytic, with no exact index
+  check.  Under the assumptions the full check already needs to conclude
+  index one, the subset check stops at the same relation count as the full
+  check, possibly at a lower finish precision, since the full check might
+  accept only after a precision retry; outside them (an analytic ``hR``
+  estimate off by more than its assumed accuracy, or a factor base that does
+  not generate) the two can stop at different relation counts.  See "Class
+  groups and order units" in the algorithms and sources reference.
+  ``proven`` labels still come from the downstream proofs; on the tested
+  proven and ``grh`` corpora outputs are identical.  ``grh`` computations do
+  not use it.  Cold proven Ir: ``real_quadratic_d1000000000009`` -37%,
+  ``real_quadratic_d10000000005`` -5.7%, ``pure_x12_plus_7`` unchanged.
+
 Fixed
 -----
 
