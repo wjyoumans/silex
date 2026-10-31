@@ -145,6 +145,28 @@ Added
 
 Changed
 -------
+- The order multiplication table (``Order::multiplication_table``, the
+  cached table that prime decomposition reads, and the table
+  ``Order::p_radical`` uses) is built by exact integer arithmetic when the field polynomial is monic in ``Z[x]``
+  and the degree exceeds 2: the basis is written as integer rows over row
+  denominators and its inverse as an integer matrix over one denominator,
+  the products of basis rows are reduced modulo the polynomial in ``Z[x]``,
+  all ``n(n+1)/2`` products are mapped to coordinates by one integer matrix
+  product, and each coordinate is divided exactly by the combined
+  denominator.  It replaces a field multiplication and a rational
+  row-times-matrix product per entry, which remain in use for other field
+  polynomials and for degrees 1 and 2.  Tables are the same integers as
+  before; a basis that is not closed under multiplication still fails
+  without changing the output.  ``grh`` outputs are identical on the 184
+  ``grh`` corpus and fixture rows, and ``proven`` outputs on the 177 of
+  them that finish within 60 s (the other seven do not).  Callgrind
+  instruction counts of the class/unit transaction, ``grh`` mode (no
+  timing), over the 184 rows: 2.98% fewer in total (3.1249e10 to
+  3.0317e10), for example ``cyclotomic_72_phi24`` 7.1% fewer and
+  ``cyclotomic_35_phi24`` 6.9% fewer.  No row is slower by more than 0.5%;
+  the largest increase is 0.16% on the 2.6e5-instruction
+  ``degree_one_proven``.
+
 - The ``grh`` small-field base (degree 2 to 8) is floored at the proven
   generation requirement only when that requirement is at most the
   minimum-size bound.  When it is larger, neither base reaches it, so both

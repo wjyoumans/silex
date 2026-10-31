@@ -1543,6 +1543,218 @@ int test_p_radical_power_word_and_fmpz_paths() {
     flint_rand_clear(state);
     return 0;
 }
+
+// The table Order caches (automatic route) and the integer construction
+// against the reference construction kept for this comparison, on the basis
+// of `order`.  `integer_applies` says whether the field polynomial is monic
+// integral, so that the integer route builds a table instead of failing.
+bool table_routes_agree(silex::Order& order, bool integer_applies) noexcept {
+    using Route = silex::detail::MultiplicationTableRoute;
+    const silex::NumberField* field = order.parent();
+    const slong n = order.degree();
+    if (field == nullptr || n < 1) {
+        return false;
+    }
+    sflint::FmpqMat basis(n, n);
+    sflint::FmpqMat inverse(n, n);
+    if (!order.get_basis(sflint::FmpqMatRef(basis)) ||
+        fmpq_mat_inv(inverse.raw(), basis.raw()) == 0) {
+        return false;
+    }
+    sflint::FmpzMat reference(0, 0);
+    sflint::FmpzMat automatic(0, 0);
+    sflint::FmpzMat integer(0, 0);
+    if (!silex::detail::order_multiplication_table_by_route(
+                reference, basis, inverse, *field, Route::reference) ||
+        !silex::detail::order_multiplication_table_by_route(
+                automatic, basis, inverse, *field, Route::automatic) ||
+        fmpz_mat_nrows(reference.raw()) != n * n ||
+        fmpz_mat_ncols(reference.raw()) != n ||
+        fmpz_mat_equal(reference.raw(), automatic.raw()) == 0) {
+        return false;
+    }
+    const bool integer_built = silex::detail::order_multiplication_table_by_route(
+            integer, basis, inverse, *field, Route::integer);
+    if (integer_built != integer_applies ||
+        (integer_built &&
+         fmpz_mat_equal(reference.raw(), integer.raw()) == 0)) {
+        return false;
+    }
+    const sflint::FmpzMat* cached =
+            silex::detail::OrderAccess::multiplication_table(order);
+    return cached != nullptr &&
+           fmpz_mat_equal(reference.raw(), cached->raw()) != 0;
+}
+
+// Replaces `basis` by U * basis for a random unimodular U, a dense basis of
+// the same lattice.
+void scramble_basis(sflint::FmpqMat& basis, flint_rand_t state) noexcept {
+    const slong n = fmpq_mat_nrows(basis.raw());
+    if (n < 2) {
+        return;
+    }
+    sflint::Fmpq scaled;
+    for (slong step = 0; step < 3 * n; ++step) {
+        const slong target = static_cast<slong>(n_randint(state, n));
+        slong source = static_cast<slong>(n_randint(state, n - 1));
+        if (source >= target) {
+            ++source;
+        }
+        const slong factor = static_cast<slong>(n_randint(state, 5)) - 2;
+        for (slong k = 0; k < n; ++k) {
+            fmpq_mul_si(scaled.raw(), fmpq_mat_entry(basis.raw(), source, k),
+                        factor);
+            fmpq_add(fmpq_mat_entry(basis.raw(), target, k),
+                     fmpq_mat_entry(basis.raw(), target, k), scaled.raw());
+        }
+    }
+}
+
+int test_integer_table_matches_reference() {
+    flint_rand_t state;
+    flint_rand_init(state);
+
+    for (slong n = 1; n <= 40; ++n) {
+        // x^n - 2 * 3^n, Eisenstein at 2; theta / 3 = 2^(1/n) is integral.
+        sflint::FmpqPoly polynomial;
+        sflint::Fmpz constant;
+        fmpz_ui_pow_ui(constant.raw(), 3, static_cast<ulong>(n));
+        fmpz_mul_si(constant.raw(), constant.raw(), -2);
+        fmpq_poly_set_coeff_fmpz(polynomial.raw(), 0, constant.raw());
+        fmpq_poly_set_coeff_si(polynomial.raw(), n, 1);
+        silex::NumberField field = field_by_polynomial(polynomial);
+
+        silex::Order equation = silex::test::equation_order(field);
+        assert(table_routes_agree(equation, true));
+
+        // Z + 2 Z[theta]: not maximal, integral basis rows.
+        sflint::FmpqMat basis(n, n);
+        for (slong k = 0; k < n; ++k) {
+            mat_entry_si(basis, k, k, k == 0 ? 1 : 2);
+        }
+        silex::Order sub(field);
+        assert(sub.set_basis(sflint::FmpqMatConstRef(basis)));
+        assert(table_routes_agree(sub, true));
+        scramble_basis(basis, state);
+        silex::Order dense_sub(field);
+        assert(dense_sub.set_basis(sflint::FmpqMatConstRef(basis)));
+        assert(table_routes_agree(dense_sub, true));
+
+        // Z[theta / 3]: basis rows theta^k / 3^k with growing denominators,
+        // then a dense basis of it with a non-integral inverse.
+        fmpq_mat_zero(basis.raw());
+        sflint::Fmpz den;
+        for (slong k = 0; k < n; ++k) {
+            fmpz_ui_pow_ui(den.raw(), 3, static_cast<ulong>(k));
+            fmpz_one(fmpq_mat_entry_num(basis.raw(), k, k));
+            fmpz_set(fmpq_mat_entry_den(basis.raw(), k, k), den.raw());
+        }
+        silex::Order over(field);
+        assert(over.set_basis(sflint::FmpqMatConstRef(basis)));
+        assert(table_routes_agree(over, true));
+        scramble_basis(basis, state);
+        silex::Order dense_over(field);
+        assert(dense_over.set_basis(sflint::FmpqMatConstRef(basis)));
+        assert(table_routes_agree(dense_over, true));
+    }
+
+    // Maximal orders that are not equation orders.
+    for (slong n = 3; n <= 12; ++n) {
+        // x^n - 12 * 5^n: theta / 5 is integral and 12 is not squarefree.
+        sflint::FmpqPoly polynomial;
+        sflint::Fmpz constant;
+        fmpz_ui_pow_ui(constant.raw(), 5, static_cast<ulong>(n));
+        fmpz_mul_si(constant.raw(), constant.raw(), -12);
+        fmpq_poly_set_coeff_fmpz(polynomial.raw(), 0, constant.raw());
+        fmpq_poly_set_coeff_si(polynomial.raw(), n, 1);
+        silex::NumberField field = field_by_polynomial(polynomial);
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(silex::test::equation_order(field)));
+        assert(!maximal.is_equation_order());
+        assert(table_routes_agree(maximal, true));
+    }
+
+    flint_rand_clear(state);
+    return 0;
+}
+
+int test_integer_table_falls_back_without_monic_integral_polynomial() {
+    // 2x^4 - 1 (not monic) and x^4 - 1/2 (monic, not integral): both define
+    // Q(2^(-1/4)), and 2 theta is a root of x^4 - 8, so Z[2 theta] has basis
+    // rows 2^k theta^k.  The integer route does not apply; Order uses the
+    // reference.
+    for (int variant = 0; variant < 2; ++variant) {
+        sflint::FmpqPoly polynomial;
+        if (variant == 0) {
+            fmpq_poly_set_coeff_si(polynomial.raw(), 4, 2);
+            fmpq_poly_set_coeff_si(polynomial.raw(), 0, -1);
+        } else {
+            sflint::Fmpq half;
+            fmpq_set_si(half.raw(), -1, 2);
+            fmpq_poly_set_coeff_si(polynomial.raw(), 4, 1);
+            fmpq_poly_set_coeff_fmpq(polynomial.raw(), 0, half.raw());
+        }
+        silex::NumberField field = field_by_polynomial(polynomial);
+        sflint::FmpqMat basis(4, 4);
+        for (slong k = 0; k < 4; ++k) {
+            mat_entry_si(basis, k, k, slong{1} << k);
+        }
+        silex::Order order(field);
+        assert(order.set_basis(sflint::FmpqMatConstRef(basis)));
+        assert(table_routes_agree(order, false));
+        assert(table_matches_basis_products(order));
+    }
+    return 0;
+}
+
+int test_non_integral_table_fails_on_every_route() {
+    using Route = silex::detail::MultiplicationTableRoute;
+    // Rows 1, theta / 2, theta^2 in Q(2^(1/3)) do not span a ring:
+    // (theta / 2)^2 = theta^2 / 4.  Every route fails and leaves the output
+    // as it was.
+    sflint::FmpqPoly polynomial;
+    poly_x3_minus(polynomial, 2);
+    silex::NumberField field = field_by_polynomial(polynomial);
+    sflint::FmpqMat basis(3, 3);
+    mat_entry_si(basis, 0, 0, 1);
+    mat_entry_frac_si(basis, 1, 1, 1, 2);
+    mat_entry_si(basis, 2, 2, 1);
+    sflint::FmpqMat inverse(3, 3);
+    assert(fmpq_mat_inv(inverse.raw(), basis.raw()) != 0);
+    const Route routes[] = {Route::automatic, Route::reference,
+                            Route::integer};
+    for (Route route : routes) {
+        sflint::FmpzMat out(2, 2);
+        fmpz_set_si(fmpz_mat_entry(out.raw(), 1, 1), 7);
+        assert(!silex::detail::order_multiplication_table_by_route(
+                out, basis, inverse, field, route));
+        assert(fmpz_mat_nrows(out.raw()) == 2 &&
+               fmpz_mat_ncols(out.raw()) == 2);
+        assert(fmpz_mat_entry_is_si(out, 1, 1, 7));
+    }
+
+    // The same failure on a dense basis of a degree 5 lattice, where the
+    // first non-integral coordinate is met only after integral ones.
+    sflint::FmpqPoly quintic;
+    sflint::fmpq_poly_set_coeff_si(quintic, 5, 1);
+    sflint::fmpq_poly_set_coeff_si(quintic, 0, -3);
+    silex::NumberField quintic_field = field_by_polynomial(quintic);
+    sflint::FmpqMat wide(5, 5);
+    for (slong k = 0; k < 5; ++k) {
+        mat_entry_si(wide, k, k, 1);
+    }
+    mat_entry_frac_si(wide, 4, 4, 1, 3);
+    mat_entry_si(wide, 4, 1, 1);
+    sflint::FmpqMat wide_inverse(5, 5);
+    assert(fmpq_mat_inv(wide_inverse.raw(), wide.raw()) != 0);
+    for (Route route : routes) {
+        sflint::FmpzMat out(1, 1);
+        assert(!silex::detail::order_multiplication_table_by_route(
+                out, wide, wide_inverse, quintic_field, route));
+        assert(fmpz_mat_nrows(out.raw()) == 1);
+    }
+    return 0;
+}
 }  // namespace
 
 int main() {
@@ -1567,5 +1779,9 @@ int main() {
     assert(test_maximal_order_table_matches_basis_products() == 0);
     assert(test_cached_multiplication_table_view() == 0);
     assert(test_p_radical_power_word_and_fmpz_paths() == 0);
+    assert(test_integer_table_matches_reference() == 0);
+    assert(test_integer_table_falls_back_without_monic_integral_polynomial() ==
+           0);
+    assert(test_non_integral_table_fails_on_every_route() == 0);
     return 0;
 }

@@ -9,6 +9,7 @@
 #include <flint/fmpz_mod_poly.h>
 #include <flint/fmpz_mod_poly_factor.h>
 #include <flint/fmpz_poly.h>
+#include <flint/fmpz_vec.h>
 #include <flint/nf_elem.h>
 #include <flint/nmod.h>
 
@@ -312,11 +313,19 @@ bool order_one_mod_vec(flint::FmpzVec& one,
     return true;
 }
 
-bool multiplication_table_from_basis(flint::FmpzMat& out,
-                                     const fmpq_mat_t basis,
-                                     const fmpq_mat_t basis_inv,
-                                     const nf_struct* field,
-                                     slong degree) noexcept {
+// Multiplication table of the lattice with power-basis rows `basis` (inverse
+// `basis_inv`): row i * degree + j holds the coordinates of w_i * w_j.  Each
+// product is formed in the field with nf_elem_mul and mapped to coordinates
+// with one rational row-times-matrix product.  Fails, leaving `out`
+// unchanged, when some product has non-integral coordinates.  Works for any
+// field polynomial; multiplication_table_integer below is the faster exact
+// construction used when the polynomial is monic integral, and this routine
+// is kept as its fallback and as the reference the tests compare it with.
+bool multiplication_table_reference(flint::FmpzMat& out,
+                                    const fmpq_mat_t basis,
+                                    const fmpq_mat_t basis_inv,
+                                    const nf_struct* field,
+                                    slong degree) noexcept {
     flint::NfElemVec elems(degree, field);
     if (degree > 0 && elems.data() == nullptr) {
         return false;
@@ -353,6 +362,160 @@ bool multiplication_table_from_basis(flint::FmpzMat& out,
 
     out.swap(table);
     return true;
+}
+
+enum class IntegerTableResult { built, not_integral, not_applicable };
+
+// The same table as multiplication_table_reference, by exact integer
+// arithmetic, for a field polynomial f that is monic in Z[x] of degree n.
+// Write the basis as rows A_i / d_i (A_i integral, d_i > 0) and basis_inv as
+// B / e (B integral, e > 0).  Then w_i * w_j = (A_i * A_j mod f) / (d_i d_j),
+// the remainder taken in Z[x] (f is monic), and its coordinates are
+// (A_i * A_j mod f) B / (d_i d_j e).  All n(n+1)/2 products i <= j are
+// multiplied by B in one integer matrix product and each entry is divided
+// exactly by d_i d_j e; a nonzero remainder is a non-integral coordinate, the
+// case in which the reference fails.  The entries are therefore the same
+// integers the reference computes.  Returns not_applicable, leaving `out`
+// unchanged, when f is not monic integral of degree n.
+IntegerTableResult multiplication_table_integer(flint::FmpzMat& out,
+                                                const fmpq_mat_t basis,
+                                                const fmpq_mat_t basis_inv,
+                                                const nf_struct* field,
+                                                slong n) noexcept {
+    const fmpq_poly_struct* field_poly = field->pol;
+    if (n < 1 || fmpq_poly_degree(field_poly) != n ||
+        !fmpz_is_one(fmpq_poly_denref(field_poly)) ||
+        !fmpz_is_one(fmpq_poly_numref(field_poly) + n)) {
+        return IntegerTableResult::not_applicable;
+    }
+    const fmpz* f = fmpq_poly_numref(field_poly);
+
+    flint::FmpzMat numerators(n, n);
+    flint::FmpzVec row_dens(n);
+    fmpq_mat_get_fmpz_mat_rowwise(numerators.raw(), row_dens.data(), basis);
+    flint::FmpzMat inv_numerator(n, n);
+    flint::Fmpz inv_den;
+    fmpq_mat_get_fmpz_mat_matwise(inv_numerator.raw(), inv_den.raw(),
+                                  basis_inv);
+
+    // Length of each basis row as a polynomial (trailing zeros dropped).  A
+    // basis row is nonzero because the basis is invertible.
+    std::vector<slong> lengths(static_cast<std::size_t>(n));
+    for (slong i = 0; i < n; ++i) {
+        slong length = n;
+        while (length > 0 &&
+               fmpz_is_zero(fmpz_mat_entry(numerators.raw(), i, length - 1))) {
+            --length;
+        }
+        if (length == 0) {
+            return IntegerTableResult::not_applicable;
+        }
+        lengths[static_cast<std::size_t>(i)] = length;
+    }
+
+    const slong pairs = n * (n + 1) / 2;
+    flint::FmpzMat products(pairs, n);
+    flint::FmpzVec scratch(2 * n - 1);
+    slong pair = 0;
+    for (slong i = 0; i < n; ++i) {
+        for (slong j = i; j < n; ++j, ++pair) {
+            const fmpz* left = fmpz_mat_entry(numerators.raw(), i, 0);
+            const fmpz* right = fmpz_mat_entry(numerators.raw(), j, 0);
+            slong left_length = lengths[static_cast<std::size_t>(i)];
+            slong right_length = lengths[static_cast<std::size_t>(j)];
+            if (left_length < right_length) {
+                std::swap(left, right);
+                std::swap(left_length, right_length);
+            }
+            const slong length = left_length + right_length - 1;
+            _fmpz_poly_mul(scratch.data(), left, left_length, right,
+                           right_length);
+            // Remainder modulo the monic f, highest coefficient first.
+            for (slong k = length - 1; k >= n; --k) {
+                fmpz* lead = scratch.data() + k;
+                if (!fmpz_is_zero(lead)) {
+                    for (slong m = 0; m < n; ++m) {
+                        fmpz_submul(scratch.data() + k - n + m, lead, f + m);
+                    }
+                    fmpz_zero(lead);
+                }
+            }
+            fmpz* product_row = fmpz_mat_entry(products.raw(), pair, 0);
+            for (slong k = 0; k < n; ++k) {
+                if (k < length) {
+                    fmpz_swap(product_row + k, scratch.data() + k);
+                } else {
+                    fmpz_zero(product_row + k);
+                }
+            }
+        }
+    }
+
+    // An identity inverse (the power basis) leaves the products as they are.
+    const bool identity =
+            fmpz_is_one(inv_den.raw()) && fmpz_mat_is_one(inv_numerator.raw());
+    flint::FmpzMat coords(identity ? 0 : pairs, identity ? 0 : n);
+    if (!identity) {
+        fmpz_mat_mul(coords.raw(), products.raw(), inv_numerator.raw());
+    }
+    const flint::FmpzMat& scaled = identity ? products : coords;
+
+    flint::FmpzMat table(n * n, n);
+    flint::Fmpz divisor;
+    flint::Fmpz remainder;
+    pair = 0;
+    for (slong i = 0; i < n; ++i) {
+        for (slong j = i; j < n; ++j, ++pair) {
+            fmpz_mul(divisor.raw(), row_dens.data() + i, row_dens.data() + j);
+            fmpz_mul(divisor.raw(), divisor.raw(), inv_den.raw());
+            const bool unit_divisor = fmpz_is_one(divisor.raw());
+            fmpz* entry_row = fmpz_mat_entry(table.raw(), i * n + j, 0);
+            const fmpz* scaled_row = fmpz_mat_entry(scaled.raw(), pair, 0);
+            for (slong k = 0; k < n; ++k) {
+                if (unit_divisor) {
+                    fmpz_set(entry_row + k, scaled_row + k);
+                } else {
+                    fmpz_tdiv_qr(entry_row + k, remainder.raw(),
+                                 scaled_row + k, divisor.raw());
+                    if (!fmpz_is_zero(remainder.raw())) {
+                        return IntegerTableResult::not_integral;
+                    }
+                }
+            }
+            if (i != j) {
+                _fmpz_vec_set(fmpz_mat_entry(table.raw(), j * n + i, 0),
+                              entry_row, n);
+            }
+        }
+    }
+
+    out.swap(table);
+    return IntegerTableResult::built;
+}
+
+// The order multiplication table: the exact integer construction when the
+// field polynomial is monic integral, otherwise the reference.  Degrees 1
+// and 2 keep the reference, whose cost there is below the integer
+// construction's setup.  Fails, leaving `out` unchanged, when some product
+// has non-integral coordinates.
+bool multiplication_table_from_basis(flint::FmpzMat& out,
+                                     const fmpq_mat_t basis,
+                                     const fmpq_mat_t basis_inv,
+                                     const nf_struct* field,
+                                     slong degree) noexcept {
+    if (degree > 2) {
+        switch (multiplication_table_integer(out, basis, basis_inv, field,
+                                             degree)) {
+        case IntegerTableResult::built:
+            return true;
+        case IntegerTableResult::not_integral:
+            return false;
+        case IntegerTableResult::not_applicable:
+            break;
+        }
+    }
+    return multiplication_table_reference(out, basis, basis_inv, field,
+                                          degree);
 }
 
 void mod_vec_set(flint::FmpzVec& dest,
@@ -647,6 +810,34 @@ bool order_coords_pow_mod_p(flint::FmpzVec& out,
     }
     mod_vec_pow_fmpz(out, base, exponent, one, table, ctx);
     return true;
+}
+
+bool order_multiplication_table_by_route(flint::FmpzMat& out,
+                                         const flint::FmpqMat& basis,
+                                         const flint::FmpqMat& basis_inv,
+                                         const NumberField& field,
+                                         MultiplicationTableRoute route) noexcept {
+    const slong n = field.degree();
+    if (!field.is_defined() || n < 1 ||
+        fmpq_mat_nrows(basis.raw()) != n || fmpq_mat_ncols(basis.raw()) != n ||
+        fmpq_mat_nrows(basis_inv.raw()) != n ||
+        fmpq_mat_ncols(basis_inv.raw()) != n) {
+        return false;
+    }
+    const nf_struct* raw_field = field.raw_flint_field();
+    switch (route) {
+    case MultiplicationTableRoute::automatic:
+        return multiplication_table_from_basis(out, basis.raw(),
+                                               basis_inv.raw(), raw_field, n);
+    case MultiplicationTableRoute::reference:
+        return multiplication_table_reference(out, basis.raw(),
+                                              basis_inv.raw(), raw_field, n);
+    case MultiplicationTableRoute::integer:
+        return multiplication_table_integer(out, basis.raw(), basis_inv.raw(),
+                                            raw_field, n) ==
+               IntegerTableResult::built;
+    }
+    return false;
 }
 
 }  // namespace detail

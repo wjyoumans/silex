@@ -79,6 +79,27 @@ bool order_coords_pow_mod_p(flint::FmpzVec& out,
                             flint::FmpzConstRef p,
                             bool allow_word) noexcept;
 
+// Which construction order_multiplication_table_by_route uses.  `automatic`
+// is the one Order uses: the exact integer construction when the field
+// polynomial is monic in Z[x] and the degree exceeds 2, otherwise the
+// reference.  `reference` forms each product with nf_elem_mul and maps it to
+// coordinates with a rational matrix product.  `integer` is the integer
+// construction alone and also fails when the field polynomial is not monic
+// integral.
+enum class MultiplicationTableRoute { automatic, reference, integer };
+
+// Multiplication table of the lattice with power-basis rows `basis` (n x n,
+// inverse `basis_inv`) in `field`: row i * n + j holds the coordinates of
+// w_i * w_j.  Fails, leaving `out` unchanged, on mismatched sizes or an
+// undefined field, and when some product has non-integral coordinates (the
+// lattice is not closed under multiplication).  Test seam: tests compare the
+// constructions through it.
+bool order_multiplication_table_by_route(flint::FmpzMat& out,
+                                         const flint::FmpqMat& basis,
+                                         const flint::FmpqMat& basis_inv,
+                                         const NumberField& field,
+                                         MultiplicationTableRoute route) noexcept;
+
 inline bool order_has_parented_basis(const Order& order) noexcept {
     return order.is_defined() && order.has_basis() && order.parent() != nullptr;
 }
