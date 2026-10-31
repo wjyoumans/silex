@@ -482,6 +482,18 @@ Changed
   ``pure_x4_minus_7`` 10.0% fewer, ``simplest_cubic_a12`` 5.8% fewer and
   ``simplest_quartic_t6`` 5.2% fewer; 70 rows drop by more than 1% and
   none rises.
+- The unit-candidate kernel saturation in the class/unit transaction no
+  longer computes the rank of its seed ``[S | -d I]`` before saturating:
+  the ``-d I`` block with ``d`` nonzero makes the seed full row rank by
+  construction, so the check could not fail (debug builds still assert it).
+  Results are unchanged: the 184 ``grh`` rows and the 179 ``proven`` rows
+  that finish on both builds (five time out at 300 s on both) give
+  identical outputs with timing keys removed.  Callgrind instruction counts
+  of the class/unit transaction, ``grh`` mode (no timing):
+  ``real_quadratic_d1000000000009`` 2.67% fewer (1.6027e8 to 1.5600e8),
+  ``real_quadratic_d100000000000009`` 1.60% fewer (2.4324e8 to 2.3936e8);
+  ``imaginary_quadratic_d1000000000271``, which does not reach this step,
+  is unchanged.
 - The relation-unit log memo serves a request with no stored result at its
   precision from a stored result of the same element, mode and embedding
   cache version at the smallest higher precision, rounded to the requested
