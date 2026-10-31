@@ -2679,14 +2679,21 @@ are the numbers of prime ideals in the smaller and the minimum-size base,
 relation count at which PARI 2.17.3 ``buch2.c:Buchall_param`` stops its
 small-norm relation search (line 3905, with ``RELSUP`` at line 28 and
 ``RU`` at line 3785); Silex's ``small_norm_relation_cap`` uses the same
-count.  PARI uses that count only to stop its small-norm search and keeps
-adding random relations afterwards, until its relation matrix has full
-rank; using it, with the floor ``L``, as the relation cap of the attempt is
-a Silex choice, not a reference rule.  The cap counts every stored relation
+count.  PARI uses that count only to stop its small-norm search, and it
+counts every stored relation there (``cache.last - cache.base``), including
+the rank-neutral ones ``add_rel_i`` keeps through ``relsup`` or as random
+relations (``m && in_rnd_rel``, lines 2349-2356).  It then keeps adding
+random relations until ``need`` is 0: full relation rank (line 4047), full
+unit rank (``RU-1-zc``, line 4061), and the ``compute_R`` check, since
+``need`` is set back to 1 when a pass adds no relation (line 4112) or when
+``compute_R`` returns ``fupb_RELAT`` (line 4125).  Using the count, with
+the floor ``L``, as the relation cap of the attempt is a Silex choice, not
+a reference rule.  The cap counts every stored relation
 except Galois images and the relations stored while the relation matrix has
 less than full rank that do not raise its rank: those are left out of the
 cap, so the budget is spent on relations that raise the rank or come at
-full rank.  At most twice the budget of them is left out (a Silex bound,
+full rank.  Leaving them out is also a Silex choice; PARI's count includes
+them.  At most twice the budget of them is left out (a Silex bound,
 so the attempt stores at most about three times its budget of relations
 other than Galois images); on the measured corpus rows the most left out
 was 1.15 times the budget.  Counting them, the first slice of

@@ -401,10 +401,13 @@ slong grh_small_field_candidate_budget(slong relation_budget) noexcept;
 // per relation of that budget: relations stored while the relation rank is
 // below the generator count that do not raise it
 // (relation_candidate.cpp, relation_left_out_of_cap).  This is a Silex
-// bound, not a reference rule: the reference stops counting toward
-// 2 KC + 2 RU + RELSUP after its small-norm search and asks for relations
-// until its relation matrix has full rank (Buchall_param, buch2.c 2.17.3,
-// `need`), with no such bound.  With it the attempt stores at most
+// bound, not a reference rule.  The reference (Buchall_param, buch2.c
+// 2.17.3) uses 2 KC + 2 RU + RELSUP only to stop its small-norm search
+// (line 3905), counting every stored relation there, rank-neutral ones
+// included (add_rel_i, lines 2349-2356), and then asks for relations until
+// `need` is 0: full relation rank (line 4047), full unit rank (line 4061)
+// and the compute_R check (`need` reset to 1 at lines 4112 and 4125), with
+// no such bound.  With it the attempt stores at most
 // (1 + kGrhSmallFieldRankNeutralRelationsPerRelation) times its relation
 // budget of relations other than Galois images.  On the measured grh
 // class/unit corpus rows the attempt left out at most 1.15 relations per

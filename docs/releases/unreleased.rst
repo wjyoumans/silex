@@ -155,11 +155,13 @@ Changed
   ``x^7 - 3`` (80 to 20) and ``x^8 - 2`` (100 to 49).  Class groups,
   regulator midpoints and every proven-mode output are unchanged (178 of
   the 183 benchmark rows compared in proven mode; the other five time out
-  on both builds).  In grh mode the factor-base bound, the relation counts
-  and sources, the generator count and ``regulator_radius`` differ on those
-  six rows, and the relation counts and sources differ on
-  ``x^4 - 3``, ``x^6 - 3`` and the multiquadratic field
-  ``Q(sqrt(5), sqrt(-7), sqrt(-11))``, whose bound is unchanged.  Cold
+  on both builds).  In grh mode the factor-base bound, the generator count
+  and the relation rank differ on those six rows, and ``regulator_radius``
+  differs only on ``x^4 - 7``.  On those six rows and on ``x^4 - 3``,
+  ``x^6 - 3`` and the multiquadratic field
+  ``Q(sqrt(5), sqrt(-7), sqrt(-11))``, whose bound is unchanged, the
+  relation count, ``relation_kernel_unit_count``,
+  ``skipped_dependent_relation_count`` and the relation sources differ.  Cold
   class/unit instruction counts fall 9.5% on the 89 small-base benchmark
   rows and 6.9% on the 117 rows that run the small-field attempt; one row
   is more than 2% slower: ``Q(sqrt(5), sqrt(-7), sqrt(-11))`` (+6.5%, two
