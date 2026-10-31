@@ -1,6 +1,7 @@
 #include <silex/class_group.hpp>
 
 #include <silex/flint/fmpz_lll.hpp>
+#include <silex/order_element.hpp>
 
 #include "../lat/certified_lll_internal.hpp"
 #include "class_group_internal.hpp"
@@ -1408,6 +1409,208 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
     return true;
 }
 
+bool quadratic_t2_gram_exact(flint::FmpzMat& gram, const Order& order,
+                             flint::FmpzMatConstRef basis) noexcept {
+    if (!order.is_defined() || order.degree() != 2 ||
+        flint::fmpz_mat_ncols(basis) != 2) {
+        return false;
+    }
+    const slong rows = flint::fmpz_mat_nrows(basis);
+    flint::FmpzMat form(2, 2);
+    flint::Fmpz discriminant;
+    if (!order.trace_matrix(flint::FmpzMatRef(form)) ||
+        !order.discriminant(flint::FmpzRef(discriminant)) ||
+        flint::fmpz_is_zero(flint::FmpzConstRef(discriminant))) {
+        return false;
+    }
+    if (fmpz_sgn(discriminant.raw()) < 0) {
+        // Complex conjugation is tau(y) = Tr(y) - y on a quadratic field, so
+        // Tr(x tau(y)) = Tr(x) Tr(y) - Tr(xy).  Tr(w_k) = Tr(w_k * 1) is the
+        // k-th entry of T c, c the order coordinates of 1 (T is symmetric).
+        OrderElement one(order);
+        flint::FmpzMat one_coordinates(1, 2);
+        flint::FmpzMat traces(1, 2);
+        if (!one.is_defined() || !one.one() ||
+            !one.get_coordinates(flint::FmpzMatRef(one_coordinates))) {
+            return false;
+        }
+        fmpz_mat_mul(traces.raw(), one_coordinates.raw(), form.raw());
+        for (slong i = 0; i < 2; ++i) {
+            for (slong j = 0; j < 2; ++j) {
+                fmpz* entry = fmpz_mat_entry(form.raw(), i, j);
+                fmpz_neg(entry, entry);
+                fmpz_addmul(entry, fmpz_mat_entry(traces.raw(), 0, i),
+                            fmpz_mat_entry(traces.raw(), 0, j));
+            }
+        }
+    }
+    flint::FmpzMat left(rows, 2);
+    flint::FmpzMat transpose(2, rows);
+    flint::FmpzMat product(rows, rows);
+    fmpz_mat_mul(left.raw(), basis.raw(), form.raw());
+    fmpz_mat_transpose(transpose.raw(), basis.raw());
+    fmpz_mat_mul(product.raw(), left.raw(), transpose.raw());
+    gram = std::move(product);
+    return true;
+}
+
+T2ExactQuadraticSetup t2_exact_quadratic_setup(
+        FiniteIdealT2EnumerationData& out, const Ideal& ideal,
+        slong target_factor_attempts,
+        const DiagnosticsContext* diagnostics) noexcept {
+    const Order* order = ideal.parent();
+    if (order == nullptr || order->degree() != 2 || !ideal.has_hnf()) {
+        return T2ExactQuadraticSetup::failed;
+    }
+    SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
+                        "class_group.finite_enumeration_setup.exact_quadratic");
+    flint::FmpzMat hnf(2, 2);
+    flint::FmpzMat gram(0, 0);
+    flint::Fmpz discriminant;
+    flint::Fmpz norm;
+    flint::Fmpz expected;
+    flint::Fmpz determinant;
+    if (!ideal.get_hnf(flint::FmpzMatRef(hnf)) ||
+        !order->discriminant(flint::FmpzRef(discriminant)) ||
+        !ideal.norm(flint::FmpzRef(norm)) ||
+        !quadratic_t2_gram_exact(gram, *order, flint::FmpzMatConstRef(hnf))) {
+        SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail, "T2 exact quadratic Gram read failed");
+        return T2ExactQuadraticSetup::failed;
+    }
+    // det G = |disc(O)| N(I)^2 and positive definiteness (a > 0, ac - b^2 >
+    // 0), all exact.
+    fmpz_mul(expected.raw(), norm.raw(), norm.raw());
+    fmpz_mul(expected.raw(), expected.raw(), discriminant.raw());
+    fmpz_abs(expected.raw(), expected.raw());
+    fmpz_mat_det(determinant.raw(), gram.raw());
+    if (!fmpz_equal(fmpz_mat_entry(gram.raw(), 0, 1),
+                    fmpz_mat_entry(gram.raw(), 1, 0)) ||
+        !fmpz_equal(determinant.raw(), expected.raw()) ||
+        fmpz_sgn(determinant.raw()) <= 0 ||
+        fmpz_sgn(fmpz_mat_entry(gram.raw(), 0, 0)) <= 0) {
+        SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail, "T2 exact quadratic Gram check failed");
+        return T2ExactQuadraticSetup::failed;
+    }
+
+    // Gauss reduction of the form [[a, b], [b, c]] (Cohen, GTM 138,
+    // Algorithm 1.3.14; Algorithm 5.4.2 for forms), on the Gram entries with
+    // the exact transform U (rows: the reduced basis in terms of the HNF
+    // rows).  Keep a <= c; replace b_2 by b_2 - r b_1 with r the nearest
+    // integer to b / a, floor((2b + a) / (2a)), until r = 0, which leaves
+    // -a <= 2b < a.  Every step that does not end the loop lowers the
+    // positive integer a, so the loop ends; Gauss reduction takes a number
+    // of steps logarithmic in the entries, and the step cap (their bit sizes
+    // plus 16) only bounds the work.  Reaching it is not a failure: the
+    // double-row route then sets the ideal up.
+    flint::Fmpz a;
+    flint::Fmpz b;
+    flint::Fmpz c;
+    fmpz_set(a.raw(), fmpz_mat_entry(gram.raw(), 0, 0));
+    fmpz_set(b.raw(), fmpz_mat_entry(gram.raw(), 0, 1));
+    fmpz_set(c.raw(), fmpz_mat_entry(gram.raw(), 1, 1));
+    flint::FmpzMat transform(2, 2);
+    fmpz_mat_one(transform.raw());
+    flint::Fmpz r;
+    flint::Fmpz t;
+    flint::Fmpz s;
+    const slong max_steps = static_cast<slong>(fmpz_bits(a.raw())) +
+                            static_cast<slong>(fmpz_bits(c.raw())) + 16;
+    bool reduced = false;
+    for (slong step = 0; step <= max_steps; ++step) {
+        if (fmpz_cmp(a.raw(), c.raw()) > 0) {
+            fmpz_swap(a.raw(), c.raw());
+            fmpz_mat_swap_rows(transform.raw(), nullptr, 0, 1);
+        }
+        fmpz_mul_2exp(t.raw(), b.raw(), 1);
+        fmpz_add(t.raw(), t.raw(), a.raw());
+        fmpz_mul_2exp(s.raw(), a.raw(), 1);
+        fmpz_fdiv_q(r.raw(), t.raw(), s.raw());
+        if (fmpz_is_zero(r.raw())) {
+            reduced = true;
+            break;
+        }
+        // c <- c - r (2b - r a), b <- b - r a.
+        fmpz_mul(t.raw(), r.raw(), a.raw());
+        fmpz_mul_2exp(s.raw(), b.raw(), 1);
+        fmpz_sub(s.raw(), s.raw(), t.raw());
+        fmpz_submul(c.raw(), r.raw(), s.raw());
+        fmpz_sub(b.raw(), b.raw(), t.raw());
+        for (slong j = 0; j < 2; ++j) {
+            fmpz_submul(fmpz_mat_entry(transform.raw(), 1, j), r.raw(),
+                        fmpz_mat_entry(transform.raw(), 0, j));
+        }
+    }
+
+    if (!reduced) {
+        SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail,
+                  "T2 exact quadratic Gauss step cap; double-row route");
+        return T2ExactQuadraticSetup::unavailable;
+    }
+
+    // |det U| = 1, |2b| <= a <= c, ac - b^2 = d, and the Gram of U H is the
+    // reduced form, all exact.
+    flint::Fmpz transform_determinant;
+    flint::FmpzMat basis(2, 2);
+    flint::FmpzMat reduced_gram(0, 0);
+    fmpz_mat_det(transform_determinant.raw(), transform.raw());
+    fmpz_mat_mul(basis.raw(), transform.raw(), hnf.raw());
+    fmpz_mul_2exp(t.raw(), b.raw(), 1);
+    fmpz_mul(s.raw(), a.raw(), c.raw());
+    fmpz_submul(s.raw(), b.raw(), b.raw());
+    if (!fmpz_is_pm1(transform_determinant.raw()) ||
+        fmpz_sgn(a.raw()) <= 0 || fmpz_cmpabs(t.raw(), a.raw()) > 0 ||
+        fmpz_cmp(a.raw(), c.raw()) > 0 ||
+        !fmpz_equal(s.raw(), expected.raw()) ||
+        !quadratic_t2_gram_exact(reduced_gram, *order,
+                                 flint::FmpzMatConstRef(basis)) ||
+        !fmpz_equal(fmpz_mat_entry(reduced_gram.raw(), 0, 0), a.raw()) ||
+        !fmpz_equal(fmpz_mat_entry(reduced_gram.raw(), 0, 1), b.raw()) ||
+        !fmpz_equal(fmpz_mat_entry(reduced_gram.raw(), 1, 0), b.raw()) ||
+        !fmpz_equal(fmpz_mat_entry(reduced_gram.raw(), 1, 1), c.raw())) {
+        SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail,
+                  "T2 exact quadratic Gauss reduction check failed");
+        return T2ExactQuadraticSetup::failed;
+    }
+
+    // The enumeration reads the form in double: a, b and c must be doubles
+    // exactly.  The last pivot (ac - b^2) / a is rounded once.
+    if (fmpz_bits(a.raw()) > 53 || fmpz_bits(b.raw()) > 53 ||
+        fmpz_bits(c.raw()) > 53) {
+        SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail,
+                  "T2 exact quadratic form above 2^53; double-row route");
+        return T2ExactQuadraticSetup::unavailable;
+    }
+    const double a_value = fmpz_get_d(a.raw());
+    const double b_value = fmpz_get_d(b.raw());
+    std::vector<double> quadratic_form_data = {
+            a_value, b_value / a_value, 0.0,
+            fmpz_get_d(expected.raw()) / a_value};
+    double initial_bound = 0.0;
+    if (!std::isfinite(quadratic_form_data[1]) ||
+        !std::isfinite(quadratic_form_data[3]) ||
+        !(quadratic_form_data[3] > 0.0) ||
+        !initial_bound_from_quadratic_form(initial_bound, quadratic_form_data,
+                                           2, target_factor_attempts)) {
+        SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail,
+                  "T2 exact quadratic bound unavailable; double-row route");
+        return T2ExactQuadraticSetup::unavailable;
+    }
+
+    out.basis = std::move(basis);
+    out.quadratic_form_data = std::move(quadratic_form_data);
+    out.initial_bound_value = initial_bound;
+    out.rounding_scale = 0;
+    out.double_rows = false;
+    out.exact_quadratic = true;
+    return T2ExactQuadraticSetup::accepted;
+}
+
 bool build_finite_ideal_t2_enumeration_data_with_retry(
         FiniteIdealT2EnumerationData& out,
         const Ideal& ideal,
@@ -1422,6 +1625,30 @@ bool build_finite_ideal_t2_enumeration_data_with_retry(
         SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
                   LogLevel::detail, "T2 context initial precision invalid");
         return false;
+    }
+    out.exact_quadratic = false;
+    // The degree-2 exact route (T2EnumerationGram::exact_quadratic) needs no
+    // working precision.  Any other degree, or exact data that does not fit
+    // the double enumeration, takes the double_rows route.
+    if (gram == T2EnumerationGram::exact_quadratic) {
+        gram = T2EnumerationGram::double_rows;
+        const Order* order = ideal.parent();
+        if (order != nullptr && order->degree() == 2) {
+            switch (t2_exact_quadratic_setup(out, ideal,
+                                             target_factor_attempts,
+                                             diagnostics)) {
+            case T2ExactQuadraticSetup::accepted:
+                return true;
+            case T2ExactQuadraticSetup::failed:
+                return false;
+            case T2ExactQuadraticSetup::unavailable:
+                SILEX_PROFILE_EVENT(
+                        diagnostics, DiagnosticsModule::class_group,
+                        "class_group.finite_enumeration_setup."
+                        "exact_quadratic_unavailable");
+                break;
+            }
+        }
     }
     for (slong precision = initial_precision;
          precision <= kT2EnumerationMaxPrecision;) {

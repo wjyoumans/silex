@@ -4256,6 +4256,9 @@ struct T2DoubleRowsEvents {
     slong setups = 0;
     slong setup_fallbacks = 0;
     slong enumeration_retries = 0;
+    // The degree-2 exact setup and the re-enumerations after it.
+    slong exact_setups = 0;
+    slong exact_retries = 0;
 };
 
 void t2_double_rows_profile_callback(void* user,
@@ -4280,6 +4283,16 @@ void t2_double_rows_profile_callback(void* user,
                            "class_group.honesty_enumerate_witness."
                            "double_rows_arb_retry") == 0) {
         ++events->enumeration_retries;
+    } else if (event == silex::ProfileEvent::begin_scope &&
+               std::strcmp(label,
+                           "class_group.finite_enumeration_setup."
+                           "exact_quadratic") == 0) {
+        ++events->exact_setups;
+    } else if (event == silex::ProfileEvent::event &&
+               std::strcmp(label,
+                           "class_group.honesty_enumerate_witness."
+                           "exact_quadratic_retry") == 0) {
+        ++events->exact_retries;
     }
 }
 
@@ -4463,6 +4476,310 @@ int test_t2_double_rows_fallbacks_match_arb_scan() {
     return 0;
 }
 
+// One ideal of a quadratic field for the exact T2 setup: the exact Gram of
+// its HNF basis lies in the Arb balls of the Gram of its Minkowski rows (the
+// T2 form the Arb and double-row setups use), the exact setup keeps the
+// lattice (the HNF of the reduced basis is the ideal's HNF) and its
+// quadratic-form data is the Gauss-reduced form (a, b/a, 0, (ac - b^2)/a)
+// with |2b| <= a <= c, and the honesty request of the retry wrapper gives
+// the same data.
+int check_t2_exact_quadratic_ideal(const silex::Ideal& ideal) {
+    const silex::Order& order = *ideal.parent();
+    sflint::FmpzMat hnf(2, 2);
+    sflint::FmpzMat gram(0, 0);
+    sflint::ArbMat rows(2, 2);
+    sflint::ArbMat transpose(2, 2);
+    sflint::ArbMat arb_gram(2, 2);
+    const slong precision = 300;
+    if (!ideal.get_hnf(sflint::FmpzMatRef(hnf)) ||
+        !search::quadratic_t2_gram_exact(gram, order,
+                                         sflint::FmpzMatConstRef(hnf)) ||
+        !silex::detail::build_ideal_minkowski_embedding_rows(
+                rows, sflint::FmpzMatConstRef(hnf), order, precision)) {
+        return 1;
+    }
+    arb_mat_transpose(transpose.raw(), rows.raw());
+    arb_mat_mul(arb_gram.raw(), rows.raw(), transpose.raw(), precision);
+    for (slong i = 0; i < 2; ++i) {
+        for (slong j = 0; j < 2; ++j) {
+            if (arb_contains_fmpz(arb_mat_entry(arb_gram.raw(), i, j),
+                                  fmpz_mat_entry(gram.raw(), i, j)) == 0) {
+                return 2;
+            }
+        }
+    }
+
+    search::FiniteIdealT2EnumerationData data;
+    if (search::t2_exact_quadratic_setup(data, ideal,
+                                         search::kMaxFactorAttempts,
+                                         nullptr) !=
+                search::T2ExactQuadraticSetup::accepted ||
+        !data.exact_quadratic || data.double_rows ||
+        data.rounding_scale != 0) {
+        return 3;
+    }
+    sflint::FmpzMat basis_hnf(2, 2);
+    fmpz_mat_hnf(basis_hnf.raw(), data.basis.raw());
+    if (!sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(basis_hnf),
+                                sflint::FmpzMatConstRef(hnf))) {
+        return 4;
+    }
+    sflint::FmpzMat reduced(0, 0);
+    if (!search::quadratic_t2_gram_exact(
+                reduced, order, sflint::FmpzMatConstRef(data.basis))) {
+        return 5;
+    }
+    const fmpz* a = fmpz_mat_entry(reduced.raw(), 0, 0);
+    const fmpz* b = fmpz_mat_entry(reduced.raw(), 0, 1);
+    const fmpz* c = fmpz_mat_entry(reduced.raw(), 1, 1);
+    sflint::Fmpz twice_b;
+    sflint::Fmpz delta;
+    sflint::Fmpz gram_det;
+    fmpz_mul_2exp(twice_b.raw(), b, 1);
+    fmpz_mul(delta.raw(), a, c);
+    fmpz_submul(delta.raw(), b, b);
+    fmpz_mat_det(gram_det.raw(), gram.raw());
+    if (fmpz_sgn(a) <= 0 || fmpz_cmpabs(twice_b.raw(), a) > 0 ||
+        fmpz_cmp(a, c) > 0 || !fmpz_equal(delta.raw(), gram_det.raw())) {
+        return 6;
+    }
+    const double a_value = fmpz_get_d(a);
+    const std::vector<double> expected_data = {
+            a_value, fmpz_get_d(b) / a_value, 0.0,
+            fmpz_get_d(delta.raw()) / a_value};
+    if (data.quadratic_form_data != expected_data ||
+        !(data.initial_bound_value > 0.0)) {
+        return 7;
+    }
+    search::FiniteIdealT2EnumerationData retry_data;
+    if (!search::build_finite_ideal_t2_enumeration_data_with_retry(
+                retry_data, ideal, nullptr, nullptr,
+                search::kMaxFactorAttempts,
+                search::kT2EnumerationProofInitialPrecision,
+                search::T2EnumerationGram::exact_quadratic) ||
+        !retry_data.exact_quadratic ||
+        !sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(retry_data.basis),
+                                sflint::FmpzMatConstRef(data.basis)) ||
+        retry_data.quadratic_form_data != data.quadratic_form_data ||
+        retry_data.initial_bound_value != data.initial_bound_value) {
+        return 8;
+    }
+    return 0;
+}
+
+// Every prime ideal above each rational prime up to 47, and each twisted by
+// Q^20 for the first prime Q above 2 (reduced as the honesty search reduces
+// its twisted ideals), on real and imaginary quadratic fields with
+// discriminants 1 and 0 mod 4; x^2 + 3 has a maximal order other than its
+// equation order, so the order coordinates of 1 are not (1, 0).
+int test_t2_exact_quadratic_gram_matches_arb() {
+    const std::vector<std::vector<slong>> fields = {
+            {-1, -1, 1},          // D = 5
+            {-3, 0, 1},           // D = 12
+            {-2500000001, -1, 1}, // D = 10000000005
+            {200, -1, 1},         // D = -799
+            {14, 0, 1},           // D = -56
+            {3, 0, 1},            // D = -3
+            {2500000200, -1, 1},  // D = -10000000799
+    };
+    slong checked = 0;
+    for (const std::vector<slong>& coefficients : fields) {
+        const FieldSetup setup = maximal_order_setup(coefficients);
+        const silex::Order& order = setup.maximal_order;
+        silex::PrimeIdeal twist_prime(order);
+        silex::Ideal twist(order);
+        if (!order.is_defined() || !first_prime_above(twist_prime, order, 2) ||
+            !twist_prime.get_ideal(twist)) {
+            return 1;
+        }
+        for (const slong p : {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41,
+                              43, 47}) {
+            sflint::Fmpz rational_prime;
+            sflint::fmpz_set_si(sflint::FmpzRef(rational_prime), p);
+            silex::PrimeIdealList primes;
+            if (!silex::decompose_prime(primes, order,
+                                        sflint::FmpzConstRef(rational_prime))) {
+                return 1;
+            }
+            for (slong k = 0; k < primes.size(); ++k) {
+                const silex::PrimeIdeal* prime = primes.at(k);
+                silex::Ideal prime_ideal(order);
+                silex::Ideal product(order);
+                silex::Element back(*order.parent());
+                if (prime == nullptr || !prime->get_ideal(prime_ideal) ||
+                    !product.set(prime_ideal) || !back.one()) {
+                    return 1;
+                }
+                for (slong e = 0; e < 20; ++e) {
+                    silex::Ideal next(order);
+                    if (!next.multiply(product, twist)) {
+                        return 1;
+                    }
+                    product.swap(next);
+                }
+                if (!search::factor_base_honesty_primitive_part(product,
+                                                                back) ||
+                    !search::factor_base_honesty_reduce_large_ideal(
+                            product, back, 128, nullptr)) {
+                    return 1;
+                }
+                const int prime_status =
+                        check_t2_exact_quadratic_ideal(prime_ideal);
+                if (prime_status != 0) {
+                    return 10 + prime_status;
+                }
+                const int twisted_status =
+                        check_t2_exact_quadratic_ideal(product);
+                if (twisted_status != 0) {
+                    return 20 + twisted_status;
+                }
+                checked += 2;
+            }
+        }
+    }
+    return checked > 0 ? 0 : 2;
+}
+
+// The exact setup is for degree 2 only: on a cubic ideal it fails and
+// writes no data, and the honesty request of the retry wrapper gives the
+// double_rows setup's data.
+int test_t2_exact_quadratic_other_degree_takes_double_rows() {
+    const FieldSetup setup = maximal_order_setup({-15, 0, 0, 1});
+    const silex::Order& order = setup.maximal_order;
+    silex::PrimeIdeal prime(order);
+    silex::Ideal ideal(order);
+    if (!order.is_defined() || !first_prime_above(prime, order, 7) ||
+        !prime.get_ideal(ideal)) {
+        return 1;
+    }
+    search::FiniteIdealT2EnumerationData exact;
+    search::FiniteIdealT2EnumerationData double_rows;
+    search::FiniteIdealT2EnumerationData requested;
+    sflint::FmpzMat gram(0, 0);
+    sflint::FmpzMat hnf(3, 3);
+    if (!ideal.get_hnf(sflint::FmpzMatRef(hnf)) ||
+        search::quadratic_t2_gram_exact(gram, order,
+                                        sflint::FmpzMatConstRef(hnf)) ||
+        search::t2_exact_quadratic_setup(exact, ideal,
+                                         search::kMaxFactorAttempts,
+                                         nullptr) !=
+                search::T2ExactQuadraticSetup::failed ||
+        exact.exact_quadratic || !exact.quadratic_form_data.empty()) {
+        return 2;
+    }
+    if (!search::build_finite_ideal_t2_enumeration_data_with_retry(
+                double_rows, ideal, nullptr, nullptr,
+                search::kMaxFactorAttempts,
+                search::kT2EnumerationProofInitialPrecision,
+                search::T2EnumerationGram::double_rows) ||
+        !search::build_finite_ideal_t2_enumeration_data_with_retry(
+                requested, ideal, nullptr, nullptr,
+                search::kMaxFactorAttempts,
+                search::kT2EnumerationProofInitialPrecision,
+                search::T2EnumerationGram::exact_quadratic)) {
+        return 3;
+    }
+    return !requested.exact_quadratic &&
+                           requested.double_rows == double_rows.double_rows &&
+                           sflint::fmpz_mat_equal(
+                                   sflint::FmpzMatConstRef(requested.basis),
+                                   sflint::FmpzMatConstRef(double_rows.basis)) &&
+                           requested.quadratic_form_data ==
+                                   double_rows.quadratic_form_data &&
+                           requested.initial_bound_value ==
+                                   double_rows.initial_bound_value
+                   ? 0
+                   : 4;
+}
+
+// Whole T2-route honesty scans of quadratic fields (real, imaginary, and
+// discriminants 1 and 0 mod 4).  When every enumeration of exact data is
+// treated as exhausted, so each ideal is enumerated again from the
+// double-row setup, the verdict, audit, random-state stream, exhaustion log
+// and step-cap count are those of the scan without the exact route.  The
+// production scan (exact route kept) reaches the same verdict, witnesses
+// every target when honest, and every witness it accepts passes the
+// full-factorization classification (checked in a debug-check build).  The
+// x^2 - 6236 row (base below 3) and the x^2 + 14 row without a base
+// (h = 4) have unwitnessed primes, so their production scans reach the
+// fallback without the seam and record the same unwitnessed prime.
+int test_t2_exact_quadratic_fallback_matches_previous_scan() {
+    using Mode = search::T2DoubleRowsTestSeams::Mode;
+    struct Row {
+        std::vector<slong> coefficients;
+        ulong active;
+        ulong required;
+        bool twists;
+        bool honest;
+    };
+    const std::vector<Row> rows = {
+            {{-250000000002, -1, 1}, 293, 700, true, true},
+            {{-6236, 0, 1}, 3, 60, true, false},
+            {{200, -1, 1}, 30, 200, true, true},
+            {{14, 0, 1}, 7, 100, true, true},
+            {{14, 0, 1}, 1, 30, false, false},
+    };
+    const auto none = search::FactorBaseWitnessEscalation::none;
+    slong production_exact = 0;
+    slong production_retries = 0;
+    for (const Row& row : rows) {
+        const FieldSetup setup = maximal_order_setup(row.coefficients);
+        T2DoubleRowsScan expected;
+        run_t2_double_rows_scan(expected, setup, row.active, row.required,
+                                row.twists, none, Mode::exact_quadratic_off);
+        if (!expected.ok || expected.honest != row.honest ||
+            expected.debug_failures != 0 ||
+            expected.events.exact_setups != 0) {
+            return 1;
+        }
+        T2DoubleRowsScan fallback;
+        run_t2_double_rows_scan(fallback, setup, row.active, row.required,
+                                row.twists, none,
+                                Mode::exact_quadratic_exhausted);
+        if (!same_t2_double_rows_scan(fallback, expected) ||
+            fallback.debug_failures != 0) {
+            return 2;
+        }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+        // Each exact setup is followed by a double-row setup of the same
+        // ideal.
+        if (fallback.events.exact_setups == 0 ||
+            fallback.events.exact_retries != fallback.events.exact_setups ||
+            fallback.events.setups !=
+                    expected.events.setups + fallback.events.exact_setups) {
+            return 3;
+        }
+#endif
+        T2DoubleRowsScan production;
+        run_t2_double_rows_scan(production, setup, row.active, row.required,
+                                row.twists, none, Mode::off);
+        if (!production.ok || production.honest != expected.honest ||
+            production.debug_failures != 0 ||
+            (production.honest && production.audit.witnessed_targets !=
+                                          production.audit.witness_targets)) {
+            return 4;
+        }
+        if (!row.honest &&
+            (production.audit.unwitnessed.recorded !=
+                     expected.audit.unwitnessed.recorded ||
+             !sflint::fmpz_equal(production.audit.unwitnessed.p,
+                                 expected.audit.unwitnessed.p))) {
+            return 5;
+        }
+        production_exact += production.events.exact_setups;
+        production_retries += production.events.exact_retries;
+    }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    if (production_exact == 0 || production_retries == 0) {
+        return 6;
+    }
+#else
+    (void) production_exact;
+    (void) production_retries;
+#endif
+    return 0;
+}
+
 int main() {
     assert(test_quadratic_backend_runs_no_honesty_scan() == 0);
     assert(test_element_step_cap_hits_observed() == 0);
@@ -4477,6 +4794,9 @@ int main() {
     assert(test_t2_double_rows_gram_matches_arb() == 0);
     assert(test_t2_double_rows_cancellation_takes_arb_route() == 0);
     assert(test_t2_double_rows_fallbacks_match_arb_scan() == 0);
+    assert(test_t2_exact_quadratic_gram_matches_arb() == 0);
+    assert(test_t2_exact_quadratic_other_degree_takes_double_rows() == 0);
+    assert(test_t2_exact_quadratic_fallback_matches_previous_scan() == 0);
     return test_proof_targets_require_complete_decomposition() != 0 ||
                    test_required_prime_predicates_match_full_factorization() !=
                            0 ||

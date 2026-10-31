@@ -46,9 +46,19 @@ inline constexpr slong kT2EnumerationMaxPrecision = 1000;
 // precision retries use `arb`.  The factor-base honesty witness search uses
 // it: only Gram midpoints in double are read downstream and every witness is
 // verified exactly, so the route only orders the candidates.
+//
+// `exact_quadratic` (degree 2 only; any other degree takes `double_rows`)
+// forms the T2 Gram matrix of the ideal's HNF basis exactly from the order's
+// trace form and Gauss-reduces it in exact integer arithmetic
+// (t2_exact_quadratic_setup below).  When the exact data does not fit the
+// double enumeration it takes `double_rows`; when an exact check fails the
+// setup fails.  The factor-base honesty witness search uses it and, when the
+// enumeration of the exact data finds no witness, enumerates the ideal again
+// from the `double_rows` setup.
 enum class T2EnumerationGram {
     arb,
     double_rows,
+    exact_quadratic,
 };
 
 struct FiniteIdealT2EnumerationData {
@@ -61,6 +71,8 @@ struct FiniteIdealT2EnumerationData {
     // Whether the double_rows route built this data (false after its
     // fallback to the Arb setup).
     bool double_rows = false;
+    // Whether the exact_quadratic route built this data.
+    bool exact_quadratic = false;
 };
 
 // Test-only seam for the T2 double-row setup and its fallbacks.  `arb_only`
@@ -68,7 +80,14 @@ struct FiniteIdealT2EnumerationData {
 // makes every double-row setup see a non-finite reduced row, so it falls
 // back to the Arb setup; `exhausted` makes the honesty witness search treat
 // every enumeration of double-row data as exhausted, so it re-enumerates the
-// ideal from the Arb setup.  Only detail::TestHookAccess sets it; production
+// ideal from the Arb setup.  Every mode other than `off` and
+// `exact_quadratic_exhausted` also keeps the honesty witness search off the
+// degree-2 exact_quadratic setup, so these seams reach the double-row
+// fallbacks on quadratic fields too; `exact_quadratic_off` does only that (the
+// honesty search's setup before the exact route).  `exact_quadratic_exhausted`
+// makes the honesty witness search treat every enumeration of
+// exact_quadratic data as exhausted, so it enumerates the ideal again from
+// the double_rows setup.  Only detail::TestHookAccess sets it; production
 // code reads it with a relaxed atomic load.
 class T2DoubleRowsTestSeams {
 public:
@@ -77,6 +96,8 @@ public:
         arb_only = 1,
         nonfinite_rows = 2,
         exhausted = 3,
+        exact_quadratic_off = 4,
+        exact_quadratic_exhausted = 5,
     };
     static Mode mode() noexcept {
         return static_cast<Mode>(mode_.load(std::memory_order_relaxed));
@@ -168,6 +189,39 @@ T2DoubleRowsBasis t2_double_rows_basis_data(
         flint::FmpzMatConstRef basis,
         const std::vector<double>& order_rows,
         double log2_determinant) noexcept;
+
+// The exact T2 Gram matrix, gram_ij = Tr(b_i tau(b_j)), of the rows b_i of
+// `basis` (order coordinates) in a degree-2 order, with tau the identity when
+// disc(O) > 0 and complex conjugation when disc(O) < 0, so that
+// gram_ii = T2(b_i).  It is formed from the order's trace matrix: in the
+// imaginary case Tr(x tau(y)) = Tr(x) Tr(y) - Tr(xy).  False when the order
+// is not of degree 2, `basis` has not two columns, or the trace data cannot
+// be read.
+bool quadratic_t2_gram_exact(flint::FmpzMat& gram, const Order& order,
+                             flint::FmpzMatConstRef basis) noexcept;
+
+// The exact_quadratic T2 setup of a degree-2 ideal (see T2EnumerationGram):
+// G = H F H^T for the HNF basis H and the trace form F of
+// quadratic_t2_gram_exact, Gauss reduction of G = [[a, b], [b, c]] with an
+// exact unimodular transform U, and the returned basis U H (order
+// coordinates).  `failed` unless det G = |disc(O)| N(I)^2, a > 0,
+// a c - b^2 > 0, |det U| = 1, the reduced Gram satisfies |2b| <= a <= c and
+// equals the exact Gram of U H.  `unavailable` when a, b or c is above
+// 2^53 in absolute value (not exactly a double), the enumeration bound
+// cannot be formed, or the reduction reaches its step cap: the caller then
+// takes the double_rows setup.  On
+// `accepted` the quadratic-form data is (a, b/a, 0, (ac - b^2)/a) and the
+// bound is the one the other routes apply to their quadratic-form data.
+enum class T2ExactQuadraticSetup {
+    accepted,
+    unavailable,
+    failed,
+};
+
+T2ExactQuadraticSetup t2_exact_quadratic_setup(
+        FiniteIdealT2EnumerationData& out, const Ideal& ideal,
+        slong target_factor_attempts,
+        const DiagnosticsContext* diagnostics) noexcept;
 
 // log2 d, d = |disc(O)| N(I)^2 = det(Gram) of the T2 Gram matrix of any basis
 // of `ideal`, as the LLL-bound test takes it; NaN when it cannot be read.

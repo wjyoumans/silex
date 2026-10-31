@@ -644,6 +644,13 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
         return RequiredPrimeWitnessSearchResult::failed;
     }
 
+    // On a degree-2 order the setup first forms the exact Gauss-reduced T2
+    // form (T2EnumerationGram::exact_quadratic).  When the enumeration of
+    // that data finds no witness, the ideal is enumerated again from the
+    // setup below, so every ideal for which that setup gives a witness still
+    // gives one; the counts and the step-cap seam then record only the later
+    // enumerations, as if the exact one had not run.
+    //
     // The setup forms the reduced rows and Gram in double
     // (T2EnumerationGram::double_rows), with its own fallback to the Arb
     // setup.  When the enumeration of double-row data finds no witness, the
@@ -652,8 +659,13 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
     // rounding-scale hint and the step-cap seam then record the Arb
     // enumeration only, as if the double-row one had not run.  Exhaustion is
     // never a claim: every witness is verified exactly.
-    const bool arb_only = T2DoubleRowsTestSeams::mode() ==
-                          T2DoubleRowsTestSeams::Mode::arb_only;
+    const T2DoubleRowsTestSeams::Mode seam_mode = T2DoubleRowsTestSeams::mode();
+    const bool arb_only = seam_mode == T2DoubleRowsTestSeams::Mode::arb_only;
+    const bool exact_quadratic =
+            order->degree() == 2 &&
+            (seam_mode == T2DoubleRowsTestSeams::Mode::off ||
+             seam_mode ==
+                     T2DoubleRowsTestSeams::Mode::exact_quadratic_exhausted);
     const bool hint_order_cached =
             embedding_cache != nullptr && embedding_cache->has_order &&
             embedding_cache->order.has_same_data(*order);
@@ -675,8 +687,9 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
                     t2_context, ideal, diagnostics, embedding_cache,
                     effort.factor_attempts,
                     kT2EnumerationProofInitialPrecision,
-                    arb_only ? T2EnumerationGram::arb
-                             : T2EnumerationGram::double_rows)) {
+                    exact_quadratic ? T2EnumerationGram::exact_quadratic
+                    : arb_only      ? T2EnumerationGram::arb
+                                    : T2EnumerationGram::double_rows)) {
             return RequiredPrimeWitnessSearchResult::failed;
         }
     }
@@ -684,6 +697,32 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
             enumerate_required_prime_witness_candidates(
                     base, required_prime, back_multiplier, t2_context, effort,
                     exhaustion, predicate, prefilter, diagnostics);
+    if (t2_context.exact_quadratic &&
+        (result != RequiredPrimeWitnessSearchResult::found ||
+         seam_mode == T2DoubleRowsTestSeams::Mode::exact_quadratic_exhausted)) {
+        // The exact setup does not read or set the rounding-scale hint.
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.honesty_enumerate_witness.exact_quadratic_retry");
+        exhaustion = exhaustion_before;
+        if (prefilter != nullptr) {
+            prefilter->rejected_count = rejected_before;
+        }
+        {
+            SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
+                                "class_group.honesty_t2_enumeration_data");
+            if (!build_finite_ideal_t2_enumeration_data_with_retry(
+                        t2_context, ideal, diagnostics, embedding_cache,
+                        effort.factor_attempts,
+                        kT2EnumerationProofInitialPrecision,
+                        T2EnumerationGram::double_rows)) {
+                return RequiredPrimeWitnessSearchResult::failed;
+            }
+        }
+        result = enumerate_required_prime_witness_candidates(
+                base, required_prime, back_multiplier, t2_context, effort,
+                exhaustion, predicate, prefilter, diagnostics);
+    }
     if (t2_context.double_rows &&
         (result != RequiredPrimeWitnessSearchResult::found ||
          T2DoubleRowsTestSeams::mode() ==
