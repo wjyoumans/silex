@@ -1285,8 +1285,9 @@ stronger ones.  Since ``q_S >= q``, the subset check reports a defect
 whenever the full check does.  Outside the first two assumptions the two
 checks can stop at different relation counts: for example with ``I = 1``,
 ``k = 2`` and ``a`` in ``(0.375, 0.65)``, with ``I = k = 2`` and ``a`` in
-``(0.19, 0.325)``, or when the factor base does not generate and ``I = 1/k``,
-the subset check can stop while the full check keeps raising the precision.
+``(0.1875, 0.325)``, or when the factor base does not generate and
+``I = 1/k``, the subset check can stop while the full check keeps raising the
+precision.
 Unlike the row-subset attempt of the extension-first route below, which
 accepts its subset only after an exact equal-index check, no cheap exact test
 of ``k = 1`` exists here: equal row lattices give
