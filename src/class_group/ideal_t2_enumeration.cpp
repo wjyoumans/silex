@@ -1409,6 +1409,16 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
     return true;
 }
 
+// m00 m11 - m01 m10 of a 2 x 2 matrix, without fmpz_mat_det's general
+// (multimodular) route.
+static void fmpz_mat_det_2x2(flint::Fmpz& out,
+                             const flint::FmpzMat& matrix) noexcept {
+    fmpz_mul(out.raw(), fmpz_mat_entry(matrix.raw(), 0, 0),
+             fmpz_mat_entry(matrix.raw(), 1, 1));
+    fmpz_submul(out.raw(), fmpz_mat_entry(matrix.raw(), 0, 1),
+                fmpz_mat_entry(matrix.raw(), 1, 0));
+}
+
 bool quadratic_t2_gram_exact(flint::FmpzMat& gram, const Order& order,
                              flint::FmpzMatConstRef basis) noexcept {
     if (!order.is_defined() || order.degree() != 2 ||
@@ -1444,12 +1454,28 @@ bool quadratic_t2_gram_exact(flint::FmpzMat& gram, const Order& order,
             }
         }
     }
+    // gram = basis * form * basis^T, entry by entry (fmpz_mat_mul's general
+    // route costs more than these few products).
     flint::FmpzMat left(rows, 2);
-    flint::FmpzMat transpose(2, rows);
     flint::FmpzMat product(rows, rows);
-    fmpz_mat_mul(left.raw(), basis.raw(), form.raw());
-    fmpz_mat_transpose(transpose.raw(), basis.raw());
-    fmpz_mat_mul(product.raw(), left.raw(), transpose.raw());
+    for (slong i = 0; i < rows; ++i) {
+        for (slong k = 0; k < 2; ++k) {
+            fmpz* entry = fmpz_mat_entry(left.raw(), i, k);
+            fmpz_mul(entry, fmpz_mat_entry(basis.raw(), i, 0),
+                     fmpz_mat_entry(form.raw(), 0, k));
+            fmpz_addmul(entry, fmpz_mat_entry(basis.raw(), i, 1),
+                        fmpz_mat_entry(form.raw(), 1, k));
+        }
+    }
+    for (slong i = 0; i < rows; ++i) {
+        for (slong j = 0; j < rows; ++j) {
+            fmpz* entry = fmpz_mat_entry(product.raw(), i, j);
+            fmpz_mul(entry, fmpz_mat_entry(left.raw(), i, 0),
+                     fmpz_mat_entry(basis.raw(), j, 0));
+            fmpz_addmul(entry, fmpz_mat_entry(left.raw(), i, 1),
+                        fmpz_mat_entry(basis.raw(), j, 1));
+        }
+    }
     gram = std::move(product);
     return true;
 }
@@ -1483,7 +1509,7 @@ T2ExactQuadraticSetup t2_exact_quadratic_setup(
     fmpz_mul(expected.raw(), norm.raw(), norm.raw());
     fmpz_mul(expected.raw(), expected.raw(), discriminant.raw());
     fmpz_abs(expected.raw(), expected.raw());
-    fmpz_mat_det(determinant.raw(), gram.raw());
+    fmpz_mat_det_2x2(determinant, gram);
     if (!fmpz_equal(fmpz_mat_entry(gram.raw(), 0, 1),
                     fmpz_mat_entry(gram.raw(), 1, 0)) ||
         !fmpz_equal(determinant.raw(), expected.raw()) ||
@@ -1555,7 +1581,7 @@ T2ExactQuadraticSetup t2_exact_quadratic_setup(
     flint::Fmpz transform_determinant;
     flint::FmpzMat basis(2, 2);
     flint::FmpzMat reduced_gram(0, 0);
-    fmpz_mat_det(transform_determinant.raw(), transform.raw());
+    fmpz_mat_det_2x2(transform_determinant, transform);
     fmpz_mat_mul(basis.raw(), transform.raw(), hnf.raw());
     fmpz_mul_2exp(t.raw(), b.raw(), 1);
     fmpz_mul(s.raw(), a.raw(), c.raw());
