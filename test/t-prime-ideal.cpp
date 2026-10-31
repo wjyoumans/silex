@@ -1969,7 +1969,8 @@ int test_monogenic_generator_screen() {
         assert(published_residue_degrees(primes) ==
                published_residue_degrees(expected));
         // The reference runs through the same screened code, so also pin the
-        // degrees to values factored independently (PARI idealprimedec: ten and three primes of degree one).
+        // degrees to values from an independent factorisation (ten and
+        // three primes of degree one).
         assert(published_residue_degrees(primes) == hard_coded_degrees);
         // A complete search without a generator is recorded; one that finds
         // a generator records nothing.
