@@ -23,6 +23,23 @@ namespace silex::detail {
 inline constexpr slong kUnitCandidateSortPrecision = 32;
 inline constexpr slong kTorsionStartPrecision = 16;
 inline constexpr slong kRelAddStartPrecision = 32;
+// relation_unit_rank_short (compute.cpp).  The generator logs are read at
+// 64 bits: the factor-log bucket the candidate sort requests first (its
+// 32-bit target plus exponent and factor-count guard bits rounds up to 64),
+// so a cache miss stores the entry the extraction would, and any stored
+// entry hits.  A log ball wider than 2^-40, a basis pivot at or below
+// 2^-30 in the double elimination, or a valuation above 2^52 makes the
+// precheck inconclusive.  The kernel pivot threshold is the reference's
+// (buch2.c:2969, compute_multiple_of_R_pivot: binary exponent above -32,
+// so |x| >= 2^-31).
+inline constexpr slong kUnitRankPrecheckLogPrecision = 64;
+inline constexpr slong kUnitRankPrecheckLogRadiusExp = -40;
+inline constexpr double kUnitRankPrecheckBasisPivotMin =
+        9.3132257461547852e-10;  // 2^-30
+inline constexpr double kUnitRankPrecheckPivotMin =
+        4.6566128730773926e-10;  // 2^-31
+// The class/unit loop runs the precheck on fields of degree 4 and up only.
+inline constexpr slong kUnitRankPrecheckMinDegree = 4;
 // Resource cap on the precision doubling of dependent-unit recovery; it is
 // not a mathematical bound.  Coordinate radii below 2^-127 suffice to
 // reconstruct a denominator below 2^63 (1 / (2 B^2) > 2^-127 for B < 2^63;

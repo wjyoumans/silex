@@ -309,6 +309,40 @@ public:
                 std::memory_order_relaxed);
     }
 
+    // compute_with_relation_class_group_: true while the grh unit-rank
+    // precheck (relation_unit_rank_short) should not run, so every round
+    // runs its unit extraction.  Read once per round.
+    static bool unit_rank_precheck_disabled() noexcept {
+        return unit_rank_precheck_disabled_.load(std::memory_order_relaxed);
+    }
+    // compute_with_relation_class_group_: while positive, the next grh
+    // round that would run the unit-rank precheck reports a rank deficit
+    // without computing it, and the count drops by one.  Read once per such
+    // round.
+    static bool take_forced_unit_rank_precheck_short() noexcept {
+        slong remaining = forced_unit_rank_precheck_short_.load(
+                std::memory_order_relaxed);
+        while (remaining > 0) {
+            if (forced_unit_rank_precheck_short_.compare_exchange_weak(
+                        remaining, remaining - 1,
+                        std::memory_order_relaxed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    // compute_with_relation_class_group_: counts the unit extractions the
+    // precheck skipped and the skipped extractions run late at a
+    // relation-search stall exit.  Relaxed increments; never change a
+    // result.
+    static void count_unit_rank_precheck_skip() noexcept {
+        unit_rank_precheck_skips_.fetch_add(1, std::memory_order_relaxed);
+    }
+    static void count_unit_rank_precheck_late_extraction() noexcept {
+        unit_rank_precheck_late_extractions_.fetch_add(
+                1, std::memory_order_relaxed);
+    }
+
     // run_relation_production_prepass_route_: true while a random-relation
     // refinement after kFinishRefinementStallStart failed analytic finish
     // checks should keep the scheduler's target instead of growing it
@@ -358,6 +392,11 @@ private:
             grh_small_field_early_rank_stalls_{0};
     inline static std::atomic<bool> grh_small_field_attempt_skipped_{false};
     inline static std::atomic<bool> rank_stall_refill_growth_disabled_{false};
+    inline static std::atomic<bool> unit_rank_precheck_disabled_{false};
+    inline static std::atomic<slong> forced_unit_rank_precheck_short_{0};
+    inline static std::atomic<unsigned long> unit_rank_precheck_skips_{0};
+    inline static std::atomic<unsigned long>
+            unit_rank_precheck_late_extractions_{0};
     inline static std::atomic<bool> finish_refinement_growth_disabled_{false};
     inline static std::atomic<slong> finish_refinement_empty_passes_{0};
     inline static std::atomic<unsigned long>
@@ -1146,6 +1185,27 @@ bool set_class_relation_units(bool& ready,
                                     slong outer_add,
                                     ulong validation_bf_max_cutoff,
                                     bool accept_grh_generation) noexcept;
+// Floating-point unit-rank precheck of a grh unit extraction (reference
+// PARI 2.17.3 buch2.c:2959-3005, compute_multiple_of_R, whose rank defect
+// makes Buchall_param ask for more relations before it reads any unit,
+// buch2.c:4095-4111).  True only when the double-precision rank of the log
+// vectors of the relations' kernel, rank([V | L]) - rank(V) for the
+// valuation rows V and the generators' log embeddings L, is below `rank`
+// under the reference pivot rule (an entry counts above 2^-32,
+// compute_multiple_of_R_pivot): set_class_relation_units cannot reach full
+// rank from these relations, since every candidate it reads is a kernel
+// unit of them.  Seeded units, a relation set without a full-rank basis or
+// without extra relations, and any input the double elimination cannot
+// represent or solve reliably give false, as does every internal failure:
+// the extraction then runs as without the precheck.  It only skips work; a
+// false true costs one relation extension (the class/unit loop runs a
+// skipped extraction before taking a relation-search stall exit).  Generator
+// logs come from `embeddings`' log cache at kUnitRankPrecheckLogPrecision.
+bool relation_unit_rank_short(const ClassGroupContext& class_group,
+                              EmbeddingContext& embeddings,
+                              const RelationUnitExtractionState&
+                                      extraction_state,
+                              slong rank) noexcept;
 // Replacement for the a priori denominator bound of add_dependent_unit
 // (OrderUnitGroup::regulator_index_bound) when that bound does not fit in
 // slong, the width the rational-reconstruction search takes.  Only a grh

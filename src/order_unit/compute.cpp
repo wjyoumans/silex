@@ -4821,6 +4821,214 @@ bool set_class_relation_units(bool& ready,
     return true;
 }
 
+bool relation_unit_rank_short(const ClassGroupContext& class_group,
+                              EmbeddingContext& embeddings,
+                              const RelationUnitExtractionState&
+                                      extraction_state,
+                              slong rank) noexcept {
+    // Every inconclusive case below returns false: the extraction then runs
+    // as without the precheck.
+    const Order* order = class_group.parent();
+    const NumberField* field = order == nullptr ? nullptr : order->parent();
+    const slong generators = class_group.generator_count();
+    const slong relation_count = class_group.relation_count();
+    if (field == nullptr || rank <= 0 || generators <= 0 ||
+        !extraction_state.seed_units.empty() ||
+        class_group.relation_rank() < generators ||
+        relation_count <= generators) {
+        return false;
+    }
+    Signature sig;
+    if (embeddings.is_set()) {
+        sig = embeddings.signature();
+    } else if (!signature(sig, *field)) {
+        return false;
+    }
+    const slong places = sig.r1() + sig.r2();
+    if (places - 1 != rank) {
+        return false;
+    }
+
+    std::vector<slong> basis_indices;
+    std::vector<slong> extra_indices;
+    if (!relation_basis_extra_indices(basis_indices, extra_indices,
+                                      class_group) ||
+        static_cast<slong>(basis_indices.size()) != generators ||
+        extra_indices.empty()) {
+        return false;
+    }
+    const slong extras = static_cast<slong>(extra_indices.size());
+    flint::FmpzMat valuations(relation_count, generators);
+    if (!class_group.relations(flint::FmpzMatRef(valuations))) {
+        return false;
+    }
+
+    const std::size_t m = static_cast<std::size_t>(generators);
+    const std::size_t r = static_cast<std::size_t>(rank);
+    const std::size_t e = static_cast<std::size_t>(extras);
+    // Row-major doubles: B (m x m) and E (e x m) are the basis and extra
+    // valuation rows; LB (m x r) and LE (e x r) their generators' product-
+    // mode log embeddings, last place dropped (a unit's log vector sums to
+    // zero, so dropping one place keeps the rank of unit log vectors).
+    std::vector<double> b(m * m);
+    std::vector<double> ex(e * m);
+    std::vector<double> lb(m * r);
+    std::vector<double> le(e * r);
+    flint::ArbVec logs(places);
+    const double max_exact = 4503599627370496.0;  // 2^52
+    auto load_row = [&](double* values, double* log_values,
+                        slong index) noexcept {
+        for (slong j = 0; j < generators; ++j) {
+            const flint::FmpzConstRef value = flint::fmpz_mat_entry(
+                    flint::FmpzMatConstRef(valuations), index, j);
+            if (::fmpz_bits(value.raw()) > 52) {
+                return false;
+            }
+            values[j] = ::fmpz_get_d(value.raw());
+        }
+        const Element* generator = class_group.relation_generator_at(index);
+        // The factor-log cache of the extraction (EmbeddingContext's log
+        // cache): a hit returns the stored entry of any precision at or
+        // above kUnitRankPrecheckLogPrecision, and a miss stores the entry
+        // the candidate sort would store first.
+        if (generator == nullptr ||
+            !logarithmic_embedding(flint::ArbVecRef(logs), embeddings,
+                                   *generator, LogEmbeddingMode::product,
+                                   kUnitRankPrecheckLogPrecision)) {
+            return false;
+        }
+        for (std::size_t j = 0; j < r; ++j) {
+            const arb_struct* entry = logs.data() + j;
+            if (arb_is_finite(entry) == 0 ||
+                mag_cmp_2exp_si(arb_radref(entry),
+                                kUnitRankPrecheckLogRadiusExp) > 0) {
+                return false;
+            }
+            const double value = ::arf_get_d(arb_midref(entry), ARF_RND_NEAR);
+            if (!(std::fabs(value) < max_exact)) {
+                return false;
+            }
+            log_values[j] = value;
+        }
+        return true;
+    };
+    for (std::size_t i = 0; i < m; ++i) {
+        if (!load_row(b.data() + i * m, lb.data() + i * r,
+                      basis_indices[i])) {
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < e; ++i) {
+        if (!load_row(ex.data() + i * m, le.data() + i * r,
+                      extra_indices[i])) {
+            return false;
+        }
+    }
+
+    // X = B^-1 LB by Gaussian elimination with partial pivoting on [B | LB].
+    // B is an exact nonsingular integer matrix (rank `generators`); a pivot
+    // this small means the double elimination is not reliable.
+    std::vector<double> lu = b;
+    std::vector<double> x = lb;
+    for (std::size_t k = 0; k < m; ++k) {
+        std::size_t pivot = k;
+        double best = std::fabs(lu[k * m + k]);
+        for (std::size_t i = k + 1; i < m; ++i) {
+            const double value = std::fabs(lu[i * m + k]);
+            if (value > best) {
+                best = value;
+                pivot = i;
+            }
+        }
+        if (!(best > kUnitRankPrecheckBasisPivotMin)) {
+            return false;
+        }
+        if (pivot != k) {
+            std::swap_ranges(lu.begin() + static_cast<std::ptrdiff_t>(k * m),
+                             lu.begin() + static_cast<std::ptrdiff_t>(
+                                                  k * m + m),
+                             lu.begin() +
+                                     static_cast<std::ptrdiff_t>(pivot * m));
+            std::swap_ranges(x.begin() + static_cast<std::ptrdiff_t>(k * r),
+                             x.begin() + static_cast<std::ptrdiff_t>(
+                                                 k * r + r),
+                             x.begin() +
+                                     static_cast<std::ptrdiff_t>(pivot * r));
+        }
+        const double inverse = 1.0 / lu[k * m + k];
+        for (std::size_t i = k + 1; i < m; ++i) {
+            const double factor = lu[i * m + k] * inverse;
+            if (factor == 0.0) {
+                continue;
+            }
+            for (std::size_t j = k; j < m; ++j) {
+                lu[i * m + j] -= factor * lu[k * m + j];
+            }
+            for (std::size_t j = 0; j < r; ++j) {
+                x[i * r + j] -= factor * x[k * r + j];
+            }
+        }
+    }
+    for (std::size_t k = m; k-- > 0;) {
+        for (std::size_t j = 0; j < r; ++j) {
+            double value = x[k * r + j];
+            for (std::size_t i = k + 1; i < m; ++i) {
+                value -= lu[k * m + i] * x[i * r + j];
+            }
+            x[k * r + j] = value / lu[k * m + k];
+        }
+    }
+
+    // Row i of LE - E X is the log vector of the rational kernel unit of
+    // extra relation i (its relation divided by the basis combination with
+    // the same valuations); these rows span the log space of the units the
+    // extraction can reach from these relations.  Their rank, by the
+    // reference pivot rule (buch2.c:2959-2969, compute_multiple_of_R_pivot:
+    // the largest unused entry of each vector after elimination, accepted
+    // when its binary exponent is above -32), is rank([V | L]) - rank(V).
+    std::vector<char> used(r, 0);
+    std::vector<double> pivot_rows;
+    std::vector<std::size_t> pivot_columns;
+    pivot_rows.reserve(r * r);
+    std::vector<double> unit(r);
+    slong found = 0;
+    for (std::size_t i = 0; i < e && found < rank; ++i) {
+        for (std::size_t j = 0; j < r; ++j) {
+            double value = le[i * r + j];
+            for (std::size_t k = 0; k < m; ++k) {
+                value -= ex[i * m + k] * x[k * r + j];
+            }
+            unit[j] = value;
+        }
+        for (std::size_t p = 0; p < pivot_columns.size(); ++p) {
+            const double* row = pivot_rows.data() + p * r;
+            const std::size_t column = pivot_columns[p];
+            const double factor = unit[column] / row[column];
+            for (std::size_t j = 0; j < r; ++j) {
+                unit[j] -= factor * row[j];
+            }
+            unit[column] = 0.0;
+        }
+        std::size_t column = r;
+        double best = 0.0;
+        for (std::size_t j = 0; j < r; ++j) {
+            const double value = std::fabs(unit[j]);
+            if (used[j] == 0 && value > best) {
+                best = value;
+                column = j;
+            }
+        }
+        if (column == r || !(best >= kUnitRankPrecheckPivotMin)) {
+            continue;
+        }
+        used[column] = 1;
+        pivot_columns.push_back(column);
+        pivot_rows.insert(pivot_rows.end(), unit.begin(), unit.end());
+        ++found;
+    }
+    return found < rank;
+}
+
 }  // namespace detail
 
 using detail::AnalyticClassRegulatorCache;
@@ -5134,6 +5342,9 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
         ValidateRefineSummary validate_summary;
         slong revalidate_passes_done = 0;
         bool candidate_units_from_current_class_context = false;
+        // The unit_add of this round's grh unit extraction when the
+        // unit-rank precheck skipped it, -1 otherwise.
+        slong skipped_extraction_unit_add = -1;
 
         {
             SILEX_PROFILE_SCOPE(
@@ -5202,17 +5413,59 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                     candidate_units_ready = true;
                 }
             } else {
-                SILEX_PROFILE_EVENT(active_diagnostics,
-                                    DiagnosticsModule::unit_group,
-                                    "unit_group.class_relation_units");
-                if (!set_class_relation_units(
-                            candidate_units_ready, unit_improved,
-                            candidate_units, order, candidate_class_group,
-                            embeddings, analytic_cache, relation_unit_state,
-                            precision, rank, unit_add,
-                            refresh_options.validation_bf_max_cutoff,
-                            refresh_options.accept_grh_generation)) {
-                    return false;
+                // grh unit-rank precheck (detail::relation_unit_rank_short,
+                // after reference buch2.c compute_multiple_of_R): a relation
+                // set whose kernel cannot reach full unit rank goes straight
+                // to the relation extension, as the extraction would find
+                // the group below full rank.  It runs on degree
+                // detail::kUnitRankPrecheckMinDegree and up only, and never
+                // replaces an extraction that could improve a full-rank
+                // candidate.
+                bool skip_extraction = false;
+                if (options.requested_certification == CertificationMode::grh &&
+                    order.degree() >= detail::kUnitRankPrecheckMinDegree &&
+                    !(candidate_units.is_set() &&
+                      same_order_parent(candidate_units.parent(), &order) &&
+                      candidate_units.free_rank() == rank) &&
+                    !detail::ComputeTestSeams::unit_rank_precheck_disabled()) {
+                    SILEX_PROFILE_SCOPE(
+                            active_diagnostics, DiagnosticsModule::unit_group,
+                            "unit_group.unit_rank_precheck");
+                    skip_extraction =
+                            detail::ComputeTestSeams::
+                                    take_forced_unit_rank_precheck_short() ||
+                            detail::relation_unit_rank_short(
+                                    candidate_class_group, embeddings,
+                                    relation_unit_state, rank);
+                }
+                if (skip_extraction) {
+                    SILEX_PROFILE_EVENT(active_diagnostics,
+                                        DiagnosticsModule::unit_group,
+                                        "unit_group.unit_rank_precheck_short");
+                    detail::ComputeTestSeams::count_unit_rank_precheck_skip();
+                    SILEX_LOG(active_diagnostics, DiagnosticsModule::unit_group,
+                              LogLevel::detail,
+                              "class/unit unit-rank precheck: relations "
+                              "below full unit rank; extraction skipped");
+                    // What set_class_relation_units leaves on a set below
+                    // full rank: no ready candidate and no improvement.
+                    candidate_units_ready = false;
+                    unit_improved = 0;
+                    skipped_extraction_unit_add = unit_add;
+                } else {
+                    SILEX_PROFILE_EVENT(active_diagnostics,
+                                        DiagnosticsModule::unit_group,
+                                        "unit_group.class_relation_units");
+                    if (!set_class_relation_units(
+                                candidate_units_ready, unit_improved,
+                                candidate_units, order,
+                                candidate_class_group, embeddings,
+                                analytic_cache, relation_unit_state,
+                                precision, rank, unit_add,
+                                refresh_options.validation_bf_max_cutoff,
+                                refresh_options.accept_grh_generation)) {
+                        return false;
+                    }
                 }
                 if (!candidate_units_ready) {
                     SILEX_LOG(active_diagnostics, DiagnosticsModule::unit_group,
@@ -5469,6 +5722,44 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
             return publish_certified();
         }
 
+        // A round whose grh unit extraction the unit-rank precheck skipped
+        // runs it before a relation-search stall exit, on the same relations
+        // (the extension added none), and validates and publishes as the
+        // round would have; so a deficit the precheck reports wrongly costs
+        // the extension only and cannot end the attempt without the
+        // extraction.  `published` is set when the candidate was published.
+        auto run_skipped_extraction = [&](bool& published) noexcept {
+            published = false;
+            if (skipped_extraction_unit_add < 0) {
+                return true;
+            }
+            const slong skipped_add = skipped_extraction_unit_add;
+            skipped_extraction_unit_add = -1;
+            SILEX_PROFILE_EVENT(active_diagnostics,
+                                DiagnosticsModule::unit_group,
+                                "unit_group.unit_rank_precheck_late_extraction");
+            detail::ComputeTestSeams::count_unit_rank_precheck_late_extraction();
+            if (!set_class_relation_units(
+                        candidate_units_ready, unit_improved, candidate_units,
+                        order, candidate_class_group, embeddings,
+                        analytic_cache, relation_unit_state, precision, rank,
+                        skipped_add, refresh_options.validation_bf_max_cutoff,
+                        refresh_options.accept_grh_generation)) {
+                return false;
+            }
+            if (!candidate_units_ready || !validate_candidate() ||
+                !detail::complete_requested_proven_relation_saturation(
+                        candidate_class_group, candidate_units, order,
+                        options, analytic_cache, precision)) {
+                return true;
+            }
+            if (!publish_certified()) {
+                return false;
+            }
+            published = true;
+            return true;
+        };
+
         const slong relation_count_before =
                 candidate_class_group.relation_count();
         flint::Fmpz class_order_before;
@@ -5558,6 +5849,13 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                       LogLevel::detail,
                       "class/unit continuation did not add a relation "
                       "slice");
+            bool skipped_published = false;
+            if (!run_skipped_extraction(skipped_published)) {
+                return false;
+            }
+            if (skipped_published) {
+                return true;
+            }
             bool saturation_validated = false;
             if (!small_field_small_index_saturation(saturation_validated)) {
                 return false;
@@ -5574,6 +5872,13 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                       LogLevel::detail,
                       "class/unit continuation made no relation "
                       "progress");
+            bool skipped_published = false;
+            if (!run_skipped_extraction(skipped_published)) {
+                return false;
+            }
+            if (skipped_published) {
+                return true;
+            }
             bool saturation_validated = false;
             if (!small_field_small_index_saturation(saturation_validated)) {
                 return false;
