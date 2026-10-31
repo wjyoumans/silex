@@ -222,7 +222,21 @@ Changed
   ``multiquadratic_m3_m5_m7`` 53.5% fewer.  Two rows are slower because
   the new attempt does not publish and the transaction falls back to the
   minimum-size base, with the same output as before: ``pure_x7_minus_3``
-  by 17.4% and ``pure_x6_plus_5`` by 10.9%.
+  by 17.4% and ``pure_x6_plus_5`` by 10.9%.  The later change to the
+  attempt's relation budget (first entry under Changed) lets both fields
+  (``x^7 - 3``, ``x^6 + 5``) publish on the small base, so they no longer
+  fall back; this entry's two figures were measured before that change.
+  Four of these rows are also slower (whole-process callgrind Ir of the
+  ``grh`` run, before this change to after it):
+  ``random_d4_h16_s52_proven`` by 34.6% (50.09M to 67.43M),
+  ``random_d6_h8_s60_proven`` by 21.9% (69.79M to 85.07M),
+  ``random_d7_h4_s52_proven`` by 11.3% (76.88M to 85.53M) and
+  ``random_d7_h4_s55_proven`` by 7.1% (67.01M to 71.78M).  The smaller base
+  needs more unit-extraction batches (``set_class_relation_units`` runs 8
+  batches of ``unit_candidate_witnesses`` instead of 1 on ``d4_h16_s52``)
+  and, on ``d7_h4_s55``, an added full-rank unit improvement; results are
+  identical.  Accepted by decision, as are ``pure_x7_minus_3`` and
+  ``pure_x6_plus_5`` above.
 - While the LLL relation route refills the relations of a context that
   already has a presentation for a ``grh`` class/unit request, on fields of
   degree at most 3, a relation ``alpha`` whose exponent row is a stored row
@@ -620,8 +634,13 @@ Changed
   the 56 rows is 0.634 (degree four 0.642, five and six 0.533, seven and
   eight 0.776), for example 0.167 on ``cyclotomic_7_phi6``; the 10 rows
   that do not try the smaller base are within 0.05%, and the controls are
-  unchanged.  Nine rows are slower because the attempt does not reach a
-  full-rank unit group within its budget and the transaction falls back: ``simplest_quartic_t10``
+  unchanged.  Nine rows were slower because the attempt did not reach a
+  full-rank unit group within its budget and the transaction fell back (the
+  later change to the attempt's relation budget, first entry under Changed,
+  lets ``pure_x5_minus_3`` and ``pure_x4_minus_7`` publish on the small
+  base; ``pure_x4_minus_3`` and ``pure_x6_minus_3`` were already on it, so
+  none of these four falls back now, and their figures below were measured
+  before that change): ``simplest_quartic_t10``
   (``x^4 - 10x^3 - 6x^2 + 10x + 1``) by 225%, ``pure_x6_minus_3`` by 47%,
   ``pure_x5_minus_3`` by 43%, ``pure_x4_minus_7`` by 38%,
   ``pure_x4_minus_3`` by 32%, ``pure_x8_minus_5`` by 28%,
