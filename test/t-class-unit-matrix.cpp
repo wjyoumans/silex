@@ -1850,6 +1850,194 @@ int test_analytic_finish_subset_index_falls_back() {
     return 0;
 }
 
+// grh computations never run the relation-subset check: neither a grh
+// transaction nor a finish check with grh relation options outside a
+// proven transaction records a subset check, while the same check with
+// proven relation options does.
+int test_analytic_finish_subset_grh_gated_off() {
+    namespace detail = silex::detail;
+    namespace rs = silex::detail::relation_search;
+    using Hooks = detail::TestHookAccess;
+    const slong coefficients[] = {-2500000001, -1};
+    FieldSetup setup = setup_from_coefficients(coefficients, 2);
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    Hooks::analytic_finish_subset_counts_reset();
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::grh) ||
+        !detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                audit) ||
+        class_group.certification_status() != silex::CertificationMode::grh) {
+        std::cerr << "finish subset grh: grh transaction failed\n";
+        return 1;
+    }
+    if (Hooks::analytic_finish_subset_count(true) != 0 ||
+        Hooks::analytic_finish_subset_count(false) != 0) {
+        std::cerr << "finish subset grh: grh transaction ran the subset\n";
+        return 1;
+    }
+
+    const silex::CertificationMode modes[] = {silex::CertificationMode::grh,
+                                              silex::CertificationMode::proven};
+    for (const silex::CertificationMode mode : modes) {
+        Hooks::analytic_finish_subset_counts_reset();
+        rs::RelationSearchControlState check_state;
+        bool goal_reached = true;
+        detail::ClassGroupRelationOptions relation_options;
+        relation_options.requested_certification = mode;
+        if (rs::apply_analytic_finish_check(
+                    class_group, check_state, goal_reached,
+                    setup.maximal_order, relation_options, false, false,
+                    detail::class_group_finish_workspace(class_group),
+                    nullptr) != rs::AnalyticFinishDecision::finished) {
+            std::cerr << "finish subset grh: finish check did not finish\n";
+            return 1;
+        }
+        const slong subset_checks = Hooks::analytic_finish_subset_count(true) +
+                                    Hooks::analytic_finish_subset_count(false);
+        if (subset_checks !=
+            (mode == silex::CertificationMode::proven ? 1 : 0)) {
+            std::cerr << "finish subset grh: subset gate does not follow "
+                         "the requested certification\n";
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// After a full check reports a relation defect, the next check of the
+// relation search skips the subset check (analytic_finish_subset_allowed).
+// The relations of the proven computation that raise the rank, plus two,
+// give a full-check defect; once the other relations are appended, the
+// next check runs the full check alone, which finishes.
+int test_analytic_finish_subset_skipped_after_defect() {
+    namespace detail = silex::detail;
+    namespace rs = silex::detail::relation_search;
+    using Hooks = detail::TestHookAccess;
+    const slong coefficients[] = {-2500000001, -1};
+    FieldSetup setup = setup_from_coefficients(coefficients, 2);
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::proven) ||
+        !detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                audit) ||
+        class_group.factor_base() == nullptr) {
+        std::cerr << "finish subset defect: proven transaction failed\n";
+        return 1;
+    }
+
+    // The relations that raise the rank, in order, then two more.
+    const slong relation_count = class_group.relation_count();
+    const slong generator_count = class_group.generator_count();
+    sflint::FmpzMat rows(relation_count, generator_count);
+    if (!class_group.relations(sflint::FmpzMatRef(rows))) {
+        std::cerr << "finish subset defect: relations unavailable\n";
+        return 1;
+    }
+    std::vector<char> first(static_cast<std::size_t>(relation_count), 0);
+    std::vector<slong> chosen;
+    for (slong i = 0; i < relation_count &&
+                      static_cast<slong>(chosen.size()) <
+                              class_group.relation_rank();
+         ++i) {
+        sflint::FmpzMat trial(static_cast<slong>(chosen.size()) + 1,
+                              generator_count);
+        for (slong r = 0; r <= static_cast<slong>(chosen.size()); ++r) {
+            const slong source =
+                    r < static_cast<slong>(chosen.size()) ? chosen[r] : i;
+            for (slong j = 0; j < generator_count; ++j) {
+                ::fmpz_set(fmpz_mat_entry(trial.raw(), r, j),
+                           fmpz_mat_entry(rows.raw(), source, j));
+            }
+        }
+        if (::fmpz_mat_rank(trial.raw()) ==
+            static_cast<slong>(chosen.size()) + 1) {
+            chosen.push_back(i);
+            first[static_cast<std::size_t>(i)] = 1;
+        }
+    }
+    slong extra = 2;
+    for (slong i = 0; i < relation_count && extra > 0; ++i) {
+        if (first[static_cast<std::size_t>(i)] == 0) {
+            first[static_cast<std::size_t>(i)] = 1;
+            --extra;
+        }
+    }
+
+    silex::ClassGroupContext partial(setup.maximal_order);
+    silex::Element generator(setup.field);
+    // The relation search's keep policy: a stored relation is appended
+    // even when its row repeats an earlier one.
+    const auto append = [&](char stage) {
+        for (slong i = 0; i < relation_count; ++i) {
+            if (first[static_cast<std::size_t>(i)] != stage) {
+                continue;
+            }
+            silex::Relation relation(*partial.factor_base());
+            bool skipped = true;
+            if (!class_group.relation_generator(generator, i) ||
+                !relation.set_generator(generator) ||
+                !detail::ClassGroupRelationSearchAccess::
+                        append_search_relation(skipped, partial, relation) ||
+                skipped) {
+                return false;
+            }
+        }
+        return partial.publish_presentation();
+    };
+    if (!partial.set_factor_base(*class_group.factor_base()) || !append(1) ||
+        partial.relation_rank() != class_group.relation_rank() ||
+        partial.relation_count() != class_group.relation_rank() + 2) {
+        std::cerr << "finish subset defect: partial context unavailable\n";
+        return 1;
+    }
+
+    Hooks::analytic_finish_subset_counts_reset();
+    rs::RelationSearchControlState check_state;
+    bool goal_reached = true;
+    const detail::ClassGroupRelationOptions relation_options;
+    // Too few relations for the subset: it is unavailable (one fallback),
+    // and the full check reports a defect.
+    if (Hooks::analytic_finish_check_with_subset(
+                partial, check_state, goal_reached, setup.maximal_order,
+                relation_options, detail::class_group_finish_workspace(partial),
+                12) !=
+                rs::AnalyticFinishDecision::analytic_needs_more_relations ||
+        check_state.analytic_finish_subset_allowed ||
+        Hooks::analytic_finish_subset_count(true) != 0 ||
+        Hooks::analytic_finish_subset_count(false) != 1) {
+        std::cerr << "finish subset defect: no full-check defect\n";
+        return 1;
+    }
+
+    goal_reached = true;
+    if (!append(0) || partial.relation_count() != relation_count ||
+        Hooks::analytic_finish_check_with_subset(
+                partial, check_state, goal_reached, setup.maximal_order,
+                relation_options, detail::class_group_finish_workspace(partial),
+                12) != rs::AnalyticFinishDecision::finished ||
+        Hooks::analytic_finish_subset_count(true) != 0 ||
+        Hooks::analytic_finish_subset_count(false) != 1 ||
+        !check_state.analytic_finish_subset_allowed) {
+        std::cerr << "finish subset defect: subset ran after a defect\n";
+        return 1;
+    }
+    return 0;
+}
+
 int test_release_target_proven_transactions() {
     const slong degree_one[] = {0};
     const slong real_quadratic_5[] = {-5, 0};
@@ -4300,6 +4488,8 @@ int main() {
     status |= test_stable_class_group_rows();
     status |= test_analytic_finish_subset_matches_full_check();
     status |= test_analytic_finish_subset_index_falls_back();
+    status |= test_analytic_finish_subset_grh_gated_off();
+    status |= test_analytic_finish_subset_skipped_after_defect();
     status |= test_release_target_proven_transactions();
     status |= test_exact_edge_transactions();
     status |= test_higher_degree_completion_boundaries();
