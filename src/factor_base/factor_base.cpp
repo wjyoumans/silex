@@ -1135,6 +1135,57 @@ slong smallest_residue_degree_without_decomposition(
             : smallest;
 }
 
+// The number of prime ideals above the rational prime p of norm at most
+// `bound`, and the smallest residue degree f among them all, when the
+// defining-polynomial route gives the residue degrees of p without
+// decomposing it; false otherwise (p must then be decomposed).  The route
+// applies only to a p dividing neither the discriminant of the maximal
+// order nor the index of the equation order in it (see
+// DefiningPolynomialResidueDegrees): p is then unramified, and by
+// Dedekind-Kummer the prime ideals above p correspond one to one to the
+// irreducible factors of the defining polynomial modulo p, each of norm
+// p^(degree of its factor), so the count is the number of residue degrees
+// e with p^e <= bound.  The degrees must be positive and sum to the field
+// degree, as they do for a squarefree factorisation; any other answer is
+// refused and p is decomposed.
+bool count_prime_ideals_from_residue_degrees(
+        slong& count,
+        slong& smallest_residue_degree,
+        std::vector<slong>& residue_degrees,
+        detail::DefiningPolynomialResidueDegrees& route,
+        const Order& order,
+        flint::FmpzConstRef rational_prime,
+        flint::FmpzConstRef bound) noexcept {
+    if (!fmpz_abs_fits_ui(rational_prime.raw()) ||
+        !route.residue_degrees(residue_degrees, order,
+                               fmpz_get_ui(rational_prime.raw())) ||
+        residue_degrees.empty()) {
+        return false;
+    }
+    slong smallest = 0;
+    slong total = 0;
+    slong counted = 0;
+    for (const slong degree : residue_degrees) {
+        if (degree <= 0) {
+            return false;
+        }
+        total += degree;
+        if (smallest == 0 || degree < smallest) {
+            smallest = degree;
+        }
+        if (rational_prime_power_at_most_bound(rational_prime, degree,
+                                               bound)) {
+            ++counted;
+        }
+    }
+    if (total != order.degree()) {
+        return false;
+    }
+    count = counted;
+    smallest_residue_degree = smallest;
+    return true;
+}
+
 bool is_inert_prime_decomposition(const PrimeIdealList& decomposed,
                                   slong degree) noexcept {
     if (degree <= 0 || decomposed.size() != 1) {
@@ -1731,6 +1782,12 @@ bool detail::FactorBaseBlockAccess::scan_prime_ideal_norm_bounded(
         }
     }
 
+    // The count (no candidate) keeps every prime ideal of norm at most the
+    // bound; count_prime_ideal_norm_bounded_cached passes exactly these
+    // filters.
+    const bool count_only = candidate == nullptr && cache != nullptr &&
+            include_inert_primes && degree_limit == 0 &&
+            !retain_one_split_prime;
     flint::Fmpz p;
     fmpz_set_ui(p.raw(), 2);
     PrimeIdealList local;
@@ -1740,12 +1797,51 @@ bool detail::FactorBaseBlockAccess::scan_prime_ideal_norm_bounded(
         // Entry k of the cache is the decomposition of the k-th rational
         // prime, so a build at a larger bound reuses every decomposition an
         // earlier build of the same order computed and decomposes only the
-        // primes beyond it.  A placeholder entry stands for a prime with no
-        // prime ideal of norm at most the bound of the build that reached
-        // it; it is decomposed only once a bound admits its smallest
-        // residue degree.
+        // primes beyond it.  A placeholder entry stands for a prime not yet
+        // decomposed, with the smallest residue degree f of the prime
+        // ideals above it: a build skips it while p^f exceeds the bound and
+        // decomposes it once a bound admits p^f; a count reads it from its
+        // residue degrees again (see PrimeDecompositionCache).
         const PrimeIdealList* decomposition = nullptr;
         bool decompose = true;
+        if (count_only && (prime_position >= cache->decompositions.size() ||
+                           (cache->skipped_smallest_residue_degree
+                                            [prime_position] > 0 &&
+                            rational_prime_power_at_most_bound(
+                                    flint::FmpzConstRef(p),
+                                    cache->skipped_smallest_residue_degree
+                                            [prime_position],
+                                    bound)))) {
+            // The count reads the prime ideals of a prime the cache holds
+            // undecomposed (a new prime, or a placeholder whose smallest
+            // residue degree the bound now admits) from its residue degrees
+            // and leaves p undecomposed: a new prime gets a placeholder
+            // with its smallest residue degree, as a skipped prime does,
+            // and the build that needs its prime ideals decomposes it then.
+            slong counted_here = 0;
+            slong smallest = 0;
+            bool counted_from_route = false;
+            {
+                SILEX_PROFILE_SCOPE(
+                        diagnostics, DiagnosticsModule::class_group,
+                        "factor_base.norm_bounded.residue_degrees");
+                counted_from_route = count_prime_ideals_from_residue_degrees(
+                        counted_here, smallest, residue_degrees,
+                        cache->residue_degrees, cache->order,
+                        flint::FmpzConstRef(p), bound);
+            }
+            if (counted_from_route) {
+                count += counted_here;
+                if (prime_position >= cache->decompositions.size()) {
+                    cache->decompositions.emplace_back();
+                    cache->skipped_smallest_residue_degree.push_back(
+                            smallest);
+                }
+                ++prime_position;
+                fmpz_nextprime(p.raw(), p.raw(), 1);
+                continue;
+            }
+        }
         if (cache != nullptr &&
             prime_position < cache->decompositions.size()) {
             const slong skipped = cache->skipped_smallest_residue_degree
@@ -1841,8 +1937,9 @@ bool detail::FactorBaseBlockAccess::scan_prime_ideal_norm_bounded(
                 positive_residue_degrees = false;
             }
             // The count fails where append_prime would reject the prime
-            // for lacking prime data, so that it fails exactly where the
-            // build does; append_prime's other rejections (another parent
+            // for lacking prime data, so that, for the primes it
+            // decomposes, it fails exactly where the build does;
+            // append_prime's other rejections (another parent
             // order, a repeated prime) cannot occur here: the cache checks
             // the order and decompose_prime lists distinct primes.
             if (candidate == nullptr ? !prime->has_prime_data()

@@ -616,13 +616,59 @@ int test_norm_bounded_build_with_decomposition_cache() {
     return 0;
 }
 
+// Whether p^f <= bound, for f >= 1 and small values.
+bool prime_power_at_most(ulong p, slong f, ulong bound) noexcept {
+    ulong power = 1;
+    for (slong i = 0; i < f; ++i) {
+        if (power > bound / p) {
+            return false;
+        }
+        power *= p;
+    }
+    return power <= bound;
+}
+
+// The entries of a counted cache against those of a cache filled by builds
+// at the same bounds: the same primes are reached; a prime the builds
+// skipped has the same placeholder in both; a prime the count decomposed
+// was decomposed by the builds too, into as many prime ideals; and every
+// other count entry is a placeholder the count left undecomposed.
+bool counted_cache_matches_built(
+        const silex::detail::PrimeDecompositionCache& counted,
+        const silex::detail::PrimeDecompositionCache& built) noexcept {
+    if (counted.decompositions.size() != built.decompositions.size() ||
+        counted.skipped_smallest_residue_degree.size() !=
+                counted.decompositions.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < counted.decompositions.size(); ++i) {
+        const slong counted_marker = counted.skipped_smallest_residue_degree[i];
+        const slong built_marker = built.skipped_smallest_residue_degree[i];
+        if (built_marker > 0 && counted_marker != built_marker) {
+            return false;
+        }
+        if (counted_marker == 0 &&
+            (built_marker != 0 || counted.decompositions[i].size() !=
+                                          built.decompositions[i].size())) {
+            return false;
+        }
+        if (counted_marker > 0 && counted.decompositions[i].size() != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // count_prime_ideal_norm_bounded_cached counts exactly the base
-// build_prime_ideal_norm_bounded_cached builds at the same bound, through
-// the cache in the same way: over growing and shrinking bounds, on a cubic,
-// a quartic and a quadratic order, the count equals the built length, every
-// counted prime ideal has positive residue degree, the counted cache equals
-// the built cache entry for entry, and a build after a count decomposes no
-// prime.  A cache bound to another order fails the count with count 0.
+// build_prime_ideal_norm_bounded_cached builds at the same bound: over
+// growing and shrinking bounds, on a cubic, a quartic and a quadratic
+// order, the count equals the built length and every counted prime ideal
+// has positive residue degree.  The count reaches the same primes as the
+// build but leaves the primes the defining-polynomial route covers
+// undecomposed (counted_cache_matches_built), and a build after the count
+// decomposes only those placeholders whose prime ideals it keeps, reaching
+// no new prime and equalling the build without a count.  A cache bound to
+// another order fails the count with count 0.
 int test_norm_bounded_count_matches_build() {
     silex::NumberField cubic = cubic_field();
     silex::Order cubic_equation = silex::test::equation_order(cubic);
@@ -664,16 +710,9 @@ int test_norm_bounded_count_matches_build() {
             assert(count == built.length());
             assert(count == fresh.length());
             assert(positive);
-            assert(counted_cache.decompositions.size() ==
-                   built_cache.decompositions.size());
-            assert(counted_cache.skipped_smallest_residue_degree ==
-                   built_cache.skipped_smallest_residue_degree);
-            for (std::size_t i = 0; i < counted_cache.decompositions.size();
-                 ++i) {
-                assert(counted_cache.decompositions[i].size() ==
-                       built_cache.decompositions[i].size());
-            }
-            // The build after the count reads every prime from the cache.
+            assert(counted_cache_matches_built(counted_cache, built_cache));
+            // The build after the count reaches no new prime and fills
+            // exactly the placeholders of norm at most the bound.
             const std::size_t cached_primes =
                     counted_cache.decompositions.size();
             const std::vector<slong> skipped =
@@ -684,7 +723,22 @@ int test_norm_bounded_count_matches_build() {
                                    after_count, sflint::FmpzConstRef(bound),
                                    counted_cache));
             assert(counted_cache.decompositions.size() == cached_primes);
-            assert(counted_cache.skipped_smallest_residue_degree == skipped);
+            ulong p = 2;
+            for (std::size_t i = 0; i < cached_primes;
+                 ++i, p = n_nextprime(p, 1)) {
+                const slong after =
+                        counted_cache.skipped_smallest_residue_degree[i];
+                if (skipped[i] > 0 &&
+                    prime_power_at_most(p, skipped[i],
+                                        static_cast<ulong>(value))) {
+                    assert(after == 0);
+                    assert(counted_cache.decompositions[i].size() ==
+                           built_cache.decompositions[i].size());
+                } else {
+                    assert(after == skipped[i]);
+                }
+            }
+            assert(counted_cache_matches_built(counted_cache, built_cache));
             assert(after_count.equal(built));
         }
     }
@@ -713,6 +767,159 @@ silex::NumberField monic_field(const slong* coefficients,
     }
     return silex::test::field_by_polynomial(
         sflint::FmpqPolyConstRef(polynomial));
+}
+
+// Checks a cache left by counts alone at `bound` (at least 2) against the
+// defining-polynomial route: a prime the route covers is a placeholder
+// keeping its smallest residue degree, and a prime it does not cover
+// (ramified, or dividing the index of the equation order) is decomposed.
+// Sets the flags when a covered prime has a prime ideal of norm at most
+// the bound and when an uncovered prime is reached.
+bool count_cache_follows_route(
+        const silex::Order& maximal,
+        const silex::detail::PrimeDecompositionCache& cache,
+        ulong bound,
+        bool& placeholder_in_bound,
+        bool& decomposed_uncovered) noexcept {
+    silex::detail::DefiningPolynomialResidueDegrees route;
+    if (!route.init(maximal)) {
+        return false;
+    }
+    ulong p = 2;
+    for (std::size_t i = 0; i < cache.decompositions.size();
+         ++i, p = n_nextprime(p, 1)) {
+        std::vector<slong> degrees;
+        const slong marker = cache.skipped_smallest_residue_degree[i];
+        if (route.residue_degrees(degrees, maximal, p)) {
+            slong smallest = 0;
+            for (const slong degree : degrees) {
+                if (smallest == 0 || degree < smallest) {
+                    smallest = degree;
+                }
+            }
+            if (marker != smallest || cache.decompositions[i].size() != 0) {
+                return false;
+            }
+            placeholder_in_bound = placeholder_in_bound ||
+                    prime_power_at_most(p, smallest, bound);
+        } else {
+            if (marker != 0 || cache.decompositions[i].size() == 0) {
+                return false;
+            }
+            decomposed_uncovered = true;
+        }
+    }
+    return p > bound;
+}
+
+// The grh factor-base probe's use of the count: counts at doubling bounds up
+// to B_min decompose only the primes the defining-polynomial route does not
+// cover (ramified primes and index divisors) and leave the others as
+// placeholders.  Then a build at a smaller bound (the small-field base) and
+// a build at B_min (the fallback base) from the same cache equal fresh
+// builds, the B_min build has exactly the counted length, and the
+// count-then-build pair at one bound agrees too.  Q(sqrt(5)) from x^2 - 5:
+// 2 divides the index of Z[sqrt(5)], 5 ramifies.  Dedekind's cubic
+// x^3 - x^2 - 2x - 8: 2 divides the index of every Z[theta]; the
+// discriminant is -503, so 503 ramifies.
+int test_norm_bounded_count_leaves_route_primes_undecomposed() {
+    struct Case {
+        slong coefficients[4];
+        slong degree;
+        slong small_bound;
+        slong minimum_bound;
+    };
+    const Case cases[] = {
+            {{-5, 0, 1, 0}, 2, 16, 128},
+            {{-8, -2, -1, 1}, 3, 64, 1024},
+    };
+    for (const Case& c : cases) {
+        silex::NumberField field = monic_field(c.coefficients, c.degree);
+        silex::Order equation = silex::test::equation_order(field);
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(equation));
+        assert(!equation.is_maximal());
+
+        // Count then build at the same bound.
+        {
+            silex::detail::PrimeDecompositionCache cache;
+            sflint::Fmpz bound;
+            assert(set_fmpz_si(bound, c.small_bound));
+            slong count = -1;
+            bool positive = false;
+            assert(silex::detail::FactorBaseBlockAccess::
+                           count_prime_ideal_norm_bounded_cached(
+                                   count, positive, maximal,
+                                   sflint::FmpzConstRef(bound), cache));
+            assert(positive);
+            bool placeholder_in_bound = false;
+            bool decomposed_uncovered = false;
+            assert(count_cache_follows_route(
+                    maximal, cache, static_cast<ulong>(c.small_bound),
+                    placeholder_in_bound, decomposed_uncovered));
+            assert(placeholder_in_bound && decomposed_uncovered);
+            silex::FactorBase built(maximal);
+            silex::FactorBase fresh(maximal);
+            assert(silex::detail::FactorBaseBlockAccess::
+                           build_prime_ideal_norm_bounded_cached(
+                                   built, sflint::FmpzConstRef(bound),
+                                   cache));
+            assert(fresh.build_prime_ideal_norm_bounded(
+                    sflint::FmpzConstRef(bound)));
+            assert(built.equal(fresh) && fresh.equal(built));
+            assert(built.length() == count);
+            assert(all_block_completeness_matches_decomposition(built));
+        }
+
+        // Counts up to B_min, then the small-field build and the fallback
+        // build at B_min.
+        silex::detail::PrimeDecompositionCache cache;
+        slong minimum_count = -1;
+        for (slong value = 2; value <= c.minimum_bound; value *= 2) {
+            sflint::Fmpz bound;
+            assert(set_fmpz_si(bound, value));
+            bool positive = false;
+            assert(silex::detail::FactorBaseBlockAccess::
+                           count_prime_ideal_norm_bounded_cached(
+                                   minimum_count, positive, maximal,
+                                   sflint::FmpzConstRef(bound), cache));
+            assert(positive);
+        }
+        bool placeholder_in_bound = false;
+        bool decomposed_uncovered = false;
+        assert(count_cache_follows_route(
+                maximal, cache, static_cast<ulong>(c.minimum_bound),
+                placeholder_in_bound, decomposed_uncovered));
+        assert(placeholder_in_bound && decomposed_uncovered);
+        const std::size_t reached = cache.decompositions.size();
+        for (const slong value : {c.small_bound, c.minimum_bound}) {
+            sflint::Fmpz bound;
+            assert(set_fmpz_si(bound, value));
+            silex::FactorBase built(maximal);
+            silex::FactorBase fresh(maximal);
+            assert(silex::detail::FactorBaseBlockAccess::
+                           build_prime_ideal_norm_bounded_cached(
+                                   built, sflint::FmpzConstRef(bound),
+                                   cache));
+            assert(fresh.build_prime_ideal_norm_bounded(
+                    sflint::FmpzConstRef(bound)));
+            assert(built.equal(fresh) && fresh.equal(built));
+            assert(all_block_completeness_matches_decomposition(built));
+            assert(cache.decompositions.size() == reached);
+            // The build decomposes only the placeholders it keeps.
+            ulong p = 2;
+            for (std::size_t i = 0; i < reached; ++i, p = n_nextprime(p, 1)) {
+                const slong marker = cache.skipped_smallest_residue_degree[i];
+                assert(marker == 0 ||
+                       !prime_power_at_most(p, marker,
+                                            static_cast<ulong>(value)));
+            }
+            if (value == c.minimum_bound) {
+                assert(built.length() == minimum_count);
+            }
+        }
+    }
+    return 0;
 }
 
 std::size_t skipped_entry_count(
@@ -1431,6 +1638,7 @@ int main() {
     assert(test_lll_relation_base_from_norm_bounded() == 0);
     assert(test_norm_bounded_build_with_decomposition_cache() == 0);
     assert(test_norm_bounded_count_matches_build() == 0);
+    assert(test_norm_bounded_count_leaves_route_primes_undecomposed() == 0);
     assert(test_norm_bounded_build_skips_primes_over_the_bound() == 0);
     assert(test_defining_polynomial_residue_degrees_shared_by_order() == 0);
     assert(test_equal_copies_and_independent_builds() == 0);

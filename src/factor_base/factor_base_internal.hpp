@@ -12,16 +12,25 @@
 namespace silex::detail {
 
 // Decompositions of the rational primes 2, 3, 5, ..., in that order, kept
-// across norm-bounded builds of one maximal order: entry k is
+// across norm-bounded builds and counts of one maximal order: entry k is
 // decompose_prime of the k-th rational prime, or, when
 // skipped_smallest_residue_degree[k] > 0, an empty placeholder for a prime
-// that a build skipped without decomposing it.  A prime is skipped only
-// when residue_degrees (the defining-polynomial route, under its own gate)
-// gives its residue degrees and p^f exceeds the bound for the smallest of
-// them, f, so that no prime ideal above p has norm at most the bound.  The
-// placeholder keeps that f: a later build at a bound of at least p^f
-// decomposes p then and fills the entry.  `order` is a copy of the parent
-// order of the first build, for which residue_degrees is prepared; a later
+// not yet decomposed (0 marks a decomposed entry).  A placeholder is stored
+// only for a prime whose residue degrees residue_degrees (the
+// defining-polynomial route, under its own gate: p unramified and prime to
+// the index of the equation order) gives, and keeps the smallest of them,
+// f; every prime ideal above p then has norm at least p^f.  A build stores
+// one for a prime it skips because p^f exceeds its bound (no prime ideal
+// above p has norm at most the bound).  A count
+// (FactorBaseBlockAccess::count_prime_ideal_norm_bounded_cached) stores one
+// for every new prime the route covers, whatever its bound, and counts its
+// prime ideals from the residue degrees instead of decomposing it.  A later
+// build at a bound below p^f skips the placeholder; one at a bound of at
+// least p^f decomposes p then and fills the entry (marker 0); a later count
+// at a bound of at least p^f counts it from its residue degrees again.
+// Ramified primes and divisors of the index, which the route does not
+// cover, are always decomposed.  `order` is a copy of the parent order of
+// the first build or count, for which residue_degrees is prepared; a later
 // build over an order with other data fails.
 struct PrimeDecompositionCache {
     std::vector<PrimeIdealList> decompositions;
@@ -57,15 +66,30 @@ public:
     // base over `order`: `count` receives its number of prime ideals and
     // `positive_residue_degrees` whether every one of them has positive
     // residue degree.  The primes are visited in the same order and through
-    // the cache in the same way as by that build, so the cache afterwards is
-    // the one the build would leave, and a later build at this bound (or a
-    // smaller one) decomposes no prime.  The count fails where the build's
-    // append_prime would reject a prime for lacking prime data; its other
-    // rejections, a prime of another parent order or a repeated prime,
-    // cannot occur, since the cache is bound to one order and
-    // decompose_prime lists distinct primes (see FactorBase::append_prime).
-    // So the count succeeds exactly when the build does and equals the
-    // built length.  No prime ideal is copied and no
+    // the same cache as by that build.  A prime the cache holds decomposed
+    // is counted from its decomposition.  A prime the cache does not hold
+    // decomposed (a new prime, or a placeholder whose smallest residue
+    // degree the bound admits) is counted from the residue degrees of the
+    // defining-polynomial route when the route covers it, the number of
+    // residue degrees e with p^e <= bound, and left undecomposed: a new
+    // prime gets a placeholder with marker f > 0, its smallest residue degree
+    // (see PrimeDecompositionCache).  For an unramified p prime to the index
+    // of the equation order, Dedekind-Kummer puts the prime ideals above p in
+    // bijection with the irreducible factors of the defining polynomial
+    // modulo p, of norms p^(their degrees), so this is the number of prime
+    // ideals above p the build keeps, each of positive residue degree.  Only
+    // the other primes (ramified, dividing the index, or beyond the route)
+    // are decomposed here.  So the cache afterwards has an entry for every
+    // prime the build would reach, but a build at this bound decomposes the
+    // placeholders of norm at most the bound then.  The count fails where
+    // the build's append_prime would reject a prime it decomposed here for
+    // lacking prime data; a decompose_prime failure for a prime counted from
+    // its residue degrees surfaces only at the build that decomposes it.
+    // append_prime's other rejections, a prime of another parent order or a
+    // repeated prime, cannot occur, since the cache is bound to one order
+    // and decompose_prime lists distinct primes (see
+    // FactorBase::append_prime).  So, when the build succeeds, the count
+    // succeeds and equals the built length.  No prime ideal is copied and no
     // rational-prime block is formed.  On failure `count` is 0 and
     // `positive_residue_degrees` false; the cache rules of the build above
     // apply unchanged.
