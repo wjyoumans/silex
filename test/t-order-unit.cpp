@@ -11869,6 +11869,131 @@ int test_word_x_power_mod_folds_agree() {
     return 0;
 }
 
+// The unrolled dense fold of the word kernel
+// (word_x_power_mod_dense_unrolled, residue_field/word_frobenius_internal.hpp)
+// against the loop form with both squares and against FLINT's
+// nmod_poly_powmod_x_ui_preinv, at every unrolled degree 2 to
+// kWordUnrolledMaxDegree (degree 1 is outside the kernel, which the
+// dispatch declines; test_word_x_power_mod_matches_flint).  The primes are
+// 2, 3, 5, 7, random primes of 3 bits up to the kernel's prime limit for
+// the degree and the five largest primes below the limit; g is random,
+// x^d + (q - 1), or has every low coefficient q - 1, the largest residues,
+// which reach the overflow bound of the sums.  The exponents cover
+// 1, 2, 3, powers of two (no set bit after the leading one), 2^k - 1
+// (every bit set, so every step folds the multiplication by x),
+// (q - 1) / 2, q, random e and 2^64 - 1.
+template <slong Degree>
+slong test_word_x_power_mod_unrolled_degree(flint_rand_t state) {
+    namespace sd = silex::detail;
+    constexpr std::size_t kDegree = static_cast<std::size_t>(Degree);
+    const ulong limit = sd::word_frobenius_prime_limit(Degree);
+    std::vector<ulong> primes = {2, 3, 5, 7};
+    const int limit_bits = static_cast<int>(FLINT_BIT_COUNT(limit - 1));
+    for (int bits = 3; bits <= limit_bits; ++bits) {
+        primes.push_back(n_randprime(state, static_cast<ulong>(bits), 1));
+    }
+    ulong below = limit;
+    for (int i = 0; i < 5; ++i) {
+        below = previous_prime(below);
+        primes.push_back(below);
+    }
+    slong compared = 0;
+    for (ulong q : primes) {
+        const sd::WordModulus modulus = sd::word_modulus(q);
+        std::vector<std::vector<ulong>> shapes;
+        for (int trial = 0; trial < 6; ++trial) {
+            std::vector<ulong> g(kDegree + 1);
+            for (std::size_t i = 0; i < kDegree; ++i) {
+                g[i] = n_randint(state, q);
+            }
+            g[kDegree] = 1;
+            shapes.push_back(g);
+        }
+        std::vector<ulong> g(kDegree + 1, 0);
+        g[0] = q - 1;
+        g[kDegree] = 1;
+        shapes.push_back(g);
+        g.assign(kDegree + 1, q - 1);
+        g[kDegree] = 1;
+        shapes.push_back(g);
+        for (const std::vector<ulong>& shape : shapes) {
+            std::array<ulong, kDegree> negated;
+            for (std::size_t j = 0; j < kDegree; ++j) {
+                negated[j] = shape[j] == 0 ? 0 : q - shape[j];
+            }
+            sflint::NmodPoly flint_modulus(q);
+            for (std::size_t i = 0; i <= kDegree; ++i) {
+                nmod_poly_set_coeff_ui(flint_modulus.raw(),
+                                       static_cast<slong>(i), shape[i]);
+            }
+            sflint::NmodPoly reverse(q);
+            sflint::NmodPoly preinverse(q);
+            nmod_poly_reverse(reverse.raw(), flint_modulus.raw(),
+                              flint_modulus.raw()->length);
+            nmod_poly_inv_series_newton(preinverse.raw(), reverse.raw(),
+                                        flint_modulus.raw()->length);
+            const int k = 1 + static_cast<int>(n_randint(state, 63));
+            const ulong exponents[] = {1,
+                                       2,
+                                       3,
+                                       UWORD(1) << k,
+                                       (UWORD(1) << k) - 1,
+                                       (q - 1) / 2,
+                                       q,
+                                       n_randtest_not_zero(state),
+                                       n_randtest_not_zero(state),
+                                       UWORD_MAX};
+            for (ulong exponent : exponents) {
+                if (exponent == 0) {
+                    continue;
+                }
+                std::array<ulong, kDegree> unrolled;
+                std::array<ulong, kDegree> loops;
+                std::array<ulong, kDegree> loops_full;
+                std::array<ulong, kDegree> dispatched;
+                sd::word_x_power_mod_dense_unrolled<Degree>(
+                        unrolled, negated, exponent, modulus);
+                sd::word_x_power_mod_dense_loops<Degree,
+                                                 sd::WordSquare::symmetric>(
+                        loops, negated, exponent, modulus);
+                sd::word_x_power_mod_dense_loops<Degree,
+                                                 sd::WordSquare::full>(
+                        loops_full, negated, exponent, modulus);
+                sd::word_x_power_mod<Degree, sd::WordSquare::symmetric,
+                                     sd::WordFold::dense>(
+                        dispatched, shape.data(), exponent, modulus);
+                sflint::NmodPoly expected(q);
+                nmod_poly_powmod_x_ui_preinv(expected.raw(), exponent,
+                                             flint_modulus.raw(),
+                                             preinverse.raw());
+                for (std::size_t i = 0; i < kDegree; ++i) {
+                    assert(unrolled[i] < q);
+                    assert(unrolled[i] == loops[i]);
+                    assert(unrolled[i] == loops_full[i]);
+                    assert(unrolled[i] == dispatched[i]);
+                    assert(unrolled[i] ==
+                           nmod_poly_get_coeff_ui(expected.raw(),
+                                                  static_cast<slong>(i)));
+                }
+                ++compared;
+            }
+        }
+    }
+    if constexpr (Degree < silex::detail::kWordUnrolledMaxDegree) {
+        compared += test_word_x_power_mod_unrolled_degree<Degree + 1>(state);
+    }
+    return compared;
+}
+
+int test_word_x_power_mod_unrolled_matches_loops() {
+    flint_rand_t state;
+    flint_rand_init(state);
+    const slong compared = test_word_x_power_mod_unrolled_degree<2>(state);
+    flint_rand_clear(state);
+    assert(compared > 0);
+    return 0;
+}
+
 // Counts the stable scan's closed-form binomial routes by profile event.
 struct BinomialRouteEvents {
     slong power = 0;
@@ -18172,6 +18297,7 @@ int main() {
     test_degree_one_roots_mod_q_root_finder();
     test_word_x_power_mod_matches_flint();
     test_word_x_power_mod_folds_agree();
+    test_word_x_power_mod_unrolled_matches_loops();
     test_binomial_x_power_mod_matches_flint();
     test_binomial_roots_mod_prime_matches_flint();
     test_split_quadratic_roots_mod_prime_matches_flint();

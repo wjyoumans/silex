@@ -5,6 +5,8 @@
 
 #include <array>
 #include <cstddef>
+#include <type_traits>
+#include <utility>
 
 namespace silex::detail {
 
@@ -28,6 +30,16 @@ namespace silex::detail {
 //   - for j < d, square[j] + sum over d <= k <= 2d - 2 of
 //     reduce(square[k]) reduction[k - d][j]: at most (j + 1) + (d - 1)
 //     <= 2d - 1 products, each at most M^2 (j = d - 1 attains 2d - 1);
+//   - in the unrolled dense fold (word_x_power_mod_dense_unrolled, degrees
+//     up to kWordUnrolledMaxDegree), a step with a clear exponent bit forms
+//     exactly the two sums above.  A step with a set bit folds x power^2,
+//     whose coefficients are those of the square moved up by one: for
+//     d <= k <= 2d - 1, the coefficient of x^k is square[k - 1], at most
+//     d products before its reduction; for j < d the sum is square[j - 1]
+//     (zero for j = 0), at most j products, plus one product
+//     reduce(.) reduction[k - d][j] for each d <= k <= 2d - 1, d products,
+//     so at most j + d <= 2d - 1 products, each at most M^2.  Its table
+//     has one more row, x^(2d - 1) mod f, built as the others;
 //   - in the sparse fold (word_x_power_mod_sparse), each coefficient of
 //     the square plus its fold products: at most 2d - 1 products, each at
 //     most M^2 (counted there);
@@ -158,10 +170,146 @@ constexpr std::size_t word_sparse_fold_limit(slong degree) noexcept {
     return static_cast<std::size_t>(degree);
 }
 
+// The dense fold with its loops unrolled at compile time, taken for the
+// symmetric square at degrees up to kWordUnrolledMaxDegree.  Each
+// coefficient of the square, and each folded coefficient, is one
+// straight-line sum of the same products word_square and the loop form
+// add, so the integers, and the residues, are the same.  A set exponent
+// bit is folded into the squaring: the step reduces x power^2, the square
+// moved up by one coefficient, through the table rows x^d to x^(2d - 1)
+// mod f, instead of reducing power^2 and then multiplying by x with d more
+// reductions.  The remainder of division by the monic f is unique, so this
+// gives the residues of the loop form.  The overflow comment above bounds
+// both kinds of step.
+constexpr slong kWordUnrolledMaxDegree = WORD(12);
+
+// Coefficient `Index` (0 <= Index <= 2 Degree - 2) of power^2, from
+// power and twice[i] = 2 power[i]: power[i]^2 at Index = 2i and
+// twice[i] power[j] for i < j, i + j = Index, as in word_square.
+template <std::size_t Degree, std::size_t Index, std::size_t... I>
+inline ulong word_square_coefficient(const ulong* power,
+                                     const ulong* twice,
+                                     std::index_sequence<I...>) noexcept {
+    const auto term = [&](auto position) -> ulong {
+        constexpr std::size_t i = decltype(position)::value;
+        if constexpr (i <= Index && Index - i < Degree) {
+            constexpr std::size_t j = Index - i;
+            if constexpr (i < j) {
+                return twice[i] * power[j];
+            } else if constexpr (i == j) {
+                return power[i] * power[i];
+            } else {
+                return 0;
+            }
+        } else {
+            return 0;
+        }
+    };
+    return (term(std::integral_constant<std::size_t, I>{}) + ... +
+            ulong(0));
+}
+
+// square[s] for 0 <= s <= 2 Degree - 1: the unreduced coefficient of x^s
+// in x^Shift power^2, Shift 0 or 1.
+template <std::size_t Degree, std::size_t Shift, std::size_t... S>
+inline void word_square_shifted(ulong* square,
+                                const ulong* power,
+                                const ulong* twice,
+                                std::index_sequence<S...>) noexcept {
+    const auto coefficient = [&](auto position) -> ulong {
+        constexpr std::size_t s = decltype(position)::value;
+        if constexpr (s >= Shift && s - Shift <= 2 * Degree - 2) {
+            return word_square_coefficient<Degree, s - Shift>(
+                    power, twice, std::make_index_sequence<Degree>{});
+        } else {
+            return 0;
+        }
+    };
+    ((square[S] = coefficient(std::integral_constant<std::size_t, S>{})),
+     ...);
+}
+
+// power[j] = reduce(square[j] + sum over k < Rows of
+// reduce(square[Degree + k]) reduction[k][j]) for every j < Degree.
+template <std::size_t Degree, std::size_t Rows, std::size_t... J>
+inline void word_fold_unrolled(
+        std::array<ulong, Degree>& power,
+        const ulong* square,
+        const std::array<std::array<ulong, Degree>, Degree>& reduction,
+        const WordModulus& modulus,
+        std::index_sequence<J...>) noexcept {
+    std::array<ulong, Rows> high;
+    [&]<std::size_t... K>(std::index_sequence<K...>) {
+        ((high[K] = word_reduce(square[Degree + K], modulus)), ...);
+    }(std::make_index_sequence<Rows>{});
+    const auto column = [&](auto position) -> ulong {
+        constexpr std::size_t j = decltype(position)::value;
+        return [&]<std::size_t... K>(std::index_sequence<K...>) {
+            return (square[j] + ... + (high[K] * reduction[K][j]));
+        }(std::make_index_sequence<Rows>{});
+    };
+    ((power[J] = word_reduce(
+              column(std::integral_constant<std::size_t, J>{}), modulus)),
+     ...);
+}
+
+// x^exponent mod f as word_x_power_mod_dense_loops with the symmetric
+// square, by the unrolled steps described at kWordUnrolledMaxDegree.
+template <slong Degree>
+void word_x_power_mod_dense_unrolled(
+        std::array<ulong, static_cast<std::size_t>(Degree)>& power,
+        const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
+        ulong exponent,
+        const WordModulus& modulus) noexcept {
+    constexpr std::size_t kDegree = static_cast<std::size_t>(Degree);
+
+    // reduction[k][j]: coefficient of x^j in x^(Degree + k) mod f, for
+    // 0 <= k <= Degree - 1; the last row, x^(2 Degree - 1), serves the
+    // steps with a set exponent bit.
+    std::array<std::array<ulong, kDegree>, kDegree> reduction;
+    reduction[0] = negated;
+    for (std::size_t k = 1; k < kDegree; ++k) {
+        const ulong top = reduction[k - 1][kDegree - 1];
+        reduction[k][0] = word_mulmod(top, reduction[0][0], modulus);
+        for (std::size_t j = 1; j < kDegree; ++j) {
+            reduction[k][j] = word_reduce(
+                    reduction[k - 1][j - 1] + top * reduction[0][j],
+                    modulus);
+        }
+    }
+
+    power.fill(0);
+    power[1] = 1;
+    for (slong bit = static_cast<slong>(FLINT_BIT_COUNT(exponent)) - 2;
+         bit >= 0; --bit) {
+        std::array<ulong, kDegree> twice;
+        for (std::size_t i = 0; i < kDegree; ++i) {
+            twice[i] = power[i] + power[i];
+        }
+        std::array<ulong, 2 * kDegree> square;
+        if (((exponent >> bit) & UWORD(1)) != 0) {
+            word_square_shifted<kDegree, 1>(
+                    square.data(), power.data(), twice.data(),
+                    std::make_index_sequence<2 * kDegree>{});
+            word_fold_unrolled<kDegree, kDegree>(
+                    power, square.data(), reduction, modulus,
+                    std::make_index_sequence<kDegree>{});
+        } else {
+            word_square_shifted<kDegree, 0>(
+                    square.data(), power.data(), twice.data(),
+                    std::make_index_sequence<2 * kDegree>{});
+            word_fold_unrolled<kDegree, kDegree - 1>(
+                    power, square.data(), reduction, modulus,
+                    std::make_index_sequence<kDegree>{});
+        }
+    }
+}
+
 // x^exponent mod f by left-to-right binary powering from x, with the
-// dense fold: negated[j] = -f_j mod p.
+// dense fold: negated[j] = -f_j mod p.  The loop form, for the `full`
+// reference square and for degrees above kWordUnrolledMaxDegree.
 template <slong Degree, WordSquare Square>
-void word_x_power_mod_dense(
+void word_x_power_mod_dense_loops(
         std::array<ulong, static_cast<std::size_t>(Degree)>& power,
         const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
         ulong exponent,
@@ -205,6 +353,25 @@ void word_x_power_mod_dense(
             }
             power[0] = word_mulmod(top, reduction[0][0], modulus);
         }
+    }
+}
+
+// x^exponent mod f with the dense fold: the unrolled form for the
+// symmetric square at degrees up to kWordUnrolledMaxDegree, the loop form
+// otherwise.  Both return the same residues; the tests compare them.
+template <slong Degree, WordSquare Square>
+void word_x_power_mod_dense(
+        std::array<ulong, static_cast<std::size_t>(Degree)>& power,
+        const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
+        ulong exponent,
+        const WordModulus& modulus) noexcept {
+    if constexpr (Square == WordSquare::symmetric &&
+                  Degree <= kWordUnrolledMaxDegree) {
+        word_x_power_mod_dense_unrolled<Degree>(power, negated, exponent,
+                                                modulus);
+    } else {
+        word_x_power_mod_dense_loops<Degree, Square>(power, negated,
+                                                     exponent, modulus);
     }
 }
 

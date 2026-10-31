@@ -145,6 +145,25 @@ Added
 
 Changed
 -------
+- The word-size kernel for ``x^e mod f`` (degree 2 to 12), which serves the
+  Rabin root split of the ``proven`` stable scan and the batched root counts
+  of the zeta Belabas-Friedman sums, now squares and folds with straight-line
+  code, and folds the multiplication by ``x`` for a set exponent bit into
+  the squaring's reduction through one more table row (``x^(2d - 1) mod f``).
+  The unreduced sums keep the existing overflow bound, and the remainder of
+  division by the monic ``f`` is unique, so the residues are unchanged: a new
+  test compares the kernel with the loop form and with
+  ``nmod_poly_powmod_x_ui_preinv`` at every degree 2 to 12, including the
+  largest primes below the kernel's limit.  Outputs are identical, with
+  timing keys removed, on the measured rows in ``proven`` and ``grh`` mode.
+  Callgrind instruction counts of the class/unit transaction, ``proven``
+  mode: ``random_d9_h4_s8`` 7.00% fewer, ``random_d10_h2_s21`` 6.72%
+  fewer, ``random_d9_h2_s8`` 5.41% fewer (4.8418e9 to 4.5183e9 in total,
+  6.68% fewer); in ``grh`` mode, where the zeta sums use the kernel, the
+  same rows are 1.69%, 0.96% and 1.45% fewer.  The control
+  ``x^16 - x - 1``, whose kernel calls are at degree 16 and keep the loop
+  form, is unchanged in ``grh`` mode and 0.009% more in ``proven`` mode
+  (8.8e4 instructions, from the degree dispatch).
 - On the ``grh`` small-field path (degree 2 to 8) the factor-base size
   probes after the first only count the prime ideals of their base instead
   of building it, and the minimum-size base is built only when the
