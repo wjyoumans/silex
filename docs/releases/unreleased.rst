@@ -227,9 +227,9 @@ Changed
   positive exponents and one over the negative exponents, followed by a
   single inversion, instead of one inversion per negative exponent and one
   modular power per factor.  The result is the same reduced polynomial and
-  a prime is rejected under the same condition (a factor with a negative
-  exponent is not invertible), since a product is invertible exactly when
-  each factor is.  Outputs are identical on the 166 ``proven`` corpus rows
+  a prime is rejected under the same condition (a merged factor whose
+  combined exponent is negative is not invertible), since a product is
+  invertible exactly when each factor is.  Outputs are identical on the 166 ``proven`` corpus rows
   that finish within 300 s (and ``cyclotomic_real_163_deg81``) on both
   builds.  Callgrind instruction counts of the whole run, ``proven`` mode
   (no timing): ``cyclotomic_25_phi20`` 13.4% fewer,
