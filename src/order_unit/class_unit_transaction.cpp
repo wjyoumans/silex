@@ -773,6 +773,13 @@ bool compute_class_unit_transaction(
     }
     audit.record_timing(ClassUnitStage::factor_base_bound,
                         elapsed_milliseconds(factor_base_bound_start));
+    // Only the deferred build of the minimum-size base below reads the
+    // probes' decompositions, and only when the small-field base was
+    // selected and the minimum-size base was left unbuilt.  Otherwise
+    // release them now rather than hold them for the whole transaction.
+    if (!grh_small_field.selected || grh_norm_bounded_base.is_defined()) {
+        grh_decompositions = PrimeDecompositionCache{};
+    }
 
     RelationFactorBasePlan* const run_plan =
             options.requested_certification == CertificationMode::proven
@@ -963,6 +970,7 @@ bool compute_class_unit_transaction(
                             grh_decompositions, options.diagnostics)) {
                     grh_norm_bounded_base.swap(minimum_base);
                 }
+                grh_decompositions = PrimeDecompositionCache{};
             }
         }
     }
