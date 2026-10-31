@@ -1237,9 +1237,9 @@ bool index_prime_records(std::vector<detail::IndexDivisorPrimeRecord>& out,
 // this order that decompose_prime has already built and published, and the
 // cache is read back only for that order and p (the basis is fixed for an
 // OrderData and Order::set does not copy the cache; see order.cpp).  Each such Ideal was
-// accepted as an ideal when first built: through the checked set_hnf
-// (ideal_from_mod_kernel, ideal_from_pradical_quotient_component), as the
-// preimage of an ideal of O/pO (ideal_from_mod_rows), or as pO + gO
+// accepted as an ideal when first built: as the preimage of an ideal of O/pO
+// (ideal_from_mod_rows, ideal_from_mod_kernel,
+// ideal_from_pradical_quotient_component), or as pO + gO
 // (set_known_two_generator_ideal).  Re-testing the same matrix adds nothing;
 // had it failed, the caller would recompute and publish the same HNF.
 bool index_prime_data_from_records(
@@ -2449,7 +2449,27 @@ bool ideal_from_mod_kernel(Ideal& out,
         return false;
     }
 
-    return out.set_hnf(hnf_lattice.basis_ref());
+    // The row span is an ideal by construction when `kernel` is what the one
+    // caller, ramified_maximal_index_divisor_prime_data, passes: the
+    // pradical_frobenius_kernel of O mod p.  So the release build skips
+    // set_hnf's ideal test (builds with assertions enabled still run it).
+    // Write A = O/pO, a commutative ring of characteristic p, in the
+    // coordinates of the order basis, and q = p^j.  F(x) = x^q is then a
+    // ring endomorphism of A ((xy)^q = x^q y^q, (x + y)^q = x^q + y^q), and
+    // it is F_p-linear because a^q = a for a in F_p.  So the matrix whose
+    // column j is F(e_j) is the matrix of F, and its nullspace, whose basis
+    // fills the first `nullity` columns of `kernel`, is exactly ker F.  The
+    // kernel of a ring map is an ideal: (ax)^q = a^q x^q = 0 for x in ker F
+    // and any a in A.  The rows pO plus integer lifts of an F_p-basis of
+    // ker F span exactly the preimage of ker F under the ring map
+    // O -> O/pO, and the preimage of an ideal under a ring map is an ideal.
+    // This needs only that `multiplication_table` is that of O mod p and
+    // `one` the unit of A.  Reference 2.17.3 `src/basemath/base2.c:pradical`
+    // (2148-2164) likewise returns this Frobenius-power kernel as a basis of
+    // the p-radical, and primedec_aux (2296-2311) uses it as an ideal of
+    // Z_K/p without testing it.
+    return detail::IdealAccess::set_known_ideal_hnf(out,
+                                                    hnf_lattice.basis_ref());
 }
 
 void fmpz_mod_mat_column_to_vec(flint::FmpzVec& out,
@@ -2711,7 +2731,33 @@ bool ideal_from_pradical_quotient_component(
         return false;
     }
 
-    return out.set_hnf(hnf_lattice.basis_ref());
+    // The row span is an ideal by construction, given the inputs the one
+    // caller, ramified_maximal_index_divisor_prime_data, passes.  So the
+    // release build skips set_hnf's ideal test (builds with assertions
+    // enabled still run it).  Write A = O/pO and K for the ideal of A spanned
+    // by the first `radical_dimension` columns of `radical_kernel`, the
+    // pradical_frobenius_kernel of A (an ideal: see ideal_from_mod_kernel).
+    // complete_quotient_basis extends that basis of K by columns b_1..b_d to
+    // an F_p-basis `quotient_basis` of A, and pi(x) = rows r+1..n of
+    // inverse_basis * x is an F_p-linear surjection A -> F_p^d with kernel
+    // exactly K.  Since K is an ideal, B = A/K is a commutative ring, and
+    // quotient_algebra_table sets pi(b_i) * pi(b_j) := pi(b_i b_j), which is
+    // the product of B carried to F_p^d by pi; reduce_multiplication_table
+    // keeps that table.  component_basis_from_idempotent, the source of
+    // every component basis (all three routes of
+    // components_from_fixed_subspace end in it), gives the row span of
+    // e * (basis of B), which is eB, an ideal of B for any element e.  The
+    // kept components therefore span a sum of ideals J of B.
+    // lift_quotient_component_row maps c in F_p^d to sum_q c_q b_q, an
+    // element of A with pi equal to c.  So the radical-kernel rows and the
+    // lifted component rows span K + lift(J) = pi^-1(J), the preimage of an
+    // ideal under the ring map A -> B, which is an ideal of A; with pO it
+    // spans the preimage of that ideal under O -> O/pO, an ideal of O.
+    // Reference 2.17.3 `src/basemath/base2.c:primedec_aux` (2309-2310,
+    // 2336-2343) likewise takes the F_p-image of [H | multiplication matrix]
+    // as an ideal of Z_K/p without testing it.
+    return detail::IdealAccess::set_known_ideal_hnf(out,
+                                                    hnf_lattice.basis_ref());
 }
 
 bool ramification_index_from_containment(slong& out,

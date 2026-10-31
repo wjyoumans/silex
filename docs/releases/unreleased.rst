@@ -3210,6 +3210,15 @@ Changed
   ideal by construction.  Builds with assertions enabled still assert the
   test.  Decompositions are unchanged.
 
+- The same holds now for a ramified prime dividing the index: the prime
+  ideals that ``decompose_prime`` builds from the ``p``-radical of ``O/pO``
+  (the radical itself when one prime lies above ``p``, otherwise the
+  preimage of a sum of ideals of ``O/(p, radical)``) are no longer tested to
+  be ideals in builds with ``NDEBUG`` defined.  The ``p``-radical is the
+  kernel of the ring map ``x -> x^(p^j)`` on ``O/pO``, so each lattice is
+  the preimage of an ideal and is an ideal by construction.  Builds with
+  assertions enabled still assert the test.  Decompositions are unchanged.
+
 - ``FractionalIdeal::set_integral_den`` and ``set_integral``, the
   maximal-order ``FractionalIdeal::invert`` and the scaling step of
   fractional ``add`` and ``intersect`` no longer test that a lattice is an
