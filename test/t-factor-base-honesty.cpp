@@ -4692,6 +4692,76 @@ int test_t2_exact_quadratic_other_degree_takes_double_rows() {
                    : 4;
 }
 
+// A quadratic ideal of norm N >= 2^53 has a reduced Gram entry a >= 2N
+// (T2(x) >= 2 |N(x)| >= 2N for x in the ideal), which is not exactly a
+// double: the exact setup reports the data unavailable and writes none, and
+// the honesty request of the retry wrapper gives the double_rows setup's
+// data.  Powers of a prime above 2 on real and imaginary quadratic fields.
+int test_t2_exact_quadratic_large_entry_takes_double_rows() {
+    const std::vector<std::vector<slong>> fields = {
+            {1, 0, 1},   // D = -4
+            {-1, -1, 1}, // D = 5
+            {-3, 0, 1},  // D = 12
+    };
+    for (const std::vector<slong>& coefficients : fields) {
+        const FieldSetup setup = maximal_order_setup(coefficients);
+        const silex::Order& order = setup.maximal_order;
+        silex::PrimeIdeal prime(order);
+        silex::Ideal prime_ideal(order);
+        silex::Ideal ideal(order);
+        if (!order.is_defined() || !first_prime_above(prime, order, 2) ||
+            !prime.get_ideal(prime_ideal) || !ideal.set(prime_ideal)) {
+            return 1;
+        }
+        sflint::Fmpz norm;
+        for (;;) {
+            if (!ideal.norm(sflint::FmpzRef(norm))) {
+                return 1;
+            }
+            if (fmpz_bits(norm.raw()) > 54) {
+                break;
+            }
+            silex::Ideal next(order);
+            if (!next.multiply(ideal, prime_ideal)) {
+                return 1;
+            }
+            ideal.swap(next);
+        }
+        search::FiniteIdealT2EnumerationData exact;
+        if (search::t2_exact_quadratic_setup(exact, ideal,
+                                             search::kMaxFactorAttempts,
+                                             nullptr) !=
+                    search::T2ExactQuadraticSetup::unavailable ||
+            exact.exact_quadratic || !exact.quadratic_form_data.empty()) {
+            return 2;
+        }
+        search::FiniteIdealT2EnumerationData double_rows;
+        search::FiniteIdealT2EnumerationData requested;
+        if (!search::build_finite_ideal_t2_enumeration_data_with_retry(
+                    double_rows, ideal, nullptr, nullptr,
+                    search::kMaxFactorAttempts,
+                    search::kT2EnumerationProofInitialPrecision,
+                    search::T2EnumerationGram::double_rows) ||
+            !search::build_finite_ideal_t2_enumeration_data_with_retry(
+                    requested, ideal, nullptr, nullptr,
+                    search::kMaxFactorAttempts,
+                    search::kT2EnumerationProofInitialPrecision,
+                    search::T2EnumerationGram::exact_quadratic)) {
+            return 3;
+        }
+        if (requested.exact_quadratic ||
+            requested.double_rows != double_rows.double_rows ||
+            !sflint::fmpz_mat_equal(
+                    sflint::FmpzMatConstRef(requested.basis),
+                    sflint::FmpzMatConstRef(double_rows.basis)) ||
+            requested.quadratic_form_data != double_rows.quadratic_form_data ||
+            requested.initial_bound_value != double_rows.initial_bound_value) {
+            return 4;
+        }
+    }
+    return 0;
+}
+
 // Whole T2-route honesty scans of quadratic fields (real, imaginary, and
 // discriminants 1 and 0 mod 4).  When every enumeration of exact data is
 // treated as exhausted, so each ideal is enumerated again from the
@@ -4796,6 +4866,7 @@ int main() {
     assert(test_t2_double_rows_fallbacks_match_arb_scan() == 0);
     assert(test_t2_exact_quadratic_gram_matches_arb() == 0);
     assert(test_t2_exact_quadratic_other_degree_takes_double_rows() == 0);
+    assert(test_t2_exact_quadratic_large_entry_takes_double_rows() == 0);
     assert(test_t2_exact_quadratic_fallback_matches_previous_scan() == 0);
     return test_proof_targets_require_complete_decomposition() != 0 ||
                    test_required_prime_predicates_match_full_factorization() !=
