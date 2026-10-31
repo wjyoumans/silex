@@ -1674,6 +1674,31 @@ int test_integer_table_matches_reference() {
         assert(table_routes_agree(maximal, true));
     }
 
+    // Dense monic polynomial: every middle coefficient nonzero, mixed signs,
+    // x^5 - 3x^4 + 7x^3 - 2x^2 + 5x - 11.  Exercises the reduction by the
+    // middle coefficients of f.
+    {
+        const slong n = 5;
+        const slong coefficients[] = {-11, 5, -2, 7, -3, 1};
+        sflint::FmpqPoly polynomial;
+        for (slong k = 0; k <= n; ++k) {
+            fmpq_poly_set_coeff_si(polynomial.raw(), k, coefficients[k]);
+        }
+        silex::NumberField field = field_by_polynomial(polynomial);
+        silex::Order equation = silex::test::equation_order(field);
+        assert(table_routes_agree(equation, true));
+
+        // Z + 2 Z[theta], then scrambled: dense basis, non-integral inverse.
+        sflint::FmpqMat basis(n, n);
+        for (slong k = 0; k < n; ++k) {
+            mat_entry_si(basis, k, k, k == 0 ? 1 : 2);
+        }
+        scramble_basis(basis, state);
+        silex::Order dense_sub(field);
+        assert(dense_sub.set_basis(sflint::FmpqMatConstRef(basis)));
+        assert(table_routes_agree(dense_sub, true));
+    }
+
     flint_rand_clear(state);
     return 0;
 }
