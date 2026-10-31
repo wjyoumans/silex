@@ -145,6 +145,21 @@ Added
 
 Changed
 -------
+- On the ``grh`` small-field path (degree 2 to 8) the factor-base size
+  probes after the first only count the prime ideals of their base instead
+  of building it, and the minimum-size base is built only when the
+  small-field base is not selected, or later if the small-field attempt
+  falls back.  The count visits the same primes through the same
+  decomposition cache as the build, so the size test, the selected bounds
+  and the attempt's relation budget are unchanged.  The Belabas-Diaz y
+  Diaz-Friedman bound also skips Catalan's constant for fields with no real
+  place, whose real-place term is an exact zero.  Outputs are identical on
+  the 183 ``grh`` rows that finish within 120 s and the 166 ``proven``
+  corpus rows that finish within 900 s on both builds.  Callgrind instruction counts of the class/unit
+  transaction, ``grh`` mode (no timing), over 43 small rows: 4.13% fewer in
+  total, up to 17.9% fewer on the smallest
+  (``imaginary_quadratic_disc3_alternate_proven``) and at most 0.08% more
+  (``real_quadratic_disc416012_proven``).
 - The split-prime norm evaluation of class-group relation candidates
   (defining polynomials of degree 16 and more) no longer repeats a search
   that found no split prime.  A class-group context remembers each field
