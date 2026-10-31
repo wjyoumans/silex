@@ -194,6 +194,9 @@ struct ClassUnitTransactionContext {
     flint::Fmpz imaginary_quadratic_exact_order;
     bool imaginary_quadratic_exact_order_valid = false;
     bool defer_relation_saturation_until_units = false;
+    // The certification the transaction was asked for (grh or proven); the
+    // relation search's options carry unknown inside a transaction.
+    CertificationMode requested_certification = CertificationMode::unknown;
     TransactionGenerationRequirement generation_requirement{};
     // grh policy only: the norm-bounded factor base grh_factor_base_bound
     // built at the selected bound while choosing it, and that bound.  The
@@ -314,6 +317,8 @@ public:
     relation_factor_base_plan_residue_degrees(
             ClassGroupContext& context,
             const Order& order) noexcept;
+    // True when `context` runs inside a proven class/unit transaction.
+    static bool proven_run(const ClassGroupContext& context) noexcept;
 };
 
 const char* class_unit_stage_name(ClassUnitStage stage) noexcept;

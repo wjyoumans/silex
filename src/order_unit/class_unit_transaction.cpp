@@ -463,6 +463,14 @@ ClassUnitTransactionAccess::relation_factor_base_plan_residue_degrees(
             : nullptr;
 }
 
+bool ClassUnitTransactionAccess::proven_run(
+        const ClassGroupContext& context) noexcept {
+    const ClassUnitTransactionContext* const run_context =
+            context.class_unit_transaction_context_;
+    return run_context != nullptr &&
+           run_context->requested_certification == CertificationMode::proven;
+}
+
 bool ClassGroupRelationSearchAccess::defer_native_goal_publication(
         const ClassGroupContext& context) noexcept {
     const ClassUnitTransactionContext* const run_context =
@@ -700,6 +708,8 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
     OrderUnitGroup candidate_units;
     ClassUnitTransactionContext transaction_context{
             audit, relation_factor_base_plan, {}, {}, false};
+    transaction_context.requested_certification =
+            options.requested_certification;
     transaction_context.grh_small_field_attempt = grh_small_field_attempt;
     if (grh_small_field_attempt) {
         const slong limit_override = ComputeTestSeams::

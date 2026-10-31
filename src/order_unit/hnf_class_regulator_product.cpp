@@ -1,5 +1,6 @@
 #include "order_unit_internal.hpp"
 
+#include <cassert>
 #include <vector>
 
 #include <silex/flint/arf.hpp>
@@ -183,6 +184,22 @@ hnf_class_regulator_product_and_unit_matrix(
 
     const slong unit_log_rows =
             class_group.relation_count() - class_group.relation_rank();
+    // A relation-subset probe (HnfUnitPivotProbe::lazy_subset) holds unit
+    // logs of a sublattice of the unit lattice in relation-subset
+    // coordinates.  Its regulator product only bounds the finish quotient
+    // from above, so it is taken only for the analytic finish's product,
+    // never where a unit matrix or a regulator is handed to a caller.
+    const bool lazy_subset_probe =
+            probe != nullptr && probe->valid && probe->lazy_subset;
+    if (lazy_subset_probe) {
+        const bool lazy_subset_use =
+                kernel == HnfUnitLogKernel::finish &&
+                unit_matrix_out == nullptr && regulator_out == nullptr;
+        assert(lazy_subset_use);
+        if (!lazy_subset_use) {
+            return RegulatorPivotOutcome::invalid;
+        }
+    }
     // A probe from hnf_independent_unit_count on this class group and
     // precision already holds the matrix and the pivot selection that the
     // two calls below would rebuild from the same inputs.
@@ -191,9 +208,15 @@ hnf_class_regulator_product_and_unit_matrix(
             probe->precision == precision &&
             probe->relation_count == class_group.relation_count() &&
             probe->relation_rank == class_group.relation_rank() &&
-            flint::arb_mat_nrows_value(probe->unit_logs) == unit_log_rows &&
+            (lazy_subset_probe ||
+             flint::arb_mat_nrows_value(probe->unit_logs) == unit_log_rows) &&
             flint::arb_mat_ncols_value(probe->unit_logs) == places &&
             static_cast<slong>(probe->selected.size()) <= rank;
+    if (lazy_subset_probe && !reuse_probe) {
+        // A stale relation-subset probe is not replaced by the full
+        // relation kernel: its caller falls back to the full check.
+        return RegulatorPivotOutcome::invalid;
+    }
     flint::ArbMat built_unit_logs(reuse_probe ? 0 : unit_log_rows,
                                   reuse_probe ? 0 : places);
     std::vector<slong> built_selected;

@@ -13,8 +13,13 @@
 #include "../order_unit/order_unit_internal.hpp"
 #include "../zeta/zeta_internal.hpp"
 
+#include <silex/archimedean.hpp>
+#include <silex/flint/nmod_mat.hpp>
+#include <silex/signature.hpp>
+
 #include <cstdio>
 #include <utility>
+#include <vector>
 
 namespace silex::detail::relation_search {
 
@@ -543,7 +548,253 @@ static AnalyticFinishDecision release_analytic_finish_embeddings(
     return AnalyticFinishDecision::finished;
 }
 
-AnalyticFinishDecision apply_analytic_finish_check(
+// The lazy-subset finish (relation-subset regulator product).
+//
+// The full finish check below takes a basis of the kernel of the whole
+// relation matrix A (n relations, rank rk).  Its unit logs span the unit
+// lattice L of the relations, with regulator R, and the check stops when
+// q = h R / A_hR lies in the window (0.75, 1.3) of bad_check_quotient.
+//
+// The subset check takes rk relations independent modulo a prime p
+// (independent mod p, so independent over Q; with rank A = rk the subset
+// matrix A_S then has exact rank rk, the precondition of
+// finish_relation_kernel_basis) and the first unit_rank +
+// kLazyFinishSubsetExtraRows other stored relations.  Its kernel is
+// ker(A) restricted to the subset coordinates, so its unit logs span a full
+// rank sublattice L_S of L (the regulator product checks that rank), of
+// regulator k R with k >= 1 an integer.  h comes from all relations, so the
+// subset quotient is q_S = k q.
+//
+// Under the assumptions the full check needs to conclude index one (the hR
+// estimate within a factor 0.65 of hR, and an integral index, i.e. a
+// generating factor base), a subset quotient in the window forces k = 1 and
+// q_S = q: the full check would stop too.  Outside them the two checks can
+// stop at different relation counts.  No exact test of k = 1 exists here, so
+// only a "finished" subset decision is taken; a subset defect or an
+// inconclusive subset quotient falls back to the full check (k q > 1.3 says
+// nothing about q).  The finish decides only when the relation search stops:
+// the published class group, regulator and units are built from the full
+// relations downstream and proven there.
+//
+// The subset is tried only in proven computations (the finish's requested
+// certification), on a field of positive unit rank, and only on the first
+// check of a relation search or after a full check that did not report a
+// relation defect (RelationSearchControlState::
+// analytic_finish_subset_allowed): after a defect the next check is, on the
+// rows measured, a defect again, which the subset cannot decide.
+constexpr slong kLazyFinishSubsetExtraRows = 12;
+// 2^60 - 93, prime.
+constexpr ulong kLazyFinishSubsetPrime = 1152921504606846883UL;
+
+enum class LazyFinishSubsetOutcome {
+    unavailable,
+    finished,
+    relation_defect,
+    precision_inconclusive
+};
+
+// The relation-subset probe: unit logs of finish_relation_kernel_basis of
+// the subset described above, with the regulator pivot selection.  False
+// when the subset is not available (too few relations, a rank deficit mod p,
+// a subset that is all relations, or a pivot selection short of `rank`).
+static bool lazy_finish_subset_probe(detail::HnfUnitPivotProbe& probe,
+                                     const ClassGroupContext& context,
+                                     EmbeddingContext& embeddings,
+                                     const Order& order,
+                                     slong precision,
+                                     slong rank,
+                                     slong extra_rows) noexcept {
+    probe.clear();
+    const NumberField* const field = order.parent();
+    const slong relation_count = context.relation_count();
+    const slong generator_count = context.generator_count();
+    const slong relation_rank = context.relation_rank();
+    slong places = 0;
+    Signature sig;
+    if (field == nullptr || rank <= 0 || extra_rows < 0 ||
+        relation_rank <= 0 || generator_count <= 0 ||
+        relation_count < relation_rank + rank + extra_rows + 1 ||
+        !detail::compact_places(places, embeddings) || places != rank + 1 ||
+        !signature(sig, *field)) {
+        return false;
+    }
+    flint::FmpzMat relations(relation_count, generator_count);
+    if (!context.relations(flint::FmpzMatRef(relations))) {
+        return false;
+    }
+
+    // The first relations independent mod p: the pivot columns of the
+    // reduced row echelon form of the transposed relation matrix.
+    std::vector<char> in_subset(static_cast<std::size_t>(relation_count), 0);
+    {
+        flint::NmodMat transposed(generator_count, relation_count,
+                                  kLazyFinishSubsetPrime);
+        for (slong i = 0; i < relation_count; ++i) {
+            for (slong j = 0; j < generator_count; ++j) {
+                nmod_mat_entry(transposed.raw(), j, i) = fmpz_fdiv_ui(
+                        fmpz_mat_entry(relations.raw(), i, j),
+                        kLazyFinishSubsetPrime);
+            }
+        }
+        const slong pivots = nmod_mat_rref(transposed.raw());
+        if (pivots != relation_rank) {
+            return false;
+        }
+        for (slong r = 0; r < pivots; ++r) {
+            for (slong c = 0; c < relation_count; ++c) {
+                if (nmod_mat_entry(transposed.raw(), r, c) != 0) {
+                    in_subset[static_cast<std::size_t>(c)] = 1;
+                    break;
+                }
+            }
+        }
+    }
+    slong extras = rank + extra_rows;
+    for (slong i = 0; i < relation_count && extras > 0; ++i) {
+        if (in_subset[static_cast<std::size_t>(i)] == 0) {
+            in_subset[static_cast<std::size_t>(i)] = 1;
+            --extras;
+        }
+    }
+    std::vector<slong> subset;
+    for (slong i = 0; i < relation_count; ++i) {
+        if (in_subset[static_cast<std::size_t>(i)] != 0) {
+            subset.push_back(i);
+        }
+    }
+    const slong subset_count = static_cast<slong>(subset.size());
+    if (extras > 0 || subset_count != relation_rank + rank + extra_rows ||
+        subset_count >= relation_count) {
+        return false;
+    }
+
+    flint::FmpzMat subset_relations(subset_count, generator_count);
+    for (slong a = 0; a < subset_count; ++a) {
+        for (slong j = 0; j < generator_count; ++j) {
+            fmpz_set(fmpz_mat_entry(subset_relations.raw(), a, j),
+                     fmpz_mat_entry(relations.raw(), subset[a], j));
+        }
+    }
+    flint::FmpzMat kernel(0, 0);
+    if (!detail::finish_relation_kernel_basis(
+                kernel, nullptr, flint::FmpzMatConstRef(subset_relations),
+                relation_rank)) {
+        return false;
+    }
+    const slong unit_rows = flint::fmpz_mat_nrows(kernel);
+    if (unit_rows != subset_count - relation_rank ||
+        flint::fmpz_mat_ncols(kernel) != subset_count) {
+        return false;
+    }
+
+    flint::ArbMat relation_logs(subset_count, places);
+    flint::ArbVec row_logs(places);
+    Element generator(*field);
+    for (slong a = 0; a < subset_count; ++a) {
+        if (!context.relation_generator(generator, subset[a]) ||
+            !silex::logarithmic_embedding(flint::ArbVecRef(row_logs),
+                                          embeddings, generator,
+                                          LogEmbeddingMode::product,
+                                          precision)) {
+            return false;
+        }
+        for (slong place = 0; place < places; ++place) {
+            flint::arb_set(
+                    flint::arb_mat_entry_ref(relation_logs, a, place),
+                    flint::ArbConstRef(row_logs.data() + place));
+        }
+    }
+    flint::ArbMat unit_logs(unit_rows, places);
+    for (slong d = 0; d < unit_rows; ++d) {
+        for (slong a = 0; a < subset_count; ++a) {
+            const auto exponent = flint::fmpz_mat_entry(
+                    flint::FmpzMatConstRef(kernel), d, a);
+            if (flint::fmpz_is_zero(exponent)) {
+                continue;
+            }
+            for (slong place = 0; place < places; ++place) {
+                flint::arb_addmul_fmpz(
+                        flint::arb_mat_entry_ref(unit_logs, d, place),
+                        flint::arb_mat_entry_ref(
+                                flint::ArbMatConstRef(relation_logs), a,
+                                place),
+                        exponent, precision);
+            }
+        }
+    }
+    std::vector<slong> selected;
+    if (regulator_pivot_unit_indices(selected, unit_logs, sig, rank, places,
+                                     precision) !=
+                RegulatorPivotOutcome::success ||
+        static_cast<slong>(selected.size()) != rank) {
+        return false;
+    }
+    probe.unit_logs = std::move(unit_logs);
+    probe.selected = std::move(selected);
+    probe.precision = precision;
+    probe.relation_count = relation_count;
+    probe.relation_rank = relation_rank;
+    probe.valid = true;
+    probe.lazy_subset = true;
+    return true;
+}
+
+// The subset quotient q_S = h R_S / A_hR and its bad_check_quotient
+// decision; unavailable when the subset probe or its regulator product is.
+static LazyFinishSubsetOutcome lazy_finish_subset_check(
+        flint::Arb& quotient,
+        ClassGroupContext& context,
+        RelationSearchControlState& route_state,
+        const Order& order,
+        EmbeddingContext& embeddings,
+        slong precision,
+        slong rank,
+        slong extra_rows,
+        const DiagnosticsContext* diagnostics) noexcept {
+    SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
+                        "class_group.analytic_finish_subset_check");
+    detail::HnfUnitPivotProbe probe;
+    if (!lazy_finish_subset_probe(probe, context, embeddings, order,
+                                  precision, rank, extra_rows)) {
+        return LazyFinishSubsetOutcome::unavailable;
+    }
+    flint::Arb analytic_hR;
+    if (!analytic_finish_product(
+                flint::ArbRef(analytic_hR), route_state, order, precision,
+                diagnostics,
+                detail::ClassUnitTransactionAccess::
+                        relation_factor_base_plan_residue_degrees(context,
+                                                                  order))) {
+        return LazyFinishSubsetOutcome::unavailable;
+    }
+    flint::Arb candidate_hR;
+    slong independent_units = 0;
+    if (detail::hnf_class_regulator_product(
+                flint::ArbRef(candidate_hR), independent_units, order,
+                context, embeddings, flint::ArbConstRef(analytic_hR),
+                nullptr, precision, &probe) !=
+                RegulatorPivotOutcome::success ||
+        independent_units != rank) {
+        return LazyFinishSubsetOutcome::unavailable;
+    }
+    flint::arb_div(quotient, candidate_hR, analytic_hR, precision);
+    switch (bad_check_quotient(flint::ArbConstRef(quotient), precision)) {
+        case AnalyticQuotientDecision::finished:
+            return LazyFinishSubsetOutcome::finished;
+        case AnalyticQuotientDecision::relation_defect:
+            return LazyFinishSubsetOutcome::relation_defect;
+        case AnalyticQuotientDecision::precision_inconclusive:
+            return LazyFinishSubsetOutcome::precision_inconclusive;
+    }
+    return LazyFinishSubsetOutcome::unavailable;
+}
+
+struct LazyFinishSubsetSetting {
+    bool enabled = false;
+    slong extra_rows = kLazyFinishSubsetExtraRows;
+};
+
+static AnalyticFinishDecision run_analytic_finish_check(
         ClassGroupContext& context,
         RelationSearchControlState& route_state,
         bool& goal_reached,
@@ -552,7 +803,8 @@ AnalyticFinishDecision apply_analytic_finish_check(
         bool allow_rank_zero_regulator_reconstruction,
         bool factor_base_restart_available,
         HnfFinishWorkspace* finish_workspace,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        LazyFinishSubsetSetting lazy_subset) noexcept {
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                         "class_group.apply_analytic_finish_check");
     if (!goal_reached) {
@@ -587,6 +839,30 @@ AnalyticFinishDecision apply_analytic_finish_check(
                       LogLevel::detail,
                       "analytic finish unit-rank setup failed");
             return AnalyticFinishDecision::failed;
+        }
+        if (lazy_subset.enabled && unit_target_rank > 0 &&
+            route_state.analytic_finish_subset_allowed) {
+            flint::Arb subset_quotient;
+            const LazyFinishSubsetOutcome subset_outcome =
+                    lazy_finish_subset_check(
+                            subset_quotient, context,
+                            route_state, order, embeddings, precision,
+                            unit_target_rank, lazy_subset.extra_rows,
+                            diagnostics);
+            AnalyticFinishSubsetSeams::record(
+                    subset_outcome == LazyFinishSubsetOutcome::finished);
+            if (subset_outcome == LazyFinishSubsetOutcome::finished) {
+                SILEX_PROFILE_EVENT(
+                        diagnostics, DiagnosticsModule::class_group,
+                        "class_group.analytic_finish_subset_finished");
+                log_analytic_finish_check(
+                        diagnostics, context,
+                        flint::ArbConstRef(subset_quotient), precision,
+                        AnalyticQuotientDecision::finished);
+                return release_analytic_finish_embeddings(route_state);
+            }
+            SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::class_group,
+                                "class_group.analytic_finish_subset_fallback");
         }
         // The probe keeps the pre-probe's unit-log matrix and pivot
         // selection for the regulator product below, which would otherwise
@@ -675,6 +951,8 @@ AnalyticFinishDecision apply_analytic_finish_check(
         log_analytic_finish_check(diagnostics, context,
                                        flint::ArbConstRef(quotient),
                                        precision, check);
+        route_state.analytic_finish_subset_allowed =
+                check != AnalyticQuotientDecision::relation_defect;
         if (check == AnalyticQuotientDecision::finished) {
             return release_analytic_finish_embeddings(route_state);
         }
@@ -697,6 +975,28 @@ AnalyticFinishDecision apply_analytic_finish_check(
             "reconstruct_regulator-style check requested one more relation");
 }
 
+AnalyticFinishDecision apply_analytic_finish_check(
+        ClassGroupContext& context,
+        RelationSearchControlState& route_state,
+        bool& goal_reached,
+        const Order& order,
+        const ClassGroupRelationOptions& options,
+        bool allow_rank_zero_regulator_reconstruction,
+        bool factor_base_restart_available,
+        HnfFinishWorkspace* finish_workspace,
+        const DiagnosticsContext* diagnostics) noexcept {
+    LazyFinishSubsetSetting lazy_subset;
+    lazy_subset.enabled =
+            (options.requested_certification == CertificationMode::proven ||
+             detail::ClassUnitTransactionAccess::proven_run(context)) &&
+            !AnalyticFinishSubsetSeams::disabled();
+    return run_analytic_finish_check(
+            context, route_state, goal_reached, order, options,
+            allow_rank_zero_regulator_reconstruction,
+            factor_base_restart_available, finish_workspace, diagnostics,
+            lazy_subset);
+}
+
 }  // namespace silex::detail::relation_search
 
 namespace silex::detail {
@@ -706,6 +1006,54 @@ EmbeddingContext* AnalyticFinishTestEntry::embeddings(
         const NumberField& field,
         slong precision) noexcept {
     return relation_search::analytic_finish_embeddings(route_state, field, precision);
+}
+
+int AnalyticFinishTestEntry::subset_check(
+        flint::Arb& quotient,
+        ClassGroupContext& context,
+        relation_search::RelationSearchControlState& route_state,
+        const Order& order,
+        slong precision,
+        slong extra_rows) noexcept {
+    slong rank = -1;
+    EmbeddingContext* const embeddings =
+            order.parent() == nullptr
+            ? nullptr
+            : relation_search::analytic_finish_embeddings(
+                      route_state, *order.parent(), precision);
+    if (embeddings == nullptr || !unit_rank(rank, *order.parent())) {
+        return 0;
+    }
+    switch (relation_search::lazy_finish_subset_check(
+            quotient, context, route_state, order, *embeddings, precision,
+            rank, extra_rows, nullptr)) {
+        case relation_search::LazyFinishSubsetOutcome::unavailable:
+            return 0;
+        case relation_search::LazyFinishSubsetOutcome::finished:
+            return 1;
+        case relation_search::LazyFinishSubsetOutcome::relation_defect:
+            return 2;
+        case relation_search::LazyFinishSubsetOutcome::precision_inconclusive:
+            return 3;
+    }
+    return 0;
+}
+
+relation_search::AnalyticFinishDecision
+AnalyticFinishTestEntry::check_with_subset(
+        ClassGroupContext& context,
+        relation_search::RelationSearchControlState& route_state,
+        bool& goal_reached,
+        const Order& order,
+        const ClassGroupRelationOptions& options,
+        HnfFinishWorkspace* finish_workspace,
+        slong extra_rows) noexcept {
+    relation_search::LazyFinishSubsetSetting lazy_subset;
+    lazy_subset.enabled = true;
+    lazy_subset.extra_rows = extra_rows;
+    return relation_search::run_analytic_finish_check(
+            context, route_state, goal_reached, order, options, false, false,
+            finish_workspace, nullptr, lazy_subset);
 }
 
 }  // namespace silex::detail

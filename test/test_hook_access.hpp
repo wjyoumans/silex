@@ -771,6 +771,46 @@ public:
                 route_state, field, precision);
     }
 
+    // The analytic finish's relation-subset check (see
+    // AnalyticFinishSubsetSeams and AnalyticFinishTestEntry).
+    static void set_analytic_finish_subset_disabled(bool disabled) noexcept {
+        AnalyticFinishSubsetSeams::disabled_.store(
+                disabled, std::memory_order_relaxed);
+    }
+    static void analytic_finish_subset_counts_reset() noexcept {
+        for (auto& c : AnalyticFinishSubsetSeams::counts_) {
+            c.store(0, std::memory_order_relaxed);
+        }
+    }
+    static slong analytic_finish_subset_count(bool finished) noexcept {
+        return AnalyticFinishSubsetSeams::counts_[finished ? 1 : 0].load(
+                std::memory_order_relaxed);
+    }
+    static int analytic_finish_subset_check(
+            flint::Arb& quotient,
+            ClassGroupContext& context,
+            relation_search::RelationSearchControlState& route_state,
+            const Order& order,
+            slong precision,
+            slong extra_rows) noexcept {
+        return AnalyticFinishTestEntry::subset_check(
+                quotient, context, route_state, order, precision,
+                extra_rows);
+    }
+    static relation_search::AnalyticFinishDecision
+    analytic_finish_check_with_subset(
+            ClassGroupContext& context,
+            relation_search::RelationSearchControlState& route_state,
+            bool& goal_reached,
+            const Order& order,
+            const ClassGroupRelationOptions& options,
+            HnfFinishWorkspace* finish_workspace,
+            slong extra_rows) noexcept {
+        return AnalyticFinishTestEntry::check_with_subset(
+                context, route_state, goal_reached, order, options,
+                finish_workspace, extra_rows);
+    }
+
     // The direct large-prime partial relation factorization (see
     // DirectPartialRelationTestEntry).
     static bool direct_partial_relation_row(

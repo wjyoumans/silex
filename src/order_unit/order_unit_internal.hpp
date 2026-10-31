@@ -1132,6 +1132,15 @@ bool hnf_unit_log_matrix(flint::ArbMat& out,
 // takes them instead of rebuilding the matrix and repeating the pivot
 // elimination: both are deterministic in those inputs, so the product
 // sees the same matrix and the same selected columns.
+//
+// A probe with lazy_subset set is instead the analytic finish's
+// relation-subset probe (apply_analytic_finish_check): its unit_logs rows
+// are the logs of a kernel basis of a subset of the stored relations, so
+// they span a sublattice of the full unit lattice (of index k >= 1) and are
+// not in the coordinates of the full relation kernel.  Only
+// hnf_class_regulator_product (HnfUnitLogKernel::finish, with no unit
+// matrix and no regulator output) takes such a probe; every other use is
+// refused.
 struct HnfUnitPivotProbe {
     flint::ArbMat unit_logs{0, 0};
     std::vector<slong> selected;
@@ -1139,8 +1148,10 @@ struct HnfUnitPivotProbe {
     slong relation_count = -1;
     slong relation_rank = -1;
     bool valid = false;
+    bool lazy_subset = false;
 
     void clear() noexcept {
+        lazy_subset = false;
         unit_logs = flint::ArbMat(0, 0);
         selected.clear();
         precision = 0;

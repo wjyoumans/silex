@@ -1259,6 +1259,50 @@ route; later LLL reductions start from the basis they receive, so the
 specific unit generators are not shown to be route-independent.  On the
 tested proven corpus rows the published outputs were identical.
 
+In ``proven`` computations on fields of positive unit rank, the finish first
+tries a check on a subset of the relations.  The full check takes the kernel
+of the whole relation matrix ``A`` (``n`` relations of rank ``rk``), whose
+unit logs span a lattice of regulator ``R_full``, and stops when
+``q = h_cand R_full / A_hR`` lies in the window ``(0.75, 1.3)`` of PARI
+2.17.3 ``src/basemath/buch2.c:bad_check``, where ``A_hR`` is the finish's
+analytic ``hR`` estimate, a heuristic and not an enclosure.  The subset
+``S`` is ``rk`` relations independent modulo the prime ``2^60 - 93`` (so
+independent over ``Q``, and ``A_S`` has exact rank ``rk``, the precondition
+of the kernel helper above) and the first ``unit_rank + 12`` other stored
+relations.  Its kernel is ``ker(A)`` restricted to ``Z^S``, so its unit logs
+span a sublattice of the full one, of full rank (the regulator product checks
+it), and its regulator is ``k R_full`` with ``k >= 1`` an integer.  The class
+number comes from all relations, so the subset quotient is ``q_S = k q``.
+Write ``a = hR / A_hR`` and ``I = h_cand R_full / hR``.  The full check's
+conclusion ``I = 1`` rests on ``a > 0.65``, on ``I`` being an integer, which
+needs the factor base to generate the class group (checked only after the
+finish), and on the rational reconstruction returning the regulator of the
+true lattice.  Under these assumptions ``k I >= 2`` gives ``q_S > 1.3``, so a
+subset quotient in the window forces ``k = I = 1`` and ``q_S = q``: the full
+check would stop too, possibly only after a precision retry, since the two
+enclosures differ.  These are the same assumptions the full check needs, not
+stronger ones.  Since ``q_S >= q``, the subset check reports a defect
+whenever the full check does.  Outside the first two assumptions the two
+checks can stop at different relation counts: for example with ``I = 1``,
+``k = 2`` and ``a`` in ``(0.375, 0.65)``, with ``I = k = 2`` and ``a`` in
+``(0.19, 0.325)``, or when the factor base does not generate and ``I = 1/k``,
+the subset check can stop while the full check keeps raising the precision.
+Unlike the row-subset attempt of the extension-first route below, which
+accepts its subset only after an exact equal-index check, no cheap exact test
+of ``k = 1`` exists here: equal row lattices give
+``ker(A) = ker(A_S) + span{e_j - c_j}``, which adds new units.  The subset
+acceptance is therefore analytic, like the full check.  Only a subset
+``finished`` decision is taken; a subset defect or an inconclusive subset
+quotient falls through to the full check.  The finish decides only when the
+relation search stops: the published class group, regulator and units are
+built from the full relations, and ``proven`` labels come from the
+downstream proofs, so a wrong subset stop can only lead to a fail-closed
+outcome or to validation refinement, never to a wrong label.  The subset is
+tried on the first check of a relation search and after a full check that
+did not report a relation defect; this is a cost choice, not from a source,
+and any such choice is sound.  The ``12`` extra relations are also a cost
+choice.  ``grh`` computations do not use the subset check.
+
 Continued-fraction fundamental unit of a real quadratic field
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

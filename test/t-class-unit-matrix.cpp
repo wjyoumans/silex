@@ -1727,6 +1727,129 @@ int test_stable_class_group_rows() {
     return 0;
 }
 
+// The proven finish's relation-subset check (apply_analytic_finish_check)
+// takes the regulator of the units of a subset of the relations, a multiple
+// k R of the full regulator R.  On x^2 - x - 2500000001 (discriminant
+// 10000000005) the subset of 12 extra relations has k = 1, the subset check
+// finishes the relation search, and the published class group, regulator
+// and units are those of the full check alone.
+int test_analytic_finish_subset_matches_full_check() {
+    namespace detail = silex::detail;
+    using Hooks = detail::TestHookAccess;
+    const slong coefficients[] = {-2500000001, -1};
+    FieldSetup setup = setup_from_coefficients(coefficients, 2);
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::proven)) {
+        std::cerr << "finish subset: options unavailable\n";
+        return 1;
+    }
+
+    PairPublicSnapshot snapshots[2];
+    slong finished[2] = {0, 0};
+    for (int subset = 0; subset < 2; ++subset) {
+        Hooks::set_analytic_finish_subset_disabled(subset == 0);
+        Hooks::analytic_finish_subset_counts_reset();
+        silex::ClassGroupContext class_group;
+        silex::OrderUnitGroup units;
+        detail::ClassUnitTransactionReport audit;
+        const bool published = detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128, audit);
+        finished[subset] = Hooks::analytic_finish_subset_count(true);
+        const slong fallback = Hooks::analytic_finish_subset_count(false);
+        Hooks::set_analytic_finish_subset_disabled(false);
+        if (!published || !audit.final_result_published ||
+            class_group.certification_status() !=
+                    silex::CertificationMode::proven ||
+            units.certification_status() !=
+                    silex::CertificationMode::proven ||
+            !capture_pair_public_snapshot(snapshots[subset], class_group,
+                                          units)) {
+            std::cerr << "finish subset: proven transaction failed\n";
+            return 1;
+        }
+        if (subset == 0 && (finished[0] != 0 || fallback != 0)) {
+            std::cerr << "finish subset: disabled subset check ran\n";
+            return 1;
+        }
+    }
+    if (finished[1] != 1) {
+        std::cerr << "finish subset: subset check did not finish\n";
+        return 1;
+    }
+    if (!same_pair_public_snapshot(snapshots[0], snapshots[1])) {
+        std::cerr << "finish subset: outputs differ from the full check\n";
+        return 1;
+    }
+    return 0;
+}
+
+// A subset with one extra relation spans units of index k > 1 in the
+// relation units here: its quotient is k times the full one, a defect,
+// so the check falls back to the full kernel, which finishes.
+int test_analytic_finish_subset_index_falls_back() {
+    namespace detail = silex::detail;
+    namespace rs = silex::detail::relation_search;
+    using Hooks = detail::TestHookAccess;
+    const slong coefficients[] = {-2500000001, -1};
+    FieldSetup setup = setup_from_coefficients(coefficients, 2);
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::proven) ||
+        !detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                audit)) {
+        std::cerr << "finish subset fallback: proven transaction failed\n";
+        return 1;
+    }
+
+    rs::RelationSearchControlState route_state;
+    const slong precision = route_state.analytic_finish_precision;
+    sflint::Arb full_quotient;
+    sflint::Arb small_quotient;
+    const int full = Hooks::analytic_finish_subset_check(
+            full_quotient, class_group, route_state, setup.maximal_order,
+            precision, 12);
+    const int small = Hooks::analytic_finish_subset_check(
+            small_quotient, class_group, route_state, setup.maximal_order,
+            precision, 1);
+    // k = 4: the one-extra-row subset quotient is four times the full one.
+    sflint::Arb ratio;
+    sflint::Arb four;
+    ::arb_div(ratio.raw(), small_quotient.raw(), full_quotient.raw(),
+              precision);
+    ::arb_set_si(four.raw(), 4);
+    if (full != 1 || small != 2 || ::arb_overlaps(ratio.raw(), four.raw()) == 0) {
+        std::cerr << "finish subset fallback: unexpected subset quotients\n";
+        return 1;
+    }
+
+    Hooks::analytic_finish_subset_counts_reset();
+    rs::RelationSearchControlState check_state;
+    bool goal_reached = true;
+    const detail::ClassGroupRelationOptions relation_options;
+    if (Hooks::analytic_finish_check_with_subset(
+                class_group, check_state, goal_reached, setup.maximal_order,
+                relation_options,
+                detail::class_group_finish_workspace(class_group), 1) !=
+                rs::AnalyticFinishDecision::finished ||
+        Hooks::analytic_finish_subset_count(true) != 0 ||
+        Hooks::analytic_finish_subset_count(false) != 1) {
+        std::cerr << "finish subset fallback: no full-check fallback\n";
+        return 1;
+    }
+    return 0;
+}
+
 int test_release_target_proven_transactions() {
     const slong degree_one[] = {0};
     const slong real_quadratic_5[] = {-5, 0};
@@ -4175,6 +4298,8 @@ int main() {
     status |=
             test_public_paired_cross_order_failure_preserves_existing_outputs();
     status |= test_stable_class_group_rows();
+    status |= test_analytic_finish_subset_matches_full_check();
+    status |= test_analytic_finish_subset_index_falls_back();
     status |= test_release_target_proven_transactions();
     status |= test_exact_edge_transactions();
     status |= test_higher_degree_completion_boundaries();

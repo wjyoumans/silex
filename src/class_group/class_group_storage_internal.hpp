@@ -320,6 +320,11 @@ struct RelationSearchControlState {
     bool bounded_full_factor_base_restart_allow_past_half = false;
     bool finish_unit_log_rotation_active = false;
     bool finish_full_rank_relation_active = false;
+    // Whether the next analytic finish check of a proven computation first
+    // tries the relation-subset regulator product
+    // (apply_analytic_finish_check): true until a full finish check reports
+    // a relation defect, and again after a full check that does not.
+    bool analytic_finish_subset_allowed = true;
     bool honesty_checked = false;
     bool analytic_finish_product_valid = false;
     // reference relation_completion_parameters retains nfrootsof1 from compute_inverse_residue through
