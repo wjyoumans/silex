@@ -16803,7 +16803,7 @@ int test_grh_small_field_base_used_on_degree_three() {
     return 0;
 }
 
-// The small-field base is tried up to degree 8 (kGrhSmallFieldMaxDegree).
+// The small-field base is tried at degree 8.
 // x^4 - 10x^2 + 1 (Q(sqrt 2, sqrt 3), h = 1, unit rank 3): the GRH bound
 // 11 is raised to the reference's nthideal(4) = 23, above the generation
 // requirement 3, so the base has the six prime ideals of norm at most 23,

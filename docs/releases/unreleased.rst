@@ -293,7 +293,7 @@ Changed
   the largest increase is 0.16% on the 2.6e5-instruction
   ``degree_one_proven``.
 
-- The ``grh`` small-field base (degree 2 to 8) is floored at the proven
+- The ``grh`` small-field base (degree 2 to 12) is floored at the proven
   generation requirement only when that requirement is at most the
   minimum-size bound.  When it is larger, neither base reaches it, so both
   record unconditional generation as unavailable and GRH generation at the
@@ -439,7 +439,7 @@ Changed
   fewer); in ``grh`` mode the same rows are 1.52%, 0.83% and 1.32% fewer.
   Outputs are identical, with timing keys removed, on the 184-row ``grh``
   and ``proven`` corpus rows that finish on both builds.
-- On the ``grh`` small-field path (degree 2 to 8) the factor-base size
+- On the ``grh`` small-field path (degree 2 to 12) the factor-base size
   probes after the first only count the prime ideals of their base instead
   of building it, and the minimum-size base is built only when the
   small-field base is not selected, or later if the small-field attempt
@@ -654,7 +654,7 @@ Changed
   ``imaginary_quadratic_d100000000000319``; no other measured row (115
   ``proven`` and 116 ``grh`` rows of degree at most eight) rises by more
   than 0.04%.
-- The ``grh`` small-field attempt now retries once (at degree four to eight)
+- The ``grh`` small-field attempt now retries once (at degree four to twelve)
   when it stalls on relation rank, adding the Galois images of its relations
   (PARI 2.17.3 ``buch2.c`` ``add_rel``) from an internal automorphism finder
   ported from Hecke.jl v0.39.19.  The retry runs only when every rational
@@ -668,7 +668,7 @@ Changed
   claim) that row is 0.831 of the previous count, no row of the 114-row
   ``grh`` corpus rises by more than 0.02% (the largest is about +0.013%), and the geometric mean is 0.9984.
   Published class groups, regulators and labels are unchanged on every row.
-- Where that retry can run (degree four to eight, a base stable under the
+- Where that retry can run (degree four to twelve, a base stable under the
   automorphisms, and a field with automorphisms), the ``grh`` small-field
   attempt now stops as stalled after eight unit extractions that leave the
   unit group below full rank, instead of extending its relations up to its
