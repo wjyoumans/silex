@@ -4356,6 +4356,38 @@ Changed
   0.5% over all 184 rows; no row rises by more than 0.03%.  No timing has
   been measured.
 
+- A ``grh`` class/unit computation for a field of degree 4 or more now checks,
+  before reading units from the relations' kernel, whether the log vectors of
+  that kernel can reach the unit rank.  The check computes in doubles
+  ``rank([V | L]) - rank(V)`` for the valuation rows ``V`` and the generators'
+  log embeddings ``L``, with the pivot rule of PARI 2.17.3 ``buch2.c``
+  ``compute_multiple_of_R`` (lines 2959-2969), whose rank defect makes
+  ``Buchall_param`` ask for more relations before it reads any unit (lines
+  4095-4111).  When the rank is below the unit rank, the round skips the unit
+  extraction and goes straight to the relation extension.  Seeded units, a
+  basis that is not of full rank, wide log balls, small basis pivots and every
+  internal failure count as not short, and the extraction runs as before.
+  The guard is Silex's own, not from the reference: a round whose extraction
+  was skipped runs that extraction late, on the same relations, before either
+  relation-search stall exit, and publishes as the round would have, so a
+  deficit reported wrongly costs one relation extension and cannot turn a
+  success into a failure.  Class groups, regulators, unit ranks, success and
+  certification are unchanged on the 184 ``grh`` corpus rows.  Informational
+  output fields change on seven rows: ``unit_group.regulator_radius`` on
+  ``simplest_quartic_t1``, ``simplest_quartic_t6``, ``simplest_quartic_t10``,
+  ``random_d6_h8_s60_proven``, ``septic_x7_minus_x_minus_1_proven`` and
+  ``hexadecic_x16_minus_x_minus_1_proven``; and on ``pure_x6_minus_2`` the
+  ``regulator_radius`` together with ``class_group.relation_count`` (40 to
+  38), ``relation_sources.random_product`` (25 to 23) and
+  ``relation_kernel_unit_count`` (25 to 23).  Cold callgrind Ir of the ``grh``
+  class/unit transaction (instruction counts, not timing) drops by 5.95% over
+  the 44 rows of degree 4 and 5 (geometric mean 4.26%) and is unchanged
+  (+0.000%) over the 43 rows of degree 1 to 3, where the check does not run.
+  Rows the check never skips pay for the basis generators' logs the
+  extraction does not read: ``quartic_disc1208000_grh`` +1.64%,
+  ``random_d4_h16_s59_proven`` +1.63% and ``quartic_disc223479`` +1.06% Ir;
+  no other row rises by more than 0.86%.  No timing has been measured.
+
 Fixed
 -----
 
