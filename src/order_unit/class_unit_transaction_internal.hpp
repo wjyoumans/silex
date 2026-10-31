@@ -331,10 +331,10 @@ inline constexpr slong kGrhSmallFieldMaxDegree = 8;
 // field of degree 2 to 8 (kGrhSmallFieldMaxDegree): the reference's
 // factor-base size rule (Buchall_param, buch2.c 2.17.3:3810-3823: the GRH
 // bound LIMC2, raised to nthideal of the degree, :603-637), with no minimum
-// ideal count, floored at the proven generation requirement so that the
-// generation record matches the base built under the minimum-size rule.
-// `bound` is
-//   min(B_min, max(B_grh, R, N_n)),
+// ideal count, floored at the proven generation requirement when that
+// requirement is at most B_min, so that the generation record matches the
+// base built under the minimum-size rule.  `bound` is
+//   min(B_min, max(B_grh, R', N_n)),  R' = R if R <= B_min, else 0,
 // where B_grh is the GRH generation bound, B_min the bound
 // grh_factor_base_bound selects (B_grh doubled until the base has more than
 // 20 prime ideals), R the proven generation requirement
@@ -342,7 +342,9 @@ inline constexpr slong kGrhSmallFieldMaxDegree = 8;
 // the degree (relation_search::nth_ideal_bound, the computation the proven
 // factor-base plan uses; its grouped update over the non-inert primes is not
 // in general the norm of the n-th smallest non-inert prime ideal).  The
-// attempt is selected only when `bound` < B_min.
+// attempt is selected only when `bound` < B_min.  When R > B_min neither
+// base reaches R, so both record unconditional generation as unavailable
+// and GRH generation at B_grh; the floor is then dropped.
 //
 // `base` is FactorBase::build_prime_ideal_norm_bounded(bound), every prime
 // ideal in it checked to have positive residue degree.

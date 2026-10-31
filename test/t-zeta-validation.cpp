@@ -1175,10 +1175,11 @@ bool run_grh_transaction_counting_index_bound_scopes(
 }
 
 // A grh transaction whose first test shows a candidate index bound above
-// one from the coarse value (cutoff `coarse_cutoff`).  On x^3 + x + 200
-// (coarse cutoff 882) the coarse index enclosure already holds a single
-// integer, so the coarse value decides that bound (`above_one_skip`
-// false); on x^4 - 7 (coarse cutoff 531) it holds more than one, the least
+// one from the coarse value (cutoff `coarse_cutoff`).  On x^3 + x + 7000
+// (coarse cutoff 1836; its grh base is the minimum-size base, since the
+// GRH bound 57 already gives more than 20 prime ideals) the coarse index
+// enclosure already holds a single integer, so the coarse value decides
+// that bound (`above_one_skip` false); on x^4 - 7 (coarse cutoff 531) it holds more than one, the least
 // of them at least 2, so the index is not one and the coarse bound is kept
 // without the refined scan (`above_one_skip` true).  Either way neither the
 // refined value nor the default hR is computed, and the final test on the
@@ -2206,6 +2207,7 @@ int main() {
                                         1, 1, 1, 1, 1, 1, 1, 1, 1};
     const slong x2_minus_210[] = {-210, 0};
     const slong x3_plus_x_plus_200[] = {200, 1, 0};
+    const slong x3_plus_x_plus_7000[] = {7000, 1, 0};
     const slong x2_minus_x_minus_2500000001[] = {-2500000001, -1};
     const slong x2_minus_x_minus_250000000002[] = {-250000000002, -1};
     const slong x2_minus_x_plus_25000000000080[] = {25000000000080, -1};
@@ -2241,8 +2243,8 @@ int main() {
                    !check_grh_transaction_records_index_one_audit(
                            setup_from_coefficients(x2_minus_210, 2)) ||
                    !check_grh_transaction_records_coarse_audit_after_index_bound(
-                           setup_from_coefficients(x3_plus_x_plus_200, 3),
-                           882, false) ||
+                           setup_from_coefficients(x3_plus_x_plus_7000, 3),
+                           1836, false) ||
                    !check_grh_transaction_records_coarse_audit_after_index_bound(
                            setup_from_coefficients(x4_minus_7, 4), 531,
                            true) ||

@@ -17027,14 +17027,15 @@ int test_compute_failure_records_validation_outcome_only_when_it_ran() {
 
 // The grh continuation fails closed when extend_tentative_relations_ reports
 // success but relation_count() did not grow.  No public cap reaches this, so
-// the seam arms one continuation that skips the extension.  x^3 + x + 200
-// in grh mode needs one continuation to succeed, and its grh base is the
-// minimum-size base itself (no smaller small-field base is tried first, so
-// the seam reaches the only attempt).  The exit leaves no cap recorded: the
-// latest relation-search slice was not stopped by a cap, so the failure is
-// the generic class_unit_computation_failed.
+// the seam arms one continuation that skips the extension.  x^3 + x + 7000
+// (|D| = 1323000004) in grh mode needs one continuation to succeed, and its
+// GRH bound 57 already gives a base of more than 20 prime ideals, so its
+// grh base is the minimum-size base itself (no smaller small-field base is
+// tried first, so the seam reaches the only attempt).  The exit leaves no
+// cap recorded: the latest relation-search slice was not stopped by a cap,
+// so the failure is the generic class_unit_computation_failed.
 int test_grh_continuation_without_relation_progress_fails_closed() {
-    const std::vector<slong> cubic = {200, 1, 0, 1};
+    const std::vector<slong> cubic = {7000, 1, 0, 1};
     const TransactionRun natural = run_transaction(
             cubic, silex::CertificationMode::grh, 5000, 500);
     assert(natural.ok && natural.audit.final_result_published);

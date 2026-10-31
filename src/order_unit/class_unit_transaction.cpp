@@ -78,7 +78,13 @@ bool select_small_field_base(
     }
     flint::Fmpz target;
     flint::fmpz_set(flint::FmpzRef(target), grh_bound);
+    // The floor at R applies only when R <= B_min.  When R > B_min neither
+    // the B_min base nor any smaller one reaches R, so both carry the same
+    // generation record (unconditional generation unavailable, GRH
+    // generation at B_grh), and the floor would only keep the base at B_min.
     if (flint::fmpz_cmp(flint::FmpzConstRef(small_field.requirement),
+                        minimum_bound) <= 0 &&
+        flint::fmpz_cmp(flint::FmpzConstRef(small_field.requirement),
                         flint::FmpzConstRef(target)) > 0) {
         flint::fmpz_set(flint::FmpzRef(target),
                         flint::FmpzConstRef(small_field.requirement));

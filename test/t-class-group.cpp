@@ -7032,10 +7032,13 @@ int test_grh_provenance_records() {
     // GRH provenance of a grh class/unit result, and the plumbing of the
     // GRH generation record.  x^3 + x + 200 (|D| = 1080004): the grh
     // policy's GRH generation bound is the BDF bound 19 (the smallest
-    // integer cutoff where the criterion holds), its base is built to 76
-    // (19 doubled until the base has more than 20 prime ideals), and the
-    // Minkowski-type bound is 295, so generation rests on GRH; completeness
-    // rests on a Belabas-Friedman hR.
+    // integer cutoff where the criterion holds), and the Minkowski-type bound
+    // is 295, so generation rests on GRH; completeness rests on a
+    // Belabas-Friedman hR.  The result is published on the small-field base,
+    // built to 19 itself: the proven requirement 263 is above the
+    // minimum-size bound 76 (19 doubled until the base has more than 20
+    // prime ideals), so it does not floor that base, and nthideal(3) is
+    // at most 19.
     silex::NumberField field = cubic_field(1, 200);
     silex::Order equation_order = silex::test::equation_order(field);
     silex::Order maximal_order(field);
@@ -7072,11 +7075,11 @@ int test_grh_provenance_records() {
            silex::ClassUnitCompletenessBasis::belabas_friedman);
 
     // Base completeness, checked against prime decomposition directly:
-    // every prime ideal of norm at most the build bound 76 is in the base,
+    // every prime ideal of norm at most the build bound 19 is in the base,
     // including both primes of a split pair, inert primes and ramified
-    // primes.  Under GRH these primes generate the class group because 76
+    // primes.  Under GRH these primes generate the class group because 19
     // is at least the GRH generation bound 19.
-    const slong grh_build_bound = 76;
+    const slong grh_build_bound = 19;
     assert(context.factor_base_build_bound(sflint::FmpzRef(value)));
     assert(sflint::fmpz_equal_si(value, grh_build_bound));
     const silex::FactorBase* grh_base = context.factor_base();
@@ -7113,9 +7116,9 @@ int test_grh_provenance_records() {
     assert(checked_ramified > 0);
 
     // Only the two GRH theorems are recordable, and the GRH bound must not
-    // exceed the build bound (76 here).
+    // exceed the build bound (19 here).
     sflint::Fmpz grh_bound;
-    assert(set_fmpz_si(grh_bound, 77));
+    assert(set_fmpz_si(grh_bound, 20));
     assert(!CertificationAccess::record_grh_factor_base_generation(
             context, sflint::FmpzConstRef(grh_bound),
             silex::ClassGroupGenerationBasis::bach));

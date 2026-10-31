@@ -184,12 +184,12 @@ def assert_grh_generation_below_minkowski(exe: Path, root: Path) -> None:
     # publish exactly the grh label. GRH coverage is never reported as
     # unconditional evidence: generation stays `unavailable` and relation
     # saturation is not `verified`. x^3 + x + 200: |D| = 1080004, bound
-    # 76 below both the Minkowski-type bound 295 and Zimmert's twin-class
+    # 19 below both the Minkowski-type bound 295 and Zimmert's twin-class
     # bound 263, class group Z/2. x^2 - 100003: D = 400012, bound
-    # 160 < 316, h = 1.
+    # 40 < 316, h = 1.
     for coeffs, generation, used, requested, order, invariants in (
-        ("200,1,0,1", "19", "76", "295", "2", ["2"]),
-        ("-100003,0,1", "40", "160", "316", "1", []),
+        ("200,1,0,1", "19", "19", "295", "2", ["2"]),
+        ("-100003,0,1", "40", "40", "316", "1", []),
     ):
         instance = run_json(
             [str(exe), "--coeffs", coeffs, "--mode", "grh"], root
@@ -216,9 +216,12 @@ def assert_grh_generation_below_minkowski(exe: Path, root: Path) -> None:
             "grh"
         )
         # Provenance: generation rests on the BDF bound (19 for the cubic,
-        # 40 for the quadratic, both below Bach's; the base is that bound
-        # doubled until it has more than 20 prime ideals), completeness on
-        # the hR that accepted.
+        # 40 for the quadratic, both below Bach's), completeness on the hR
+        # that accepted.  Both publish on the small-field base, built to the
+        # BDF bound itself: the proven requirement is above the minimum-size
+        # bound (76 and 160, the BDF bound doubled until the base has more
+        # than 20 prime ideals), so it does not floor the small base, and
+        # nthideal of the degree is at most the BDF bound.
         assert class_group["factor_base_generation_certification"] == "grh"
         assert class_group["factor_base_generation_basis"] == "bdf"
         assert class_group["generation_different_route"] is None
@@ -452,14 +455,16 @@ def assert_relation_search_budget_exhausted(exe: Path, root: Path) -> None:
     assert success["failure_detail"] is None
     # A cap that stops the grh relation search fails the run with
     # relation_search_budget_exhausted, and failure_detail names the cap.
-    # The caps are chosen to make the run fail.  x^3 + x + 200 is used:
-    # its grh base is the minimum-size base itself (no smaller small-field
-    # base is tried first), so a cap stops the one class/unit attempt.
+    # The caps are chosen to make the run fail.  x^3 + x + 7000
+    # (|D| = 1323000004) is used: its GRH bound 57 already gives a base of
+    # more than 20 prime ideals, so its grh base is the minimum-size base
+    # itself (no smaller small-field base is tried first), and a cap stops
+    # the one class/unit attempt.
     # With the caps the search stops as follows (class/unit detail log):
     # - 10 candidates: the candidate budget of the tentative search is
     #   spent before it has a presentation;
     # - 1 relation: the relation cap stops the tentative search;
-    # - 42 relations: the tentative presentation is found, and the first
+    # - 36 relations: the tentative presentation is found, and the first
     #   continuation slice is refused because the relation count has
     #   reached the cap.
     # Neither run reaches a unit-group validation, so the detail holds only
@@ -470,9 +475,9 @@ def assert_relation_search_budget_exhausted(exe: Path, root: Path) -> None:
     # none left over from the attempt (the audit reset after a failed
     # attempt).
     for coeffs, flag, value, cap in (
-        ("200,1,0,1", "--max-candidates", "10", "max_candidates"),
-        ("200,1,0,1", "--max-relations", "1", "max_relations"),
-        ("200,1,0,1", "--max-relations", "42", "max_relations"),
+        ("7000,1,0,1", "--max-candidates", "10", "max_candidates"),
+        ("7000,1,0,1", "--max-relations", "1", "max_relations"),
+        ("7000,1,0,1", "--max-relations", "36", "max_relations"),
         ("-87,0,1", "--max-relations", "12", "max_relations"),
     ):
         instance = run_json(
