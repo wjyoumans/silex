@@ -1088,8 +1088,7 @@ bool run_deferred_class_relation_saturation(
         ClassGroupContext& class_group,
         const OrderUnitGroup& units,
         const ClassGroupComputeOptions& options,
-        RelationSaturationMemo& memo,
-        bool before_acceptance) noexcept {
+        RelationSaturationMemo& memo) noexcept {
     changed = false;
     if (!memo.defer_until_extension_stalls || memo.deferral_done ||
         !memo.deferred) {
@@ -1100,21 +1099,39 @@ bool run_deferred_class_relation_saturation(
     const DiagnosticsContext* diagnostics =
             options.diagnostics != nullptr ? options.diagnostics
                                            : class_group.diagnostics();
-    if (before_acceptance) {
-        SILEX_PROFILE_EVENT(
-                diagnostics, DiagnosticsModule::unit_group,
-                "unit_group.validation_class_relation_saturation."
-                "deferred_run_before_acceptance");
-    } else {
-        SILEX_PROFILE_EVENT(
-                diagnostics, DiagnosticsModule::unit_group,
-                "unit_group.validation_class_relation_saturation."
-                "deferred_run_after_failed_extension");
-    }
+    SILEX_PROFILE_EVENT(
+            diagnostics, DiagnosticsModule::unit_group,
+            "unit_group.validation_class_relation_saturation."
+            "deferred_run_after_failed_extension");
     return saturate_candidate_class_relations_with_units(
             changed, class_group, units, options,
             flint::FmpzConstRef(memo.deferred_index_bound), false, &memo);
 }
+
+namespace {
+
+// Ends a pending deferral without running its pass, before a grh acceptance
+// at index one on the relations of the deferral (see the caller).
+void skip_deferred_class_relation_saturation_at_index_one(
+        const ClassGroupContext& class_group,
+        const ClassGroupComputeOptions& options,
+        RelationSaturationMemo& memo) noexcept {
+    if (!memo.defer_until_extension_stalls || memo.deferral_done ||
+        !memo.deferred) {
+        return;
+    }
+    memo.deferral_done = true;
+    memo.deferred = false;
+    const DiagnosticsContext* diagnostics =
+            options.diagnostics != nullptr ? options.diagnostics
+                                           : class_group.diagnostics();
+    SILEX_PROFILE_EVENT(
+            diagnostics, DiagnosticsModule::unit_group,
+            "unit_group.validation_class_relation_saturation."
+            "deferred_skipped_at_index_one");
+}
+
+}  // namespace
 
 bool try_certify_candidate_with_zeta(ClassGroupContext& class_group,
                                      OrderUnitGroup& units,
@@ -1745,11 +1762,18 @@ bool try_validate_refine_loop(ClassGroupContext& class_group,
         if (flint::fmpz_cmp_ui(flint::FmpzConstRef(index_bound), 1) <= 0) {
             // A bounded pass deferred behind relation extension
             // (RelationSaturationMemo::defer_until_extension_stalls) on the
-            // relations validated here would have run before this index-one
-            // result without the deferral, and its relation_saturation_
-            // status() and ell-records stay with the accepted pair; run it
-            // now.  After any relation append since the deferral the pass's
-            // records would have been cleared, so nothing runs then.
+            // relations validated here is not run before a grh acceptance.
+            // The index bound accepted here is 1 on the same relation set
+            // (no relation appended since the deferral), so under the
+            // generation bound of this acceptance the relation lattice has
+            // no index left at any prime, and that pass could append
+            // nothing the acceptance needs; grh acceptance never reads the
+            // relation_saturation_status() or ell-records it would leave.
+            // relation_saturation_status() and the ell-records therefore
+            // stay as they were at the deferral (`not_checked` when relation
+            // appends cleared them).  The skip covers exactly the case in
+            // which the pass used to run here; after a relation append since
+            // the deferral it never ran before acceptance.
             RelationSaturationMemo* const saturation_memo =
                     refresh_options.relation_saturation_memo;
             if (requested_grh && saturation_memo != nullptr &&
@@ -1759,22 +1783,8 @@ bool try_validate_refine_loop(ClassGroupContext& class_group,
                         saturation_memo->extension_rounds &&
                 saturation_memo->deferred_relation_count ==
                         class_group.relation_count()) {
-                bool class_changed = false;
-                if (!run_deferred_class_relation_saturation(
-                            class_changed, class_group, units, options,
-                            *saturation_memo, true)) {
-                    summary.outcome =
-                            ValidateRefineOutcome::class_saturation_failed;
-                    return false;
-                }
-                if (class_changed) {
-                    progress_since_previous = true;
-                    summary.class_progress = true;
-                    class_progress_since_unit_refresh = true;
-                    summary.outcome =
-                            ValidateRefineOutcome::local_rank_unavailable;
-                    continue;
-                }
+                skip_deferred_class_relation_saturation_at_index_one(
+                        class_group, options, *saturation_memo);
             }
             if (exact_quadratic_index || requested_grh) {
                 // reference `_class_unit_group` accepts analytic index one for a

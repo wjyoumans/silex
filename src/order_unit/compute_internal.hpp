@@ -978,18 +978,19 @@ struct RelationSaturationMemo {
     // deferred to the next relation-extension slice, and stays deferred
     // while extension slices append relations, whether or not they lower
     // the analytic index bound.  It runs when an extension slice fails or
-    // appends nothing, or before validation accepts index one on the
-    // relations of the last deferred pass
-    // (run_deferred_class_relation_saturation); from then on every pass runs
-    // as without deferral.  The deferral only reorders the pass and the
+    // appends nothing (run_deferred_class_relation_saturation); from then on
+    // every pass runs as without deferral.  When validation accepts index
+    // one under grh on the relations of the last deferred pass, the pass
+    // ends without running: the accepted index-one bound leaves it nothing
+    // to find.  The deferral only reorders the pass and the
     // extension: the pass runs before the loop gives up when extension
     // fails for another reason, but a user-set max_relations can stop
     // extension at the relation limit, where the pass returns at once and
     // may never run before relation_search_budget_exhausted.  grh acceptance
     // never rests on this saturation.
     bool defer_until_extension_stalls = false;
-    // True once a failed or empty extension or an acceptance has run the
-    // deferred pass.
+    // True once a failed or empty extension has run the deferred pass, or
+    // a grh acceptance at index one has ended it unrun.
     bool deferral_done = false;
     // True while a deferred pass has not been run.
     bool deferred = false;
@@ -997,11 +998,10 @@ struct RelationSaturationMemo {
     // extension slice, and the slice count when they were deferred.
     flint::Fmpz deferred_index_bound;
     slong deferred_extension_round = 0;
-    // The relation count at the last deferral.  When validation reaches
+    // The relation count at the last deferral.  When grh validation reaches
     // index one with the relations unchanged since then, the pending pass
-    // runs before acceptance, as it would have run at that deferral without
-    // the deferral (run_deferred_class_relation_saturation), so the
-    // relation_saturation_status() and ell-records it leaves are kept.
+    // ends without running, and relation_saturation_status() and the
+    // ell-records stay as they were at the deferral.
     slong deferred_relation_count = 0;
     // Successful relation-extension slices of the class/unit loop.
     slong extension_rounds = 0;
@@ -1226,17 +1226,14 @@ bool saturate_candidate_class_relations_with_units(
         RelationSaturationMemo* memo = nullptr) noexcept;
 // Runs the bounded pass that `memo` deferred (see
 // RelationSaturationMemo::defer_until_extension_stalls) and ends the
-// deferral: when the class/unit loop's relation extension failed or added
-// nothing, or (`before_acceptance`) when grh validation reaches index one
-// with the relations unchanged since the deferral.  `changed` is false, and
-// nothing runs, when no pass is pending.
+// deferral when the class/unit loop's relation extension failed or added
+// nothing.  `changed` is false, and nothing runs, when no pass is pending.
 bool run_deferred_class_relation_saturation(
         bool& changed,
         ClassGroupContext& class_group,
         const OrderUnitGroup& units,
         const ClassGroupComputeOptions& options,
-        RelationSaturationMemo& memo,
-        bool before_acceptance = false) noexcept;
+        RelationSaturationMemo& memo) noexcept;
 bool complete_requested_proven_relation_saturation(
         ClassGroupContext& class_group,
         OrderUnitGroup& units,

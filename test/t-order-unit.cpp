@@ -17368,7 +17368,7 @@ int test_proven_skips_bf_audit_when_certify_cannot_succeed() {
 struct DeferredSaturationEvents {
     slong deferred = 0;
     slong bounded_passes = 0;
-    slong runs_before_acceptance = 0;
+    slong skips_at_index_one = 0;
     slong runs_after_failed_extension = 0;
 };
 
@@ -17391,8 +17391,8 @@ void deferred_saturation_callback(void* user,
     if (event == silex::ProfileEvent::event &&
         std::strcmp(label,
                     "unit_group.validation_class_relation_saturation."
-                    "deferred_run_before_acceptance") == 0) {
-        ++events->runs_before_acceptance;
+                    "deferred_skipped_at_index_one") == 0) {
+        ++events->skips_at_index_one;
     }
     if (event == silex::ProfileEvent::event &&
         std::strcmp(label,
@@ -17450,14 +17450,15 @@ int test_grh_validation_defers_bounded_saturation_to_extension() {
     return 0;
 }
 
-// A bounded pass deferred behind relation extension still runs when the
-// same validation reaches index one with no relation appended since the
-// deferral, as it ran there before the deferral, so its status and
-// ell-records stay with the accepted pair.  For x^2 - x - 2500000003
-// (D = 10000000013 = 18041 * 554293, h = 2) the pass is deferred and
-// validation then reaches index one with the relations unchanged; the
-// deferred pass is the only bounded pass, runs before acceptance, appends
-// nothing and leaves one `unavailable` record per prime of h.
+// A bounded pass deferred behind relation extension does not run when grh
+// validation reaches index one with no relation appended since the
+// deferral: the accepted index-one bound on those relations leaves the pass
+// nothing to find, and grh acceptance does not read the status it would
+// leave.  For x^2 - x - 2500000003 (D = 10000000013 = 18041 * 554293,
+// h = 2) the pass is deferred and validation then reaches index one with
+// the relations unchanged; the deferral ends unrun, no bounded pass runs,
+// and relation_saturation_status() stays `not_checked` with no records
+// (the pass used to leave one `unavailable` record per prime of h).
 // Independent oracle (GP 2.17.4):
 //   K = bnfinit(x^2 - x - 2500000003, 1);
 //   bnfcertify(K) -> 1; K.no -> 2; K.clgp.cyc -> [2].
@@ -17467,7 +17468,7 @@ int test_grh_validation_defers_bounded_saturation_to_extension() {
 // one, which this field shows only on the relation set its initial search
 // keeps without the torsion-redundant pair test; the test is turned off
 // for this run so the deferred route is still reached.
-int test_grh_validation_runs_deferred_saturation_before_acceptance() {
+int test_grh_validation_skips_deferred_saturation_at_index_one() {
     const std::vector<slong> quadratic = {-2500000003, -1, 1};
     silex::DiagnosticsContext diagnostics;
     silex::diagnostics_context_init(diagnostics);
@@ -17490,12 +17491,12 @@ int test_grh_validation_runs_deferred_saturation_before_acceptance() {
            silex::CertificationMode::grh);
     assert(sflint::fmpz_equal_si(run.class_order, 2));
     assert(run.relation_saturation_status ==
-           silex::ProofState::unavailable);
-    assert(run.relation_saturation_record_count == 1);
+           silex::ProofState::not_checked);
+    assert(run.relation_saturation_record_count == 0);
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
     assert(events.deferred >= 1);
-    assert(events.runs_before_acceptance == 1);
-    assert(events.bounded_passes == 1);
+    assert(events.skips_at_index_one == 1);
+    assert(events.bounded_passes == 0);
 #endif
     return 0;
 }
@@ -18634,7 +18635,7 @@ int main() {
     test_grh_unit_stage_seeds_embedding_context_from_order();
     test_proven_skips_bf_audit_when_certify_cannot_succeed();
     test_grh_validation_defers_bounded_saturation_to_extension();
-    test_grh_validation_runs_deferred_saturation_before_acceptance();
+    test_grh_validation_skips_deferred_saturation_at_index_one();
     test_grh_runs_deferred_saturation_when_extension_appends_nothing();
     test_compute_failure_records_validation_outcome_only_when_it_ran();
     test_grh_continuation_without_relation_progress_fails_closed();
