@@ -2338,6 +2338,71 @@ struct BfLinearFactorCountBatch {
 // bf_linear_residue_degree_count_from_defining_polynomial_ui.
 enum class BfLinearFactorKernel { word_then_nmod, nmod };
 
+// The number of distinct roots in F_p of the quadratic
+// f = lead x^2 + b x + c modulo the prime `p`, given its coefficients
+// reduced modulo p, in closed form: deg gcd(f, x^p - x), the count the nmod
+// path computes with x^p mod f and a gcd.  Since x^p - x is the product of
+// x - a over the elements a of F_p (Lidl and Niederreiter, Finite Fields,
+// 2nd ed., 1997, Lemma 2.4) and has no repeated factor, gcd(f, x^p - x) is
+// the product of x - a over the distinct roots a of f in F_p, so its degree
+// is their number.  Returns false, and leaves `out` alone, unless
+// lead = 1 and b, c are below p, so a quadratic that is not monic modulo p
+// keeps the nmod path.
+//
+// For p = 2 the roots are found by evaluation: f(0) = c and
+// f(1) = 1 + b + c.
+//
+// For odd p, completing the square gives
+// f = (x + b/2)^2 - disc/4 with disc = b^2 - 4c, so the roots of f are
+// x = -b/2 + s for the s in F_p with s^2 = disc/4, and their number is
+// that of the square roots of disc/4.  When disc = 0 that is the single
+// root s = 0 (f is then the square of x + b/2, a double root, counted
+// once).  Otherwise disc/4 has two square roots +-s, distinct since p is
+// odd, when it is a nonzero square modulo p, and none when it is not; the
+// Legendre symbol (disc / p) = (disc/4 / p) is +1 or -1 in these two
+// cases (its definition), so the count is 1 + (disc / p).  For odd prime p
+// the Legendre symbol is the Jacobi symbol FLINT's n_jacobi_unsigned
+// computes (its contract: any limb x, odd y).
+bool bf_quadratic_linear_factor_count_ui(slong& out,
+                                         ulong c,
+                                         ulong b,
+                                         ulong lead,
+                                         ulong p) noexcept {
+    if (lead != 1 || p < 2 || c >= p || b >= p) {
+        return false;
+    }
+    if (p == 2) {
+        out = static_cast<slong>(c == 0) +
+              static_cast<slong>(((UWORD(1) + b + c) & 1) == 0);
+        return true;
+    }
+    const ulong b_square = n_mulmod2(b, b, p);
+    const ulong c_double = n_addmod(c, c, p);
+    const ulong c_quadruple = n_addmod(c_double, c_double, p);
+    const ulong discriminant = n_submod(b_square, c_quadruple, p);
+    out = discriminant == 0
+                  ? WORD(1)
+                  : WORD(1) + n_jacobi_unsigned(discriminant, p);
+    return true;
+}
+
+// The closed-form count of bf_quadratic_linear_factor_count_ui for the
+// context's defining polynomial modulo `p`, when it has degree 2.
+// Returns false, and leaves `out` alone, otherwise.
+bool bf_quadratic_defining_polynomial_count_ui(
+        slong& out,
+        const BfResidueDegreeContext& context,
+        ulong p) noexcept {
+    if (context.defining_degree != 2 ||
+        context.defining_coefficients.size() != 3) {
+        return false;
+    }
+    return bf_quadratic_linear_factor_count_ui(
+            out, fmpz_fdiv_ui(context.defining_coefficients[0].raw(), p),
+            fmpz_fdiv_ui(context.defining_coefficients[1].raw(), p),
+            fmpz_fdiv_ui(context.defining_coefficients[2].raw(), p), p);
+}
+
 // The number of roots modulo `p` of the defining polynomial by the word
 // kernel, when its degree is above kBfArrayLinearFactorMaxDegree (lower
 // degrees keep FLINT's fixed-scratch path) and within the word kernel's
@@ -2442,12 +2507,13 @@ bool bf_linear_factor_count_batch_lookup(slong& out,
 // as for Phi_n.  The cache is read and written as for any other count.
 //
 // Otherwise the count is deg gcd(f, x^p - x) for the defining polynomial f
-// reduced modulo p.  With `kernel` word_then_nmod, a degree above
+// reduced modulo p.  With `kernel` word_then_nmod, a quadratic f takes the
+// closed form of bf_quadratic_linear_factor_count_ui, and a degree above
 // kBfArrayLinearFactorMaxDegree within the word kernel's range (degree at
 // most kWordFrobeniusMaxDegree, p below word_frobenius_prime_limit) takes
 // bf_word_linear_factor_count_dispatch, the kernel of the batched pass
 // bf_fill_linear_factor_count_batch, in place of FLINT's
-// nmod_poly_powmod_x_ui_preinv and nmod_poly_gcd.  Both compute the degree
+// nmod_poly_powmod_x_ui_preinv and nmod_poly_gcd.  All compute the degree
 // of the same gcd, which is unique, so the count is the same; the tests
 // compare them.  `kernel` nmod keeps the FLINT path for every prime, as a
 // test reference.
@@ -2482,6 +2548,11 @@ bool bf_linear_residue_degree_count_from_defining_polynomial_ui(
         out = residue == 1 || residue == real_cyclotomic - 1
                       ? context.defining_degree
                       : 0;
+        bf_linear_factor_count_cache_store(cache, p, out);
+        return true;
+    }
+    if (kernel == BfLinearFactorKernel::word_then_nmod &&
+        bf_quadratic_defining_polynomial_count_ui(out, context, p)) {
         bf_linear_factor_count_cache_store(cache, p, out);
         return true;
     }
@@ -2537,8 +2608,9 @@ bool bf_residue_degree_cache_covers(
     return count != cache->linear_factor_counts.end() && count->p == p;
 }
 
-// Counts, in one pass with the word kernel, the linear factors of the
-// defining polynomial modulo every prime in [first, end) that the
+// Counts, in one pass with the word kernel (the closed form of
+// bf_quadratic_linear_factor_count_ui for a quadratic), the linear factors
+// of the defining polynomial modulo every prime in [first, end) that the
 // defining-polynomial route covers and `cache` does not, for
 // bf_linear_residue_degree_count_from_defining_polynomial_ui.  The count is
 // the per-prime quantity deg gcd(f, x^p - x); primes or degrees outside the
@@ -2586,8 +2658,13 @@ void bf_fill_linear_factor_count_batch(
                             .raw(),
                     p);
         }
-        const slong count =
-                bf_word_linear_factor_count_dispatch(reduced.data(), degree, p);
+        slong count = -1;
+        if (degree != 2 ||
+            !bf_quadratic_linear_factor_count_ui(count, reduced[0],
+                                                 reduced[1], reduced[2], p)) {
+            count = bf_word_linear_factor_count_dispatch(reduced.data(),
+                                                         degree, p);
+        }
         if (count < 0 || count > degree) {
             continue;
         }
@@ -5610,6 +5687,32 @@ bool ZetaBfTestEntry::word_frobenius(std::vector<ulong>& symmetric,
     full_count = -1;
     return bf_word_frobenius_for_test<2>(symmetric, full, symmetric_count,
                                          full_count, f, p);
+}
+
+bool ZetaBfTestEntry::quadratic_linear_factor_count(slong& closed_form_count,
+                                                    slong& nmod_count,
+                                                    ulong c,
+                                                    ulong b,
+                                                    ulong lead,
+                                                    ulong p) noexcept {
+    closed_form_count = -1;
+    nmod_count = -1;
+    if (p < 2) {
+        return false;
+    }
+    slong closed_form = -1;
+    if (bf_quadratic_linear_factor_count_ui(closed_form, c, b, lead, p)) {
+        closed_form_count = closed_form;
+    }
+    flint::NmodPoly reduced(p);
+    nmod_poly_set_coeff_ui(reduced.raw(), 0, c % p);
+    nmod_poly_set_coeff_ui(reduced.raw(), 1, b % p);
+    nmod_poly_set_coeff_ui(reduced.raw(), 2, lead % p);
+    slong nmod = -1;
+    if (bf_linear_factor_count_from_squarefree_nmod(nmod, reduced, p)) {
+        nmod_count = nmod;
+    }
+    return true;
 }
 
 bool ZetaBfTestEntry::linear_factor_counts(

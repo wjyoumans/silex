@@ -194,8 +194,9 @@ class TestHookAccess;
 // call it.  For each prime p in [first, end), in increasing order,
 // `primes` receives p, `batch_counts` the number of linear factors of the
 // defining polynomial of `order` modulo p from the batched word pass,
-// `per_prime_counts` the same number from the per-prime path (the word
-// kernel above degree 6 where it applies, then the nmod path), and
+// `per_prime_counts` the same number from the per-prime path (the closed
+// form for a quadratic, the word kernel above degree 6 where it applies,
+// then the nmod path), and
 // `nmod_counts` from the per-prime nmod path alone; each is -1 where that
 // path does not apply to p.  All three run with the cyclotomic closed form
 // turned off, so a cyclotomic defining polynomial still exercises the word
@@ -270,6 +271,18 @@ class ZetaBfTestEntry {
                                slong& full_count,
                                const std::vector<ulong>& f,
                                ulong p) noexcept;
+    // The number of distinct roots modulo the prime `p` of
+    // lead x^2 + b x + c, from the closed form of the per-prime path in
+    // `closed_form_count` (-1 where it declines: lead not 1, or b or c not
+    // reduced below p) and from the nmod path's deg gcd(f, x^p - x) in
+    // `nmod_count` (-1 where f modulo p has degree below 1).  Returns false
+    // when `p` is below 2.
+    static bool quadratic_linear_factor_count(slong& closed_form_count,
+                                              slong& nmod_count,
+                                              ulong c,
+                                              ulong b,
+                                              ulong lead,
+                                              ulong p) noexcept;
 };
 
 // `unconditional`, when given, is set to true exactly when the product came

@@ -671,6 +671,18 @@ public:
                                                p);
     }
 
+    // The closed-form and nmod root counts of a quadratic modulo a prime
+    // (see ZetaBfTestEntry).
+    static bool zeta_bf_quadratic_linear_factor_count(slong& closed_form_count,
+                                                      slong& nmod_count,
+                                                      ulong c,
+                                                      ulong b,
+                                                      ulong lead,
+                                                      ulong p) noexcept {
+        return ZetaBfTestEntry::quadratic_linear_factor_count(
+                closed_form_count, nmod_count, c, b, lead, p);
+    }
+
     // Zeta test entries (see ZetaTestEntry): the Belabas-Friedman Theorem 7
     // bound at a given cutoff, the GRH generation bound with a given stop
     // bound in place of Bach's, and the stepped incomplete gamma values and

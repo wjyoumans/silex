@@ -1585,6 +1585,124 @@ bool check_word_kernel_squarings() noexcept {
     return true;
 }
 
+// The number of distinct roots of lead x^2 + b x + c in F_p, by evaluation
+// at every element of F_p (p small).
+slong quadratic_root_count_by_evaluation(ulong c,
+                                         ulong b,
+                                         ulong lead,
+                                         ulong p) noexcept {
+    slong count = 0;
+    for (ulong x = 0; x < p; ++x) {
+        if ((lead * x % p * x + b * x + c) % p == 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+// The closed-form count of a quadratic's roots modulo p, which the BF prime
+// loop uses for a quadratic defining polynomial, against the nmod path's
+// deg gcd(f, x^p - x) and, for small p, against evaluation at every
+// element of F_p.  Every monic quadratic modulo every prime below 200
+// (p = 2 and the zero discriminants included); quadratics that are not
+// monic modulo p and unreduced coefficients, which the closed form leaves
+// to the nmod path; and split, double-root and random quadratics modulo
+// primes near 2^30 (the word kernel's limit), 2^62 and 2^64.
+bool check_quadratic_linear_factor_counts() noexcept {
+    slong closed = -1;
+    slong nmod = -1;
+    const auto counts = [&](ulong c, ulong b, ulong lead, ulong p) {
+        return silex::detail::TestHookAccess::
+                zeta_bf_quadratic_linear_factor_count(closed, nmod, c, b,
+                                                      lead, p);
+    };
+    if (counts(0, 0, 1, 1) || closed != -1 || nmod != -1) {
+        return false;
+    }
+    slong zero_discriminants = 0;
+    for (ulong p = 2; p < 200; p = n_nextprime(p, 1)) {
+        for (ulong b = 0; b < p; ++b) {
+            for (ulong c = 0; c < p; ++c) {
+                const slong roots =
+                        quadratic_root_count_by_evaluation(c, b, 1, p);
+                if (!counts(c, b, 1, p) || closed != roots ||
+                    nmod != roots) {
+                    return false;
+                }
+                // 4c = b^2: a double root.
+                if (p > 2 && (4 * c) % p == (b * b) % p) {
+                    ++zero_discriminants;
+                    if (closed != 1) {
+                        return false;
+                    }
+                }
+            }
+        }
+        // Not monic modulo p (leading coefficient 0, 2 or p - 1 when that
+        // is not 1, or p + 2): the closed form declines, the nmod path
+        // still counts.
+        const ulong leads[] = {0, 2 % p, p - 1, p + 2};
+        for (const ulong lead : leads) {
+            if (lead % p == 1) {
+                continue;
+            }
+            for (ulong c = 0; c < p; c += 1 + p / 8) {
+                const ulong b = (3 * c + 1) % p;
+                if (!counts(c, b, lead, p) || closed != -1 ||
+                    (lead % p != 0 &&
+                     nmod != quadratic_root_count_by_evaluation(
+                                     c, b, lead % p, p))) {
+                    return false;
+                }
+            }
+        }
+        // Unreduced coefficients.
+        if (!counts(p, 0, 1, p) || closed != -1 || !counts(0, p, 1, p) ||
+            closed != -1) {
+            return false;
+        }
+    }
+    // Every odd prime p below 200 has p double-root quadratics.
+    if (zero_discriminants != 4227 - 2) {
+        return false;
+    }
+
+    ulong state = UWORD(0x2545f4914f6cdd1d);
+    const ulong starts[] = {(UWORD(1) << 30) - 400, UWORD(1) << 30,
+                            (UWORD(1) << 62) - 400, ~UWORD(0) - 600};
+    for (const ulong start : starts) {
+        // 2^64 - 59, the largest prime below 2^64, has no next prime.
+        constexpr ulong largest_prime = ~UWORD(0) - 58;
+        for (ulong p = n_nextprime(start, 1); p - start < 600;
+             p = n_nextprime(p, 1)) {
+            const ulong r = next_word(state) % p;
+            const ulong s = next_word(state) % p;
+            // (x - r)(x - s) = x^2 - (r + s) x + r s, and (x - r)^2.
+            const ulong split_b = n_negmod(n_addmod(r, s, p), p);
+            const ulong split_c = n_mulmod2(r, s, p);
+            const ulong double_b = n_negmod(n_addmod(r, r, p), p);
+            const ulong double_c = n_mulmod2(r, r, p);
+            if (!counts(split_c, split_b, 1, p) || closed != nmod ||
+                closed != (r == s ? 1 : 2) ||
+                !counts(double_c, double_b, 1, p) || closed != 1 ||
+                nmod != 1) {
+                return false;
+            }
+            for (int trial = 0; trial < 4; ++trial) {
+                if (!counts(next_word(state) % p, next_word(state) % p, 1,
+                            p) ||
+                    closed != nmod || closed < 0) {
+                    return false;
+                }
+            }
+            if (p == largest_prime) {
+                break;
+            }
+        }
+    }
+    return true;
+}
+
 // The batched linear factor counts of the BF prime loop agree with the
 // per-prime nmod path on every prime of [first, end), cover every prime
 // that path covers below the word kernel's prime limit for the degree, cover
@@ -1666,6 +1784,8 @@ bool check_linear_factor_batches() noexcept {
     const slong pure_x4[] = {-7, 0, 0, 0};
     const slong multiquadratic[] = {16, -22, 23, -2};
     const slong quadratic[] = {5, 0};
+    // x^2 - x - 2500000001 (D = 10000000005): odd middle coefficient.
+    const slong quadratic_odd[] = {-2500000001, -1};
     const slong quintic[] = {-1, -1, 0, 0, 0};
     // The seventh cyclotomic polynomial.
     const slong sextic[] = {1, 1, 1, 1, 1, 1};
@@ -1739,6 +1859,8 @@ bool check_linear_factor_batches() noexcept {
                    setup_from_coefficients(multiquadratic, 4), true) &&
            check_linear_factor_batch(setup_from_coefficients(quadratic, 2),
                                      true) &&
+           check_linear_factor_batch(
+                   setup_from_coefficients(quadratic_odd, 2), true) &&
            check_linear_factor_batch(setup_from_coefficients(quintic, 5),
                                      true) &&
            check_linear_factor_batch(setup_from_coefficients(sextic, 6),
@@ -2296,6 +2418,7 @@ int main() {
                            setup_from_coefficients(d12_coefficients, 12)) ||
                    !check_linear_factor_count_cache(
                            setup_from_coefficients(phi19_coefficients, 18)) ||
+                   !check_quadratic_linear_factor_counts() ||
                    !check_linear_factor_batches() ||
                    !check_cyclotomic_linear_factor_counts() ||
                    !check_cyclotomic_residue_degrees() ||
