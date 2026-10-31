@@ -258,6 +258,35 @@ Changed
   ``pure_x3_minus_6`` 2.9%, ``simplest_cubic_a8`` 1.8%, ``pure_x3_minus_7``
   1.0% and ``real_quadratic_d100000005`` 0.7% more; the rest are within
   0.5%.
+- The torsion-redundant ``alpha beta`` pair test of the entry above now also
+  runs in the initial relation search of a ``grh`` class/unit request, on
+  fields of degree at most 3: a relation whose exponent row is a stored row
+  plus or minus a one-prime row, with a root-of-unity quotient, is dropped
+  before it is stored.  Class groups, units, the regulator midpoint and the
+  certification labels are identical on 183 compared ``grh`` rows
+  (``cyclotomic_real_163_deg81`` times out before and after), and identical
+  on 178 compared ``proven`` rows.  35 ``grh`` rows change bookkeeping
+  fields only: ``skipped_dependent_relation_count``, ``relation_count``,
+  ``relation_kernel_unit_count`` and ``relation_sources``, and
+  ``unit_group.regulator_radius`` on ``simplest_cubic_a1``,
+  ``simplest_cubic_a5``, ``simplest_cubic_a6``, ``simplest_cubic_a10`` and
+  ``simplest_cubic_a12``.  ``real_quadratic_d10000000005`` also changes
+  ``relation_saturation_status`` (``unavailable`` to ``not_checked``) and
+  the ``zeta_bf_proof_record`` cutoff, error bound and work precision
+  (20007/192 to 3168/64).  Callgrind instruction counts of the cold ``grh``
+  class/unit transaction over 43 small rows fall 6.16% (5.5151e8 to
+  5.1755e8); ``real_quadratic_d10000000005`` falls 66.7%,
+  ``real_quadratic_d100000005`` 37.0% and ``simplest_cubic_a1`` 25.6%.
+  Fourteen rows take more than 2%: ``cubic_seeded_h4_proven`` 38.0%,
+  ``cubic_disc81_proven`` 26.6%, ``cyclotomic_4_phi2`` 18.7%,
+  ``imaginary_quadratic_34_grh`` 11.3%, ``imaginary_quadratic_14_proven``
+  8.7%, ``imaginary_quadratic_100003_grh`` 8.3%, ``simplest_cubic_a0``
+  6.8%, ``real_quadratic_210_proven`` 6.4%, ``cyclotomic_3_phi2`` 5.9%,
+  ``imaginary_quadratic_disc3_alternate_proven`` 5.7%,
+  ``imaginary_quadratic_disc3_proven`` 5.7%, ``real_quadratic_31333_grh``
+  4.7%, ``cubic_x3_minus_2x_minus_5_proven`` 3.8% and
+  ``imaginary_quadratic_46_grh`` 3.1%.  Fields of degree 4 to 8
+  (``pure_x4_minus_5`` to ``pure_x8_minus_2``) are within 0.01% by Ir.
 - The word-size kernel for ``x^e mod f`` (degree 2 to 12), which serves the
   Rabin root split of the ``proven`` stable scan and the batched root counts
   of the zeta Belabas-Friedman sums, now squares and folds with straight-line

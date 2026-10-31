@@ -17520,11 +17520,15 @@ int test_grh_runs_deferred_saturation_when_extension_appends_nothing() {
                             silex::DiagnosticsModule::class_group),
             deferred_saturation_callback, &events);
     silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            true);
     silex::detail::TestHookAccess::set_continuation_appends_nothing(true);
     const TransactionRun run = run_transaction(
             simplest, silex::CertificationMode::grh, 5000, 500,
             &diagnostics);
     silex::detail::TestHookAccess::set_continuation_appends_nothing(false);
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            false);
     silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
     assert(run.ok && run.audit.final_result_published);
     assert(run.audit.class_group_certification ==
@@ -17633,10 +17637,14 @@ int test_grh_relation_refill_grows_on_repeated_validation() {
     silex::OrderUnitGroup units;
     silex::detail::ClassUnitTransactionReport audit;
     silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            true);
     const bool computed = silex::detail::compute_class_unit_transaction(
             units, class_group, order, sflint::FmpzConstRef(bound), options,
             128, audit);
     silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            false);
     assert(computed);
     assert(audit.final_result_published);
     sflint::Fmpz class_order;
