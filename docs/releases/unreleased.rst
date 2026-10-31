@@ -4258,6 +4258,23 @@ Changed
   ``cyclotomic_real_q10_c11_deg10`` -6.9%, ``multiquadratic_m23_m31_m47``
   -3.3%, no row more than 0.04% higher.  Wall time has been checked only on
   a busy machine.
+- The per-prime root count of the zeta Belabas-Friedman prime loop (the
+  Theorem 7 prime sum of the index-one cutoff search, and primes the batched
+  pass does not cover) now uses the word-size kernel for defining
+  polynomials of degree 3 to 6 as well, below the kernel's prime limit
+  ``2^30``, instead of FLINT's ``_nmod_poly_powmod_ui_binexp`` and
+  ``_nmod_poly_gcd`` on fixed scratch storage.  Degree 2 keeps its closed
+  form and degrees 7 to 20 already used the kernel.  Both compute
+  ``deg gcd(f, x^p - x)``, so the counts, the zeta intervals and published
+  results are unchanged: the ``grh`` corpus outputs, including the zeta
+  Belabas-Friedman proof records (170 rows), are identical on all 184 rows,
+  and the ``proven`` corpus outputs on the 178 rows that finish within
+  60 s (the other six time out on both builds).  Callgrind instruction counts of the
+  class/unit transaction, ``grh`` mode: 4.4% fewer over the 44 degree 4
+  and 5 rows, 1.5% fewer over 43 rows of degree 1 to 3 (3.0% fewer over
+  the 22 cubic rows), 5.1% fewer over the degree 6 rows and 0.24% fewer
+  over the 184-row corpus; ``pure_x6_plus_5`` 11.4% fewer.  No row rises
+  by more than 8 instructions.  No timing has been measured.
 
 Fixed
 -----
