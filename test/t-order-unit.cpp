@@ -17233,7 +17233,8 @@ int test_grh_continuation_without_relation_progress_fails_closed() {
 // With the first precheck forced short, that extraction is skipped and the
 // next round's extraction publishes.  With the extension after the skipped
 // round also appending nothing, the relation-search stall exit runs the
-// skipped extraction late (on the same relations) and publishes from it.
+// skipped extraction late (on the same relations) and publishes from it,
+// with no Galois-image retry and no fallback to the minimum-size base.
 int test_grh_unit_rank_precheck_wrong_deficit_costs_one_extension() {
     using silex::detail::TestHookAccess;
     const std::vector<slong> quartic = {-2, 0, 0, 0, 1};
@@ -17268,6 +17269,13 @@ int test_grh_unit_rank_precheck_wrong_deficit_costs_one_extension() {
     assert(TestHookAccess::unit_rank_precheck_skips() == skips + 1);
     assert(TestHookAccess::unit_rank_precheck_late_extractions() == late);
 
+    // The late extraction itself publishes: neither the Galois-image retry
+    // nor the fallback to the minimum-size base, which would reproduce the
+    // same values, runs.
+    const unsigned long retries =
+            TestHookAccess::grh_small_field_galois_image_retries();
+    const unsigned long minimum_builds =
+            TestHookAccess::grh_minimum_base_deferred_builds();
     TestHookAccess::set_forced_unit_rank_precheck_short(1);
     TestHookAccess::set_continuation_appends_nothing(true);
     const TransactionRun stalled = run_transaction(
@@ -17277,6 +17285,9 @@ int test_grh_unit_rank_precheck_wrong_deficit_costs_one_extension() {
     assert(same_result(stalled, natural));
     assert(TestHookAccess::unit_rank_precheck_skips() == skips + 2);
     assert(TestHookAccess::unit_rank_precheck_late_extractions() == late + 1);
+    assert(TestHookAccess::grh_small_field_galois_image_retries() == retries);
+    assert(TestHookAccess::grh_minimum_base_deferred_builds() ==
+           minimum_builds);
 
     // With the precheck off the round extracts as without it.
     TestHookAccess::set_unit_rank_precheck_disabled(true);

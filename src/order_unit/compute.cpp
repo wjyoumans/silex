@@ -5453,13 +5453,18 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                 // the group below full rank.  It runs on degree
                 // detail::kUnitRankPrecheckMinDegree and up only, and never
                 // replaces an extraction that could improve a full-rank
-                // candidate.
+                // candidate, nor the extraction of a round whose result
+                // below full rank would stop the attempt as rank-stalled
+                // (detail::grh_small_field_early_rank_stall_due).
                 bool skip_extraction = false;
                 if (options.requested_certification == CertificationMode::grh &&
                     order.degree() >= detail::kUnitRankPrecheckMinDegree &&
                     !(candidate_units.is_set() &&
                       same_order_parent(candidate_units.parent(), &order) &&
                       candidate_units.free_rank() == rank) &&
+                    !detail::grh_small_field_early_rank_stall_due(
+                            candidate_class_group
+                                    .class_unit_transaction_context_) &&
                     !detail::ComputeTestSeams::unit_rank_precheck_disabled()) {
                     SILEX_PROFILE_SCOPE(
                             active_diagnostics, DiagnosticsModule::unit_group,
@@ -5756,11 +5761,14 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
         }
 
         // A round whose grh unit extraction the unit-rank precheck skipped
-        // runs it before a relation-search stall exit, on the same relations
-        // (the extension added none), and validates and publishes as the
-        // round would have; so a deficit the precheck reports wrongly costs
-        // the extension only and cannot end the attempt without the
-        // extraction.  `published` is set when the candidate was published.
+        // runs it before a relation-search stall exit, on the relations at
+        // that exit (a failed extension may have appended some), and
+        // validates and publishes as the round would have; with the round
+        // that would take the early rank stall never skipped
+        // (detail::grh_small_field_early_rank_stall_due), a deficit the
+        // precheck reports wrongly costs the extension only and cannot end
+        // the attempt without the extraction.  `published` is set when the
+        // candidate was published.
         auto run_skipped_extraction = [&](bool& published) noexcept {
             published = false;
             if (skipped_extraction_unit_add < 0) {

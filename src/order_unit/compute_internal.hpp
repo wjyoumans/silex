@@ -1199,7 +1199,9 @@ bool set_class_relation_units(bool& ready,
 // represent or solve reliably give false, as does every internal failure:
 // the extraction then runs as without the precheck.  It only skips work; a
 // false true costs one relation extension (the class/unit loop runs a
-// skipped extraction before taking a relation-search stall exit).  Generator
+// skipped extraction before taking a relation-search stall exit, and does
+// not call the precheck on a round whose extraction below full rank would
+// take the early rank stall, grh_small_field_early_rank_stall_due).  Generator
 // logs come from `embeddings`' log cache at kUnitRankPrecheckLogPrecision.
 // The extra relations are read in the order the extraction's first batch
 // (`add`, its outer_add) selects them, and the count stops at full rank, so

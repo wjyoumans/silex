@@ -277,6 +277,19 @@ bool grh_small_field_early_rank_stall(
         const Order& order,
         const DiagnosticsContext* diagnostics) noexcept;
 
+// True when the next grh_small_field_early_rank_stall call on `context`
+// would be its kGrhSmallFieldEarlyStallExtractions-th, the one that can stop
+// the attempt.  The grh class/unit loop does not let the unit-rank precheck
+// (relation_unit_rank_short) skip the extraction of that round, so the
+// attempt stops only after an extraction below full rank.
+inline bool grh_small_field_early_rank_stall_due(
+        const ClassUnitTransactionContext* context) noexcept {
+    return context != nullptr &&
+           context->grh_small_field_early_stall_images != nullptr &&
+           context->grh_small_field_unready_extractions >=
+                   kGrhSmallFieldEarlyStallExtractions - 1;
+}
+
 // Notes in the run `context`, if any, that `cap` stopped one of its
 // relation searches (no change for none).
 inline void note_relation_search_budget_cap(

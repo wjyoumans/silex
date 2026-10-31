@@ -3717,6 +3717,60 @@ int test_grh_small_field_early_stall_without_automorphisms() {
     return 0;
 }
 
+// A wrong grh unit-rank deficit (relation_unit_rank_short) on the round
+// that would count as the attempt's K-th extraction below full unit rank
+// (kGrhSmallFieldEarlyStallExtractions) must not stop the attempt as
+// rank-stalled without an extraction: that round runs its extraction, and
+// the early stall fires only if the extraction is below full rank too.
+// x^4 - 8x^3 - 6x^2 + 8x + 1 (simplest quartic, t = 8; cyclic of order 4,
+// so the early stall finds automorphisms, as for t = 10 in
+// test_grh_small_field_galois_image_retry) publishes from its first
+// attempt on the small base (bound 13) and adds no images.  With the
+// precheck forced short on K rounds, the first K - 1 skip their extraction
+// and the K-th extracts: the attempt still publishes on the small base,
+// without an early stop or a Galois-image retry.
+// GP 2.17: bnf = bnfinit(x^4 - 8*x^3 - 6*x^2 + 8*x + 1, 1); bnf.cyc;
+// bnf.reg; bnfcertify(bnf) (= 1).
+int test_grh_unit_rank_precheck_wrong_deficit_at_early_stall() {
+    const slong t8[] = {1, 8, -6, -8};
+    using silex::detail::TestHookAccess;
+    const slong limit = silex::detail::kGrhSmallFieldEarlyStallExtractions;
+    const unsigned long retries =
+            TestHookAccess::grh_small_field_galois_image_retries();
+    const unsigned long early_stalls =
+            TestHookAccess::grh_small_field_early_rank_stalls();
+    const unsigned long skips = TestHookAccess::unit_rank_precheck_skips();
+    sflint::Fmpz bound;
+    slong images = -1;
+    TestHookAccess::set_forced_unit_rank_precheck_short(limit);
+    const bool computed = grh_class_unit_transaction(
+            bound, images, t8, 4, 1, 3,
+            "4.5032585412471609150444282297925976155182947046374 "
+            "+/- 1e-45");
+    TestHookAccess::set_forced_unit_rank_precheck_short(0);
+    if (!computed ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 13) ||
+        images != 0) {
+        std::cerr << "grh precheck wrong deficit at the early stall: t = 8 "
+                     "not published from its first attempt\n";
+        return 1;
+    }
+    if (TestHookAccess::grh_small_field_early_rank_stalls() != early_stalls ||
+        TestHookAccess::grh_small_field_galois_image_retries() != retries) {
+        std::cerr << "grh precheck wrong deficit at the early stall: the "
+                     "attempt stopped or retried\n";
+        return 1;
+    }
+    if (TestHookAccess::unit_rank_precheck_skips() !=
+        skips + static_cast<unsigned long>(limit - 1)) {
+        std::cerr << "grh precheck wrong deficit at the early stall: "
+                  << TestHookAccess::unit_rank_precheck_skips() - skips
+                  << " extractions skipped, expected " << limit - 1 << "\n";
+        return 1;
+    }
+    return 0;
+}
+
 // A grh request of positive unit rank may take factor-base generation from
 // GRH: its base contains every prime ideal of norm at most the GRH bound
 // min(BDF, Bach) (Bach 1990, Thm 4; Belabas-Diaz y Diaz-Friedman 2008,
@@ -4747,6 +4801,7 @@ int main() {
     status |= test_proven_finish_refinement_empty_pass();
     status |= test_grh_small_field_rank_neutral_relation_limit();
     status |= test_grh_small_field_early_stall_without_automorphisms();
+    status |= test_grh_unit_rank_precheck_wrong_deficit_at_early_stall();
     status |= test_real_quadratic_h_gt_one_proven_saturation();
     status |= test_quintic_disc11119_proven_prepass_route();
     status |= test_real_quadratic_proven_saturation_aux_prime_above_1000();
