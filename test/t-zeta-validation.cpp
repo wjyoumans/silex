@@ -1708,9 +1708,10 @@ bool check_quadratic_linear_factor_counts() noexcept {
 // that path covers below the word kernel's prime limit for the degree, cover
 // none at or above it, and skip the primes the per-prime path skips (index
 // divisors, discriminant divisors, a non-monic defining polynomial).  The
-// per-prime path, which takes the word kernel above degree 6 within its
-// range, agrees with the nmod path alone on every prime, including the
-// primes where neither applies.  `covered` counts the batched primes.
+// per-prime path, which takes the closed form at degree 2 and the word
+// kernel from degree 3 within its range, agrees with the nmod path alone on
+// every prime, including the primes where neither applies.  `covered`
+// counts the batched primes.
 bool check_linear_factor_batch_range(const silex::Order& order,
                                      ulong first,
                                      ulong end,
@@ -1786,6 +1787,8 @@ bool check_linear_factor_batches() noexcept {
     const slong quadratic[] = {5, 0};
     // x^2 - x - 2500000001 (D = 10000000005): odd middle coefficient.
     const slong quadratic_odd[] = {-2500000001, -1};
+    // x^3 - x - 1 (D = -23): a cubic with no index divisor.
+    const slong cubic[] = {-1, -1, 0};
     const slong quintic[] = {-1, -1, 0, 0, 0};
     // The seventh cyclotomic polynomial.
     const slong sextic[] = {1, 1, 1, 1, 1, 1};
@@ -1861,6 +1864,8 @@ bool check_linear_factor_batches() noexcept {
                                      true) &&
            check_linear_factor_batch(
                    setup_from_coefficients(quadratic_odd, 2), true) &&
+           check_linear_factor_batch(setup_from_coefficients(cubic, 3),
+                                     true) &&
            check_linear_factor_batch(setup_from_coefficients(quintic, 5),
                                      true) &&
            check_linear_factor_batch(setup_from_coefficients(sextic, 6),

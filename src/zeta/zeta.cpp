@@ -1772,7 +1772,9 @@ bool bf_linear_factor_count_from_squarefree_nmod(
 // bf_linear_factor_count_from_squarefree_nmod computes through FLINT.  It
 // serves the batched counts of bf_fill_linear_factor_count_batch for degree
 // d at most kWordFrobeniusMaxDegree and p below
-// word_frobenius_prime_limit(d).  x^p mod f comes from word_x_power_mod
+// word_frobenius_prime_limit(d), and the per-prime counts of
+// bf_word_linear_factor_count_ui for d at least 3 in the same range.  x^p
+// mod f comes from word_x_power_mod
 // (residue_field/word_frobenius_internal.hpp), whose comment bounds every
 // unreduced sum of the kernel; the Euclidean steps below form single
 // products of residues, at most (p - 1)^2.
@@ -2404,9 +2406,13 @@ bool bf_quadratic_defining_polynomial_count_ui(
 }
 
 // The number of roots modulo `p` of the defining polynomial by the word
-// kernel, when its degree is above kBfArrayLinearFactorMaxDegree (lower
-// degrees keep FLINT's fixed-scratch path) and within the word kernel's
-// range, for bf_linear_residue_degree_count_from_defining_polynomial_ui.
+// kernel, when its degree is at least 3 (degree 2 takes the closed form of
+// bf_quadratic_linear_factor_count_ui) and within the word kernel's range,
+// for bf_linear_residue_degree_count_from_defining_polynomial_ui.  For
+// degrees 3 to kBfArrayLinearFactorMaxDegree it replaces FLINT's
+// fixed-scratch path of bf_linear_factor_count_from_squarefree_nmod, and
+// above that FLINT's nmod_poly_powmod_x_ui_preinv path; all compute the
+// degree of the same gcd(f, x^p - x).
 // The context's defining polynomial is monic and integral
 // (bf_init_residue_degree_context), as the word kernel requires; the
 // leading coefficient is checked anyway.  `p` does not divide the order
@@ -2418,8 +2424,7 @@ bool bf_word_linear_factor_count_ui(slong& out,
                                     const DiagnosticsContext* diagnostics)
         noexcept {
     const slong degree = context.defining_degree;
-    if (degree <= kBfArrayLinearFactorMaxDegree ||
-        degree > kWordFrobeniusMaxDegree ||
+    if (degree < 3 || degree > kWordFrobeniusMaxDegree ||
         p >= word_frobenius_prime_limit(degree) ||
         context.defining_coefficients.size() !=
                 static_cast<std::size_t>(degree + 1)) {
@@ -2508,12 +2513,11 @@ bool bf_linear_factor_count_batch_lookup(slong& out,
 //
 // Otherwise the count is deg gcd(f, x^p - x) for the defining polynomial f
 // reduced modulo p.  With `kernel` word_then_nmod, a quadratic f takes the
-// closed form of bf_quadratic_linear_factor_count_ui, and a degree above
-// kBfArrayLinearFactorMaxDegree within the word kernel's range (degree at
-// most kWordFrobeniusMaxDegree, p below word_frobenius_prime_limit) takes
+// closed form of bf_quadratic_linear_factor_count_ui, and a degree from 3
+// to kWordFrobeniusMaxDegree with p below word_frobenius_prime_limit takes
 // bf_word_linear_factor_count_dispatch, the kernel of the batched pass
-// bf_fill_linear_factor_count_batch, in place of FLINT's
-// nmod_poly_powmod_x_ui_preinv and nmod_poly_gcd.  All compute the degree
+// bf_fill_linear_factor_count_batch, in place of FLINT's x^p mod f and
+// gcd in bf_linear_factor_count_from_squarefree_nmod.  All compute the degree
 // of the same gcd, which is unique, so the count is the same; the tests
 // compare them.  `kernel` nmod keeps the FLINT path for every prime, as a
 // test reference.
