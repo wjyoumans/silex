@@ -281,6 +281,11 @@ bool append_next_prime_degree_cache(
                 "class_group.relation_factor_base_plan.prime_decomposition");
         const bool from_seed = prime_degree_groups_from_seed(
                 entry.groups, cache, order);
+        if (from_seed) {
+            SILEX_PROFILE_EVENT(
+                    diagnostics, DiagnosticsModule::class_group,
+                    "class_group.relation_factor_base_plan.prime_degrees_from_seed");
+        }
         if (!from_seed &&
             !prime_degree_groups(
                     entry.groups, order, flint::FmpzConstRef(next_prime),

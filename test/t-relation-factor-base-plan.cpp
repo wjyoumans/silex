@@ -6,6 +6,7 @@
 #include "zeta/zeta_internal.hpp"
 
 #include <silex/class_group.hpp>
+#include <silex/diagnostics.hpp>
 #include <silex/factor_base.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/order.hpp>
@@ -13,6 +14,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <cstring>
 
 namespace {
 namespace sflint = silex::flint;
@@ -538,6 +540,24 @@ int test_discriminant_minus_four_plan_uses_floor() {
                    : 1;
 }
 
+// Counts the profile events of nth_ideal_bound reading a prime from its seed.
+struct SeedHitCounter {
+    slong events = 0;
+};
+
+void seed_hit_callback(void* user,
+                       silex::DiagnosticsModule,
+                       silex::ProfileEvent event,
+                       const char*,
+                       const char* label) noexcept {
+    if (event == silex::ProfileEvent::event && label != nullptr &&
+        std::strcmp(label,
+                    "class_group.relation_factor_base_plan."
+                    "prime_degrees_from_seed") == 0) {
+        ++static_cast<SeedHitCounter*>(user)->events;
+    }
+}
+
 // nth_ideal_bound reads the residue degrees of the primes a decomposition
 // cache of the same order holds decomposed instead of factoring them again,
 // and gives the same bound with or without the cache: an empty cache, one
@@ -575,13 +595,26 @@ int test_nth_ideal_bound_seeded_by_decomposition_cache() {
                        build_prime_ideal_norm_bounded_cached(
                                other_base, sflint::FmpzConstRef(bound),
                                foreign));
+        SeedHitCounter seed_hits;
+        silex::DiagnosticsContext diagnostics;
+        silex::diagnostics_context_init(diagnostics);
+        silex::diagnostics_set_profiling(
+                diagnostics, true,
+                silex::diagnostics_module_bit(
+                        silex::DiagnosticsModule::class_group),
+                seed_hit_callback, &seed_hits);
         for (const silex::detail::PrimeDecompositionCache* seed :
              {&empty, &built, &counted, &foreign}) {
             sflint::Fmpz seeded;
+            seed_hits.events = 0;
             assert(silex::detail::relation_search::nth_ideal_bound(
-                    seeded, order, nullptr, seed));
+                    seeded, order, &diagnostics, seed));
             assert(sflint::fmpz_equal(sflint::FmpzConstRef(seeded),
                                       sflint::FmpzConstRef(expected)));
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+            // The fully decomposed cache is actually read.
+            assert(seed != &built || seed_hits.events > 0);
+#endif
         }
     }
     return 0;

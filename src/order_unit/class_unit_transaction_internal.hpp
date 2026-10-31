@@ -449,9 +449,10 @@ slong grh_small_field_rank_neutral_relation_limit(
 //
 // `decompositions`, when given, is the decomposition cache of the probes
 // (PrimeDecompositionCache); it must be empty or come from builds over
-// `order`, and afterwards holds every prime the probes reached, so a later
-// build at a bound up to `out` decomposes no prime.  Without it the probes
-// use a cache of their own.
+// `order`, and afterwards holds an entry for every prime the probes
+// reached; a later build at a bound up to `out` reaches no new prime and
+// decomposes only the placeholders it keeps.  Without it the probes use a
+// cache of their own.
 bool grh_factor_base_bound(
         flint::Fmpz& out,
         const Order& order,
