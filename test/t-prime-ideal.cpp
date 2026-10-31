@@ -1938,7 +1938,8 @@ void monogenic_screen_callback(void* user,
 
 int test_monogenic_generator_screen() {
     const auto run = [](const std::vector<slong>& low_to_high,
-                        slong rational_prime, bool expect_generator) {
+                        slong rational_prime, bool expect_generator,
+                        std::vector<slong> hard_coded_degrees) {
         sflint::FmpqPoly polynomial;
         poly_from_coefficients(polynomial, low_to_high);
         silex::NumberField field;
@@ -1967,6 +1968,9 @@ int test_monogenic_generator_screen() {
                                       sflint::FmpzConstRef(p)));
         assert(published_residue_degrees(primes) ==
                published_residue_degrees(expected));
+        // The reference runs through the same screened code, so also pin the
+        // degrees to values factored independently (PARI idealprimedec: ten and three primes of degree one).
+        assert(published_residue_degrees(primes) == hard_coded_degrees);
         // A complete search without a generator is recorded; one that finds
         // a generator records nothing.
         assert(silex::detail::OrderAccess::monogenic_generator_absent(order) ==
@@ -1981,8 +1985,8 @@ int test_monogenic_generator_screen() {
 
     run({238831, -228566, -128567, 146666, -15113, -13352, 2746, 334, -97,
          -2, 1},
-        43, false);
-    run({54043, 3179, -102, 1}, 17, true);
+        43, false, {1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
+    run({54043, 3179, -102, 1}, 17, true, {1, 1, 1});
     return 0;
 }
 

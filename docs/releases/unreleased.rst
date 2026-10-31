@@ -3892,7 +3892,8 @@ Changed
 
 - ``decompose_prime`` screens the candidates of its search for a monogenic
   generator modulo the word prime ``2^28 - 57`` before the exact check.  The
-  determinant of a candidate's coefficient matrix must be ``1`` or ``-1``;
+  determinant of the matrix of the order coordinates of a candidate's powers
+  must be ``1`` or ``-1``;
   reduction modulo a prime is a ring map, so a determinant that is neither
   ``1`` nor ``-1`` modulo the prime rules the candidate out, and every
   candidate that passes the screen still goes through the unchanged exact
