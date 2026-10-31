@@ -157,6 +157,24 @@ Changed
   class/unit instruction counts fall 6.0% summed over the 22 degree 3 rows
   (2.0% to 10.8% per row) and 1.5% over the 44 degree 4 and 5 rows; every
   row is faster.
+- The ``proven`` class/unit computation grows the batch of its random-product
+  refinement after long finish stalls: once four analytic finish checks in a
+  row have failed, the next refinement asks for twice the previous batch
+  (2, 4, 8, at most 8 relations); an unmet target is reset to the current
+  relation count.  This is Silex's own rule, not a PARI or Hecke one, and
+  the small-norm branch is unchanged.  Class groups, statuses, unit rank,
+  regulator and ``regulator_radius`` are unchanged on all 179 ``proven``
+  benchmark rows that finish within 300 s on both builds, and all 179
+  ``grh`` outputs match exactly.  Two ``proven`` rows publish different
+  relation bookkeeping: ``x^4 - 10x^3 - 6x^2 + 10x + 1``
+  (``simplest_quartic_t10``: ``relation_count`` 148 to 142,
+  ``relation_kernel_unit_count`` 142 to 136, ``relation_sources.search``
+  148 to 142) and ``x^12 + 7`` (``pure_x12_plus_7``: 93 to 65, 81 to 53,
+  93 to 65).  Cold class/unit instruction counts fall 15.8% summed over the
+  44 degree 4 and 5 rows (``simplest_quartic_t10`` 37.9% fewer) and 1.2%
+  over the 76 degree 6 to 20 rows that take under a second
+  (``pure_x12_plus_7`` 28.4%, ``cyclotomic_20_phi8`` 7.1% fewer); degree 3
+  rows change by at most 0.0001%.
 - The ``grh`` class/unit computation also grows its relation refill after
   refill rounds that end without a full-rank unit candidate, including
   rounds that skip unit extraction (unit rank above zero): from the fourth such round on, the next refill
