@@ -160,11 +160,13 @@ Changed
 - The ``proven`` class/unit computation grows the batch of its random-product
   refinement after long finish stalls: once four analytic finish checks in a
   row have failed, the next refinement asks for twice the previous batch
-  (2, 4, 8, at most 8 relations); an unmet target is reset to the current
-  relation count.  This is Silex's own rule, not a PARI or Hecke one, and
-  the small-norm branch is unchanged.  Class groups, statuses, unit rank,
-  regulator and ``regulator_radius`` are unchanged on all 179 ``proven``
-  benchmark rows that finish within 300 s on both builds, and all 179
+  (2, 4, 8, at most 8 relations); the part of that batch it does not reach
+  is dropped afterwards, and a refinement that finds no relation still
+  makes the computation give up, as before.  This is Silex's own rule, not
+  a PARI or Hecke one, and the small-norm branch is unchanged.  Class
+  groups, statuses, unit rank, regulator and ``regulator_radius`` are
+  unchanged on all 179 ``proven`` benchmark rows that finish within 300 s
+  on both builds, and all 179
   ``grh`` outputs match exactly.  Two ``proven`` rows publish different
   relation bookkeeping: ``x^4 - 10x^3 - 6x^2 + 10x + 1``
   (``simplest_quartic_t10``: ``relation_count`` 148 to 142,

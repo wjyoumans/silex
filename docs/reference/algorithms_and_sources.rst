@@ -1315,10 +1315,12 @@ its rank and unit deficits need, and takes the small-norm branch under the
 same conditions.  From the fourth failed check that leads to a refinement
 on, a random-relation refinement instead asks for a batch on top of the
 stored relations, 2, 4, 8 and then 8 each time, at most ``max_relations``
-in all, or for the scheduler's count when that is larger.  A target the
-refinement does not reach is dropped afterwards, as after a small-norm
-refinement, so the next request again follows the deficits.  Small-norm
-refinements keep the scheduler's count.  This rule is Silex's own, not in
+in all, or for the scheduler's count when that is larger.  The part of
+that batch the refinement does not reach is dropped afterwards, so the next
+request again follows the deficits.  The scheduler's own count is kept, so a
+refinement that finds no relation ends the prepass, as a reference
+refinement that finds none does.  Small-norm refinements keep the
+scheduler's count.  This rule is Silex's own, not in
 PARI or Hecke.  It changes only which relations the finish checks see,
 not what certifies: every stop still passes the same analytic finish and
 honesty checks, and the ``proven`` labels still come from the downstream
@@ -1329,9 +1331,9 @@ whose finish fails about 70 checks with the reference requests, publishes
 from 142 relations instead of 148, and ``x^12 + 7`` from 65 instead of 93.
 Starts from the first to the fourth
 check gave the same result there, and starting at the eighth less of the
-saving.  Growing the small-norm requests as well made
-``x^4 - 6x^3 - 6x^2 + 6x + 1`` need 94 relations instead of 19, at about
-17 times the cost.
+saving.  Growing the small-norm requests as well, starting at the first
+check, made ``x^4 - 6x^3 - 6x^2 + 6x + 1`` need 94 relations instead of 19,
+at about 17 times the cost.
 
 Continued-fraction fundamental unit of a real quadratic field
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
