@@ -2997,13 +2997,32 @@ bool saturation_matches_general_solve(const sflint::FmpzMat& rows) {
     if (expected_ok != actual_ok) {
         return false;
     }
-    return !expected_ok || ::fmpz_mat_equal(actual.raw(), expected.raw()) != 0;
+    if (expected_ok &&
+        ::fmpz_mat_equal(actual.raw(), expected.raw()) == 0) {
+        return false;
+    }
+    // The variant without the rank computation requires full row rank (a
+    // debug assertion), so it is compared only on such inputs.
+    const slong r = ::fmpz_mat_nrows(rows.raw());
+    const slong n = ::fmpz_mat_ncols(rows.raw());
+    if (r <= 0 || n < r || ::fmpz_mat_rank(rows.raw()) != r) {
+        return true;
+    }
+    sflint::FmpzMat unchecked(0, 0);
+    if (silex::detail::saturate_full_row_rank_lattice_by_construction(
+                unchecked, sflint::FmpzMatConstRef(rows)) != expected_ok) {
+        return false;
+    }
+    return !expected_ok ||
+           ::fmpz_mat_equal(unchecked.raw(), expected.raw()) != 0;
 }
 
 // saturate_full_row_rank_lattice equals the general solve on small exact
 // cases, on random full-row-rank matrices with a nontrivial saturation index,
 // on the unit-candidate kernel-seed shape [S | -d * I], and fails on the
-// same rank-deficient and too-tall inputs.  The general-solve fallback and
+// same rank-deficient and too-tall inputs.  On every full-row-rank input,
+// saturate_full_row_rank_lattice_by_construction returns the same matrix;
+// it still rejects empty and too-tall inputs.  The general-solve fallback and
 // the non-integral failure inside saturate_full_row_rank_lattice are
 // unreachable through the public function: once the rank check passes, the
 // HNF block L is lower triangular with positive diagonal and rows = L * W
@@ -3079,6 +3098,27 @@ int test_saturate_full_row_rank_lattice_matches_general_solve() {
         assert(!silex::detail::saturate_full_row_rank_lattice(
                 out, sflint::FmpzMatConstRef(tall)));
         assert(saturation_matches_general_solve(tall));
+        assert(!silex::detail::saturate_full_row_rank_lattice_by_construction(
+                out, sflint::FmpzMatConstRef(tall)));
+        sflint::FmpzMat empty(0, 3);
+        assert(!silex::detail::saturate_full_row_rank_lattice(
+                out, sflint::FmpzMatConstRef(empty)));
+        assert(!silex::detail::saturate_full_row_rank_lattice_by_construction(
+                out, sflint::FmpzMatConstRef(empty)));
+    }
+    {
+        // Kernel seed with no generator columns: [-6 * I_2] saturates to
+        // the identity.
+        sflint::FmpzMat seed(2, 2);
+        ::fmpz_set_si(::fmpz_mat_entry(seed.raw(), 0, 0), -6);
+        ::fmpz_set_si(::fmpz_mat_entry(seed.raw(), 1, 1), -6);
+        sflint::FmpzMat out(0, 0);
+        assert(silex::detail::saturate_full_row_rank_lattice_by_construction(
+                out, sflint::FmpzMatConstRef(seed)));
+        sflint::FmpzMat hnf_out(2, 2);
+        ::fmpz_mat_hnf(hnf_out.raw(), out.raw());
+        assert(::fmpz_mat_is_one(hnf_out.raw()) != 0);
+        assert(saturation_matches_general_solve(seed));
     }
 
     ::flint_rand_t random;

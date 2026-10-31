@@ -489,6 +489,13 @@ bool solve_unit_candidate_system(flint::FmpzMat& solution,
 // non-integral solution are defensive only (rows = L * W with W integral).
 bool saturate_full_row_rank_lattice(flint::FmpzMat& out,
                                     flint::FmpzMatConstRef rows) noexcept;
+// saturate_full_row_rank_lattice without the rank computation, for callers
+// whose `rows` have full row rank by construction (asserted in debug
+// builds).  Still false when `rows` is empty or has more rows than
+// columns; the same matrix as saturate_full_row_rank_lattice otherwise.
+bool saturate_full_row_rank_lattice_by_construction(
+        flint::FmpzMat& out,
+        flint::FmpzMatConstRef rows) noexcept;
 bool unit_candidate_witnesses(std::vector<FactoredElement>& out,
                                     RelationUnitCandidateBatchState& state,
                                     const ClassGroupContext& context,

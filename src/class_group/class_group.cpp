@@ -58,6 +58,7 @@
 #include <flint/qfb.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -9126,6 +9127,20 @@ bool saturate_full_row_rank_lattice(
         flint::fmpz_mat_rank(rows) != row_count) {
         return false;
     }
+    return saturate_full_row_rank_lattice_by_construction(out, rows);
+}
+
+bool saturate_full_row_rank_lattice_by_construction(
+        flint::FmpzMat& out,
+        flint::FmpzMatConstRef rows) noexcept {
+    const slong row_count = flint::fmpz_mat_nrows(rows);
+    const slong col_count = flint::fmpz_mat_ncols(rows);
+    if (row_count <= 0 || col_count < row_count) {
+        return false;
+    }
+    // The caller guarantees full row rank; the rank computation it saves is
+    // checked again only in debug builds.
+    assert(flint::fmpz_mat_rank(rows) == row_count);
 
     // Source trace: reference `Sparse/HNF.jl:saturate` computes
     // `Hti = transpose(hnf(transpose(A)))`, keeps the leading square block,
@@ -9170,7 +9185,7 @@ bool saturate_full_row_rank_lattice(
     // is Y.  Both paths therefore return the same matrix or both fail.
     //
     // Both the general-solve fallback and the non-integral failure are
-    // defensive and unreachable after the rank check: hnf(rows^T) = U *
+    // defensive and unreachable for full-row-rank `rows`: hnf(rows^T) = U *
     // rows^T with U unimodular, so rows = L * W with W = (U^-1)^T restricted
     // to its first r rows, which is integral, and the pivots of a
     // full-column-rank HNF lie on the diagonal.
@@ -10851,8 +10866,16 @@ bool unit_candidate_witnesses(std::vector<FactoredElement>& out,
                 flint::FmpzConstRef(denominator));
     }
 
+    // `kernel_seed` = [solution | -D * I_e] has e = extra_count > 0 rows
+    // (the extra_count <= 0 exit above) and generators + e >= e columns.
+    // Its last e columns hold -D * I_e with D != 0 (the zero-denominator
+    // exit after the solve), so that e x e minor is (-D)^e != 0 and the
+    // rows have rank e for every `solution`.  The full-row-rank
+    // precondition of the saturation holds by construction, so the
+    // variant without the rank computation is used (debug builds still
+    // assert the rank).
     flint::FmpzMat kernel_rows(0, 0);
-    if (!saturate_full_row_rank_lattice(
+    if (!saturate_full_row_rank_lattice_by_construction(
                 kernel_rows, flint::FmpzMatConstRef(kernel_seed))) {
         return false;
     }
