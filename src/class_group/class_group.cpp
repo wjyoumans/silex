@@ -7833,12 +7833,15 @@ bool compact_modular_project_factored(
     // - Multiplication.  Every product is taken with
     //   fmpz_mod_poly_mulmod_preinv, which returns the same remainder as
     //   fmpz_mod_poly_mulmod but divides with a precomputed inverse of the
-    //   reversed modulus instead of recomputing it in every division.  The
+    //   reversed modulus (Newton division) instead of FLINT's default
+    //   division, which is schoolbook for a modulus of length at most 30 and
+    //   otherwise recomputes that inverse in every division
+    //   (_fmpz_mod_poly_divrem, FLINT 3.5 and 3.6).  The
     //   inverse is reverse(modulus)^{-1} mod x^len(modulus), the `finv` that
     //   FLINT documents for this function; the constant term of the reverse
     //   is the leading coefficient of `modulus`, nonzero and so a unit
-    //   modulo the prime p.  It is computed once, before the first product,
-    //   so a call without products does no extra work.  FLINT requires both
+    //   modulo the prime p.  It is computed once per call, before the first
+    //   product, so a call without products does no extra work.  FLINT requires both
     //   factors to be shorter than `modulus`: the bases and the invmod
     //   result are reduced as above, and every chain value is a base or a
     //   mulmod_preinv result.  The result may alias a factor, since the

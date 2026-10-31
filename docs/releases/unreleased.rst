@@ -244,7 +244,10 @@ Changed
   evaluation, and the product that combines them, divide each product
   by the auxiliary-prime modulus with a precomputed inverse of the
   reversed modulus (FLINT's ``fmpz_mod_poly_mulmod_preinv``), computed
-  once per prime, instead of recomputing that inverse in every division.
+  once per projection call (one element and one prime; it is not shared
+  across calls), instead of FLINT's default division, which is schoolbook
+  for a modulus of length at most 30 and otherwise recomputes that
+  inverse in every division.
   The remainder is unique, so results and rejected primes are unchanged.
   Outputs and profile call counts are identical on the 166 ``proven``
   corpus rows that finish within 300 s on both builds and on
