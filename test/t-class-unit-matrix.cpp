@@ -2634,6 +2634,98 @@ int test_grh_small_field_budget_completes_rank_deficient_cubic() {
     return 0;
 }
 
+// The grh small-field attempt leaves relations that were stored while the
+// relation rank was below the generator count, and did not raise it, out of
+// its relation budget (capped_relation_count).  On x^8 - 2 (signature
+// (2, 3), unit rank 4) the small base has 12 prime ideals at bound 49 and
+// the minimum-size base 34 at bound 100, so the budget is
+// max(34, 2 * 12 + 2 * 5 + 5) = 39 relations.  Counting every stored
+// relation, the first LLL slice used them all at relation rank 10 of 12
+// (29 of the 39 did not raise the rank), had no presentation, and the
+// transaction fell back to bound 100.  Now it publishes on the small base,
+// bound 49: trivial class group, unit rank 4, regulator
+// 49.17218820648522678837446370955154812..., generation verified.
+// GP 2.17: bnf = bnfinit(x^8 - 2, 1); bnf.cyc; bnf.reg.
+int test_grh_small_field_budget_skips_rank_neutral_relations() {
+    namespace detail = silex::detail;
+    const slong coefficients[] = {-2, 0, 0, 0, 0, 0, 0, 0};
+    FieldSetup setup = setup_from_coefficients(coefficients, 8);
+    sflint::Fmpz minimum_bound;
+    detail::GrhSmallFieldBase small_field;
+    if (!detail::grh_factor_base_bound(minimum_bound, setup.maximal_order,
+                                       nullptr, nullptr, nullptr, nullptr,
+                                       &small_field) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 100) ||
+        !small_field.selected ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 49) ||
+        small_field.base.length() != 12 ||
+        small_field.fallback_base_length != 34 ||
+        detail::grh_small_field_relation_budget(12, 34, 4) != 39) {
+        std::cerr << "grh small-field rank-neutral relations: unexpected "
+                     "small base\n";
+        return 1;
+    }
+
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::grh)) {
+        std::cerr << "grh small-field rank-neutral relations: options "
+                     "unavailable\n";
+        return 1;
+    }
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    if (!detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                audit) ||
+        !audit.final_result_published) {
+        std::cerr << "grh small-field rank-neutral relations: transaction "
+                     "failed\n";
+        return 1;
+    }
+    if (!sflint::fmpz_equal_si(
+                sflint::FmpzConstRef(audit.policy.selected_factor_base_bound),
+                49) ||
+        class_group.generator_count() != 12) {
+        std::cerr << "grh small-field rank-neutral relations: not published "
+                     "on the small base\n";
+        return 1;
+    }
+    if (class_group.certification_status() != silex::CertificationMode::grh ||
+        units.certification_status() != silex::CertificationMode::grh ||
+        class_group.factor_base_generation_status() !=
+                silex::ProofState::verified) {
+        std::cerr << "grh small-field rank-neutral relations: unexpected "
+                     "label\n";
+        return 1;
+    }
+    sflint::Fmpz class_order;
+    if (!class_group.order(sflint::FmpzRef(class_order)) ||
+        !sflint::fmpz_is_one(sflint::FmpzConstRef(class_order)) ||
+        class_group.invariant_count() != 0 || units.free_rank() != 4) {
+        std::cerr << "grh small-field rank-neutral relations: unexpected "
+                     "group structure\n";
+        return 1;
+    }
+    sflint::Arb reference;
+    const auto regulator = units.regulator();
+    if (::arb_set_str(reference.raw(),
+                      "49.172188206485226788374463709551548122 +/- 1e-35",
+                      128) != 0 ||
+        !regulator.has_value() ||
+        ::arb_rel_accuracy_bits(regulator->raw()) < 100 ||
+        ::arb_overlaps(regulator->raw(), reference.raw()) == 0) {
+        std::cerr << "grh small-field rank-neutral relations: unexpected "
+                     "regulator\n";
+        return 1;
+    }
+    return 0;
+}
+
 // The grh small-field attempt saturates its units at small primes once its
 // relation search stalls (compute_with_relation_class_group_, after
 // reference v0.38.6 Clgp.jl:_class_unit_group, lines 267-281).  On
@@ -2856,13 +2948,14 @@ int test_grh_small_field_galois_image_retry() {
                      "base added images\n";
         return 1;
     }
-    // x^4 - 7 (automorphisms x -> +-x; signature (2, 1)): the first attempt
-    // on the small base also stalls below full unit rank, but that base
+    // x^4 - 7 (automorphisms x -> +-x; signature (2, 1)): the small base
     // lacks the prime of norm 9 above 3 (3 = P P' Q, N(Q) = 9), so it is not
     // stable under the automorphisms and the Galois-image step would add no
-    // image.  The transaction skips the retry, which would only repeat the
-    // first attempt, and falls back to the minimum-size bound 112.  Class
-    // group C2, regulator 14.229975145405511722395637833443108790...
+    // image; the transaction does not retry.  Relations that do not raise
+    // the rank stay out of the relation budget, so the first attempt now
+    // reaches full unit rank and publishes on the small base (bound 25);
+    // before that it ran out of budget and fell back to the minimum-size
+    // bound 112.  Class group C2, regulator 14.229975145405511722395637833443108790...
     // GP 2.17: bnf = bnfinit(x^4 - 7, 1); bnf.cyc; bnf.reg;
     // bnfcertify(bnf) (= 1); nfgaloisconj(x^4 - 7); idealprimedec(nf, 3).
     const slong pure_x4_minus_7[] = {-7, 0, 0, 0};
@@ -2871,7 +2964,7 @@ int test_grh_small_field_galois_image_retry() {
     if (!grh_class_unit_transaction(
                 bound, images, pure_x4_minus_7, 4, 2, 2,
                 "14.229975145405511722395637833443108790 +/- 1e-35") ||
-        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 112) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 25) ||
         images != 0 ||
         TestHookAccess::grh_small_field_galois_image_retries() != retries ||
         TestHookAccess::grh_small_field_early_rank_stalls() !=
@@ -3979,6 +4072,7 @@ int main() {
     status |= test_imaginary_quadratic_grh_refine_uses_exact_index();
     status |= test_grh_generation_below_minkowski_bound();
     status |= test_grh_small_field_budget_completes_rank_deficient_cubic();
+    status |= test_grh_small_field_budget_skips_rank_neutral_relations();
     status |= test_grh_small_field_saturation_publishes_small_base();
     status |= test_grh_small_field_galois_image_retry();
     status |= test_grh_small_field_early_stall_without_automorphisms();

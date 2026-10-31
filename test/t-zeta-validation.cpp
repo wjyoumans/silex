@@ -1207,8 +1207,15 @@ bool check_grh_transaction_records_coarse_audit_after_index_bound(
 
     silex::ClassGroupContext class_group;
     IndexBoundScopeCounts counts;
-    if (!run_grh_transaction_counting_index_bound_scopes(class_group, counts,
-                                                         setup)) {
+    // x^4 - 7 now publishes on the small-field base (bound 25) without a
+    // first index test; the coarse audit is the minimum-size route's, so
+    // that route is selected here.
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(
+            above_one_skip);
+    const bool ran = run_grh_transaction_counting_index_bound_scopes(
+            class_group, counts, setup);
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
+    if (!ran) {
         return false;
     }
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING

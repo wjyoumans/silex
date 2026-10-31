@@ -2680,8 +2680,18 @@ relation count at which PARI 2.17.3 ``buch2.c:Buchall_param`` stops its
 small-norm relation search (line 3905, with ``RELSUP`` at line 28 and
 ``RU`` at line 3785); Silex's ``small_norm_relation_cap`` uses the same
 count.  PARI uses that count only to stop its small-norm search and keeps
-adding random relations afterwards; using it, with the floor ``L``, as the
-total relation cap of the attempt is a Silex choice, not a reference rule.
+adding random relations afterwards, until its relation matrix has full
+rank; using it, with the floor ``L``, as the relation cap of the attempt is
+a Silex choice, not a reference rule.  The cap counts every stored relation
+except Galois images and the relations stored while the relation matrix has
+less than full rank that do not raise its rank: those are left out of the
+cap, so the budget is spent on relations that raise the rank or come at
+full rank.  At most twice the budget of them is left out (a Silex bound,
+so the attempt stores at most about three times its budget of relations
+other than Galois images); on the measured corpus rows the most left out
+was 1.15 times the budget.  Counting them, the first slice of
+``x^8 - 2`` spent its 39 relations at rank 10 of 12, 29 of them
+rank-neutral, and the transaction fell back to the minimum-size base.
 The floor ``L`` keeps the earlier budget, which left the relation
 matrix rank-deficient on some fields (``x^3 - 11x^2 - 5x + 16``: rank 12
 of 17 after 22 relations).  The attempt may also test at most eight

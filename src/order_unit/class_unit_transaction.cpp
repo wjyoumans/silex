@@ -625,6 +625,18 @@ slong grh_small_field_candidate_budget(slong relation_budget) noexcept {
     return kGrhSmallFieldCandidatesPerRelation * relation_budget;
 }
 
+slong grh_small_field_rank_neutral_relation_limit(
+        slong relation_budget) noexcept {
+    if (relation_budget <= 0) {
+        return 0;
+    }
+    if (relation_budget >
+        WORD_MAX / kGrhSmallFieldRankNeutralRelationsPerRelation) {
+        return WORD_MAX;
+    }
+    return kGrhSmallFieldRankNeutralRelationsPerRelation * relation_budget;
+}
+
 bool native_hnf_unit_strategy_for_signature(
         slong degree,
         slong unit_rank) noexcept {
@@ -689,6 +701,11 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
     ClassUnitTransactionContext transaction_context{
             audit, relation_factor_base_plan, {}, {}, false};
     transaction_context.grh_small_field_attempt = grh_small_field_attempt;
+    if (grh_small_field_attempt) {
+        transaction_context.grh_small_field_rank_neutral_relation_limit =
+                grh_small_field_rank_neutral_relation_limit(
+                        options.max_relations);
+    }
     transaction_context.grh_small_field_galois_images = galois_images;
     if (stall != nullptr) {
         transaction_context.grh_small_field_early_stall_images =

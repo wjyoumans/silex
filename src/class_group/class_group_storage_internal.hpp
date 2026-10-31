@@ -777,6 +777,20 @@ struct ClassGroupContextStorage {
     // is below this limit plus |G| - 1.  Negative when no round is running:
     // no cap.
     slong galois_image_round_kernel_limit = -1;
+    // grh small-field attempt only: at most
+    // rank_neutral_relation_limit stored relations, other than Galois
+    // images, that were stored while the relation rank was below the
+    // generator count and did not raise it are counted in
+    // uncapped_rank_neutral_relations (relation_candidate.cpp,
+    // relation_left_out_of_cap), and capped_relation_count leaves them out
+    // of the relation cap max_relations.  The limit is
+    // ClassUnitTransactionContext::grh_small_field_rank_neutral_relation_limit,
+    // set on the attempt's tentative candidate
+    // (ClassGroupContext::compute_tentative_candidate_), whose storage the
+    // attempt's class group then takes over; both are zero on every other
+    // context.
+    slong rank_neutral_relation_limit = 0;
+    slong uncapped_rank_neutral_relations = 0;
     // Smallest field degree at which the Galois-image step runs.  Only
     // internal tests change it (ClassGroupRelationSearchAccess::
     // set_galois_image_min_degree), to exercise the step on small fields;
@@ -856,6 +870,8 @@ struct ClassGroupContextStorage {
         galois_image_kernel_relations = 0;
         galois_image_capped_kernel_relations = 0;
         galois_image_round_kernel_limit = -1;
+        rank_neutral_relation_limit = 0;
+        uncapped_rank_neutral_relations = 0;
     }
 };
 
@@ -1292,13 +1308,52 @@ public:
         }
     }
 
+    static slong uncapped_rank_neutral_relations(
+            const ClassGroupContext& context) noexcept {
+        return context.private_storage_ == nullptr
+                ? 0
+                : context.private_storage_->uncapped_rank_neutral_relations;
+    }
+
+    // Counts the relation just stored in `context`, which was stored while
+    // the relation rank was below the generator count and did not raise it,
+    // as left out of the relation cap
+    // (ClassGroupContextStorage::uncapped_rank_neutral_relations) when the
+    // context's limit allows one more; false, with nothing counted,
+    // otherwise.
+    static bool note_uncapped_rank_neutral_relation(
+            ClassGroupContext& context) noexcept {
+        if (context.private_storage_ == nullptr) {
+            return false;
+        }
+        detail::ClassGroupContextStorage& storage = *context.private_storage_;
+        if (storage.uncapped_rank_neutral_relations >=
+            storage.rank_neutral_relation_limit) {
+            return false;
+        }
+        ++storage.uncapped_rank_neutral_relations;
+        return true;
+    }
+
+    static bool set_rank_neutral_relation_limit(ClassGroupContext& context,
+                                                slong limit) noexcept {
+        if (!context.ensure_private_storage_()) {
+            return false;
+        }
+        context.private_storage_->rank_neutral_relation_limit = limit;
+        return true;
+    }
+
     // Stored relations counted toward the relation cap max_relations: all
-    // stored relations except Galois images.
+    // stored relations except Galois images and, on the grh small-field
+    // attempt, the rank-neutral relations stored below full relation rank
+    // (ClassGroupContextStorage::uncapped_rank_neutral_relations).
     static slong capped_relation_count(
             const ClassGroupContext& context) noexcept {
         const slong count = context.relation_count();
-        const slong images = galois_image_relations(context);
-        return count > images ? count - images : 0;
+        const slong uncapped = galois_image_relations(context) +
+                uncapped_rank_neutral_relations(context);
+        return count > uncapped ? count - uncapped : 0;
     }
 
     // The bound of the current factor base (zero when the base was set

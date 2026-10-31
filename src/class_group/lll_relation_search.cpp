@@ -2099,6 +2099,21 @@ bool ClassGroupContext::compute_tentative_candidate_(
     // reference class_group_ctx builds a tentative class-group presentation first;
     // unit-kernel continuation belongs to the _class_unit_group loop.
     local_options.target_relation_kernel_units = 0;
+    // On the grh small-field attempt, rank-neutral relations stored below
+    // full relation rank are left out of the relation cap, up to the
+    // attempt's limit (relation_candidate.cpp, relation_left_out_of_cap).
+    // The candidate's storage, and with it the limit and the count, passes
+    // to this context below.
+    if (class_unit_transaction_context_ != nullptr &&
+        class_unit_transaction_context_
+                        ->grh_small_field_rank_neutral_relation_limit > 0 &&
+        !detail::ClassGroupRelationSearchAccess::
+                set_rank_neutral_relation_limit(
+                        candidate,
+                        class_unit_transaction_context_
+                                ->grh_small_field_rank_neutral_relation_limit)) {
+        return false;
+    }
 
     if (!candidate.run_lll_relation_route_(
                 order, factor_base_bound, local_options, true, true) ||

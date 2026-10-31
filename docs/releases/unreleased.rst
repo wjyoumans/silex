@@ -145,6 +145,25 @@ Added
 
 Changed
 -------
+- The grh small-field class/unit attempt no longer counts relations that
+  leave the relation rank unchanged toward its relation budget; it leaves
+  out at most twice the budget of them (Silex's own bound, not a PARI rule),
+  and the fallback to the minimum-size base is unchanged.  Fields that used
+  to run out of budget on the small base now reach full unit rank and
+  publish on it: ``x^4 - 7`` (factor-base bound 112 to 25), ``x^5 - 3``
+  (112 to 19), ``x^6 + 5`` (100 to 25), ``x^7 - 2`` (128 to 31),
+  ``x^7 - 3`` (80 to 20) and ``x^8 - 2`` (100 to 49).  Class groups,
+  regulator midpoints and every proven-mode output are unchanged (178 of
+  the 183 benchmark rows compared in proven mode; the other five time out
+  on both builds).  In grh mode the factor-base bound, the relation counts
+  and sources, the generator count and ``regulator_radius`` differ on those
+  six rows, and the relation counts and sources differ on
+  ``x^4 - 3``, ``x^6 - 3`` and the multiquadratic field
+  ``Q(sqrt(5), sqrt(-7), sqrt(-11))``, whose bound is unchanged.  Cold
+  class/unit instruction counts fall 9.5% on the 89 small-base benchmark
+  rows and 6.9% on the 117 rows that run the small-field attempt; one row
+  is more than 2% slower: ``Q(sqrt(5), sqrt(-7), sqrt(-11))`` (+6.5%, two
+  more relations).
 - The order multiplication table (``Order::multiplication_table``, the
   cached table that prime decomposition reads, and the table
   ``Order::p_radical`` uses) is built by exact integer arithmetic when the field polynomial is monic in ``Z[x]``

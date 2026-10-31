@@ -1442,6 +1442,33 @@ bool norm_prefilter_accepts_integral_equation_coordinates(
                                                diagnostics);
 }
 
+namespace {
+
+// True when the relation just stored in `context` is left out of the
+// relation cap max_relations (ClassGroupRelationSearchAccess::
+// capped_relation_count), and then counted there: a relation stored while
+// the relation rank, `rank_before` before it, was below the generator count
+// and that did not raise the rank, while the context's limit allows
+// (ClassGroupContextStorage::rank_neutral_relation_limit; nonzero only on
+// the grh small-field attempt).  The reference applies its relation count
+// 2 KC + 2 RU + RELSUP (buch2.c 2.17.3, line 3905) to the small-norm search
+// only and then keeps asking for relations until the relation matrix has
+// full rank (Buchall_param, `need`); Silex keeps the count as the attempt's
+// relation budget (grh_small_field_relation_budget) but spends it only on
+// relations that raise the rank or come at full rank.  The limit keeps the
+// number of stored relations of the attempt bounded.
+bool relation_left_out_of_cap(ClassGroupContext& context,
+                              slong rank_before) noexcept {
+    if (rank_before >= context.generator_count() ||
+        context.relation_rank() != rank_before) {
+        return false;
+    }
+    return detail::ClassGroupRelationSearchAccess::
+            note_uncapped_rank_neutral_relation(context);
+}
+
+}  // namespace
+
 bool try_generator_relation(ClassGroupContext& context,
                             const Element& alpha,
                             const fmpq* known_norm,
@@ -1453,6 +1480,7 @@ bool try_generator_relation(ClassGroupContext& context,
                             bool& partial_throttle_exit,
                             bool& relation_appended) noexcept {
     const slong relation_count_before = context.relation_count();
+    const slong rank_before = context.relation_rank();
     bool candidate_partial_throttle = false;
     relation_appended = false;
     bool ok = false;
@@ -1479,7 +1507,9 @@ bool try_generator_relation(ClassGroupContext& context,
         return false;
     }
     if (context.relation_count() > relation_count_before) {
-        ++accepted_relations;
+        if (!relation_left_out_of_cap(context, rank_before)) {
+            ++accepted_relations;
+        }
         relation_appended = true;
     }
     if (candidate_partial_throttle &&
@@ -2162,6 +2192,7 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
             if (!relation_set) {
                 return true;
             }
+            const slong relation_rank_before = context.relation_rank();
             {
                 SILEX_PROFILE_SCOPE(
                         diagnostics, DiagnosticsModule::class_group,
@@ -2188,7 +2219,8 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                     return false;
                 }
             }
-            if (relation_appended) {
+            if (relation_appended &&
+                !relation_left_out_of_cap(context, relation_rank_before)) {
                 ++accepted_relations;
             }
         } else {

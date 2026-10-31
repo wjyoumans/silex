@@ -216,6 +216,13 @@ struct ClassUnitTransactionContext {
     // index bound, that attempt saturates its units at small primes and
     // repeats the validation (compute_with_relation_class_group_).
     bool grh_small_field_attempt = false;
+    // grh small-field attempt and its Galois-image retry only
+    // (grh_small_field_rank_neutral_relation_limit of the attempt's relation
+    // budget): how many relations stored while the relation rank was below
+    // the generator count, that did not raise it, the relation search may
+    // leave out of the relation cap max_relations (relation_candidate.cpp,
+    // relation_left_out_of_cap).  Zero, none, on every other run.
+    slong grh_small_field_rank_neutral_relation_limit = 0;
     // Set by the attempt's class/unit loop (compute_with_relation_class_group_)
     // when a grh small-field attempt stops at a relation-search stall with a
     // unit group of less than full rank; read by
@@ -389,6 +396,27 @@ inline constexpr slong kGrhSmallFieldCandidatesPerRelation = 8;
 // kGrhSmallFieldCandidatesPerRelation times `relation_budget`, WORD_MAX if
 // that overflows.
 slong grh_small_field_candidate_budget(slong relation_budget) noexcept;
+
+// Relations the small-field attempt may leave out of its relation budget,
+// per relation of that budget: relations stored while the relation rank is
+// below the generator count that do not raise it
+// (relation_candidate.cpp, relation_left_out_of_cap).  This is a Silex
+// bound, not a reference rule: the reference stops counting toward
+// 2 KC + 2 RU + RELSUP after its small-norm search and asks for relations
+// until its relation matrix has full rank (Buchall_param, buch2.c 2.17.3,
+// `need`), with no such bound.  With it the attempt stores at most
+// (1 + kGrhSmallFieldRankNeutralRelationsPerRelation) times its relation
+// budget of relations other than Galois images.  On the measured grh
+// class/unit corpus rows the attempt left out at most 1.15 relations per
+// budgeted relation.
+inline constexpr slong kGrhSmallFieldRankNeutralRelationsPerRelation = 2;
+
+// The small-field attempt's limit on relations left out of its relation
+// budget: kGrhSmallFieldRankNeutralRelationsPerRelation times
+// `relation_budget`, WORD_MAX if that overflows, and zero for a
+// nonpositive budget.
+slong grh_small_field_rank_neutral_relation_limit(
+        slong relation_budget) noexcept;
 
 // `out` is the GRH generation bound min(BDF, Bach) (Bach's alone when the
 // BDF criterion cannot be computed or decided), doubled until the
