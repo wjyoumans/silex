@@ -5552,6 +5552,40 @@ int test_reduced_coefficients_value_matches_horner() {
             }
         }
     }
+    // Accumulator at its bound: powers and coefficients both n - 1, so the
+    // sum reaches length * (n - 1)^2.  The cases sit at the width
+    // transitions; the reference is an independent per-term nmod sum.
+    {
+        struct Extreme {
+            ulong n;
+            std::size_t length;
+            int words;
+        };
+        const Extreme extremes[] = {
+                {UWORD(4294967296), 1, 1},
+                {UWORD(1) << 63, 4, 2},
+                {UWORD(18446744073709551557), 300, 3},
+        };
+        for (const Extreme& e : extremes) {
+            nmod_init(&mod, e.n);
+            assert(silex::detail::reduced_dot_words(e.length, mod) ==
+                   e.words);
+            coefficients.assign(e.length, e.n - 1);
+            powers.assign(e.length, e.n - 1);
+            ulong expected = 0;
+            for (std::size_t i = 0; i < e.length; ++i) {
+                expected = nmod_add(
+                        expected, nmod_mul(coefficients[i], powers[i], mod),
+                        mod);
+            }
+            const int least = silex::detail::reduced_dot_words(e.length, mod);
+            for (int words = least; words <= 3; ++words) {
+                assert(silex::detail::reduced_coefficients_value(
+                               coefficients.data(), powers.data(), e.length,
+                               words, mod) == expected);
+            }
+        }
+    }
     // Every sum width is taken.
     assert(words_seen[0] > 0 && words_seen[1] > 0 && words_seen[2] > 0 &&
            words_seen[3] > 0);
