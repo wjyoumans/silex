@@ -11877,8 +11877,10 @@ int test_word_x_power_mod_folds_agree() {
 // dispatch declines; test_word_x_power_mod_matches_flint).  The primes are
 // 2, 3, 5, 7, random primes of 3 bits up to the kernel's prime limit for
 // the degree and the five largest primes below the limit; g is random,
-// x^d + (q - 1), or has every low coefficient q - 1, the largest residues,
-// which reach the overflow bound of the sums.  The exponents cover
+// x^d + (q - 1), or has every low coefficient q - 1 (so negated[j] = 1).
+// No choice of g forces the overflow bound of the sums, since the power
+// coefficients are computed values; that bound is static
+// (word_frobenius_sums_fit).  The exponents cover
 // 1, 2, 3, powers of two (no set bit after the leading one), 2^k - 1
 // (every bit set, so every step folds the multiplication by x),
 // (q - 1) / 2, q, random e and 2^64 - 1.

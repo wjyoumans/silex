@@ -178,8 +178,9 @@ constexpr std::size_t word_sparse_fold_limit(slong degree) noexcept {
 // bit is folded into the squaring: the step reduces x power^2, the square
 // moved up by one coefficient, through the table rows x^d to x^(2d - 1)
 // mod f, instead of reducing power^2 and then multiplying by x with d more
-// reductions.  The remainder of division by the monic f is unique, so this
-// gives the residues of the loop form.  The overflow comment above bounds
+// reductions.  The remainder of division by the monic f is unique (von zur
+// Gathen and Gerhard, Modern Computer Algebra, 3rd ed., 2013, Algorithm
+// 2.5), so this gives the residues of the loop form.  The overflow comment above bounds
 // both kinds of step.
 constexpr slong kWordUnrolledMaxDegree = WORD(12);
 
@@ -261,6 +262,8 @@ void word_x_power_mod_dense_unrolled(
         const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
         ulong exponent,
         const WordModulus& modulus) noexcept {
+    static_assert(Degree >= 2 && Degree <= kWordUnrolledMaxDegree &&
+                  word_frobenius_sums_fit(Degree));
     constexpr std::size_t kDegree = static_cast<std::size_t>(Degree);
 
     // reduction[k][j]: coefficient of x^j in x^(Degree + k) mod f, for
