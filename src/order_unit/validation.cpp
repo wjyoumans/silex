@@ -552,8 +552,14 @@ bool analytic_index_bound_for_validation(
     // index from above, and every user of this bound needs only that, so a
     // coarse B above a narrower bound is still sound there; it never
     // decides index one, which the narrower value could not show either
-    // (the index is at least 2).  try_validate_refine_loop runs the class
-    // relation saturation only when the bound exceeds one, at the primes of
+    // (the index is at least 2).  The same holds for the default hR of a
+    // degree-two grh request, which takes the validation target, a log
+    // radius below (1/2) log 2 (zeta_residue_impl), and so can give a
+    // larger bound than a precision-target value would.  It still shows
+    // index one when the index is one: the enclosure of h_cand R_cand / hR
+    // then lies below exp(2 * radius) < 2 up to the radius of
+    // h_cand R_cand (Belabas-Friedman 2015, p. 1, footnote 1).
+    // try_validate_refine_loop runs the class relation saturation only when the bound exceeds one, at the primes of
     // h_cand, and the deferral keeps the least deferred bound for the same
     // test (saturate_candidate_class_relations_with_units); its progress
     // tests (validate_refine_continue_with_bound, validate_refine_has_
@@ -671,6 +677,12 @@ bool class_unit_bf_validation_estimate(
         bool accept_grh_generation) noexcept {
     SILEX_PROFILE_SCOPE(units.diagnostics(), DiagnosticsModule::unit_group,
                         "unit_group.bf_validation_estimate");
+    // The validation enclosure serves `proven` requests in degree >= 3
+    // (validation_bf_max_cutoff_for_options), which have no unconditional
+    // hR.  Degree one has the exact value and a `proven` quadratic request
+    // the unconditional L(1, chi) route, which this GRH-conditional
+    // enclosure must not replace.  A degree-two `grh` request reaches the
+    // validation target through its default hR instead (zeta_residue_impl).
     if (max_cutoff == 0 || order.degree() <= 2) {
         return class_unit_validation_estimate(
                 index_bound, expected_regulator, units, class_group,
@@ -1815,8 +1827,9 @@ bool try_validate_refine_loop(ClassGroupContext& class_group,
                     // index-one value that was accepted as index one, the
                     // refined value (log radius below 1/q) whose enclosure
                     // held the single integer one, or the default zeta
-                    // route's value; a seeded value has no audit data and
-                    // records none.
+                    // route's value (in degree two at the cutoff of the
+                    // validation target, zeta_residue_impl); a seeded value
+                    // has no audit data and records none.
                     // The record cannot fail here: the presentation exists,
                     // both precisions are positive, and the error bound is
                     // finite because the Belabas-Friedman value it was added

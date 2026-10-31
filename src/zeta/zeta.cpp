@@ -4232,8 +4232,91 @@ bool bf_log_residue_cutoff(flint::ArbRef out,
     return true;
 }
 
+// The Belabas-Friedman log residue of a degree-two `grh` request: as
+// bf_log_residue_cutoff, at the work precision of the default route, but
+// with the cutoff of the validation target instead of the one of the
+// precision target (bf_target).  The cutoff is the least multiple of 9
+// whose Theorem 1 truncation bound
+// (Belabas-Friedman 2015, Theorem 1, bf_error_bound) is below
+// 0.6931/2 - 2^-20 (bf_validation_targets, from reference
+// src/NumFieldOrd/NfOrd/Clgp.jl and Zeta.jl:_residue_approx_bf), found by
+// bf_select_validation_cutoff as for the degree >= 3 validation enclosure.
+// The term is refined until its numerical radius is below the reserved
+// 2^-20, and the value is accepted only when the radius of the log residue
+// is below 0.6931/2: an absolute error below (1/2) log 2 is what the
+// analytic index-one test needs (Belabas-Friedman 2015, p. 1, footnote 1).
+// Returns false, writing nothing, when no cutoff up to `max_cutoff` reaches
+// the target or the value is not that narrow; the caller then takes the
+// precision-target route.
+bool bf_log_residue_validation_target(flint::ArbRef out,
+                                      const Order& order,
+                                      ulong max_cutoff,
+                                      flint::ArbRef& audit_error_bound,
+                                      ulong& audit_cutoff,
+                                      slong& audit_work_precision,
+                                      slong precision,
+                                      const DiagnosticsContext* diagnostics,
+                                      const FactorBase* residue_degree_base,
+                                      detail::ZetaBfResidueDegreeCache*
+                                              residue_degree_cache) noexcept {
+    SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::unit_group,
+                        "unit_group.zeta_bf.validation_target_log_residue");
+    if (!supported_order(order, precision) || order.degree() <= 1) {
+        return false;
+    }
+
+    slong work_precision = FLINT_MAX(precision + 64, WORD(192));
+    flint::Arb validation_error;
+    flint::Arb tail_target;
+    flint::Arb numerical_radius_target;
+    bf_validation_targets(validation_error, tail_target,
+                          numerical_radius_target, work_precision);
+    ulong cutoff = 0;
+    if (!bf_select_validation_cutoff(cutoff, order, tail_target, max_cutoff,
+                                     work_precision, diagnostics)) {
+        return false;
+    }
+
+    flint::Arb value;
+    flint::Arb error_bound;
+    for (;;) {
+        if (!bf_term(value, order, cutoff, work_precision, diagnostics,
+                     residue_degree_base, residue_degree_cache) ||
+            !bf_error_bound(error_bound, order, cutoff, work_precision,
+                            diagnostics)) {
+            return false;
+        }
+        if (bf_radius_lt(value, numerical_radius_target)) {
+            break;
+        }
+        if (work_precision >= kBfMaxWorkPrecision) {
+            return false;
+        }
+        work_precision = FLINT_MIN(2 * work_precision, kBfMaxWorkPrecision);
+        bf_validation_targets(validation_error, tail_target,
+                              numerical_radius_target, work_precision);
+    }
+
+    flint::arb_add_error(value, error_bound);
+    if (!flint::arb_is_finite(value) ||
+        !bf_radius_lt(value, validation_error)) {
+        return false;
+    }
+
+    flint::arb_set(audit_error_bound, flint::ArbConstRef(error_bound));
+    audit_cutoff = cutoff;
+    audit_work_precision = work_precision;
+    flint::arb_set(out, flint::ArbConstRef(value));
+    return true;
+}
+
 // `audit`, when given, receives the audit data of the evaluation; it is
-// written only on success.
+// written only on success.  `validation_target` selects, for a degree-two
+// `grh` request, the cutoff of the validation target
+// (bf_log_residue_validation_target) where that target is reached up to the
+// default maximum; otherwise, and in every other case, the cutoff is the
+// one of the precision target (bf_target), or the default maximum when
+// that target is not reached.
 bool bf_log_residue_default(flint::ArbRef out,
                             const Order& order,
                             slong precision,
@@ -4241,8 +4324,32 @@ bool bf_log_residue_default(flint::ArbRef out,
                             const FactorBase* residue_degree_base = nullptr,
                             detail::ZetaBfResidueDegreeCache*
                                     residue_degree_cache = nullptr,
-                            detail::ZetaBfRouteAudit* audit = nullptr)
+                            detail::ZetaBfRouteAudit* audit = nullptr,
+                            bool validation_target = false)
         noexcept {
+    if (validation_target) {
+        flint::Arb error_bound;
+        flint::ArbRef error_bound_ref(error_bound);
+        ulong cutoff = 0;
+        slong work_precision = 0;
+        if (bf_log_residue_validation_target(
+                    out, order, kBfDefaultMaxCutoff, error_bound_ref, cutoff,
+                    work_precision, precision, diagnostics,
+                    residue_degree_base, residue_degree_cache)) {
+            if (audit != nullptr) {
+                flint::arb_set(flint::ArbRef(audit->error_bound),
+                               flint::ArbConstRef(error_bound));
+                audit->cutoff = cutoff;
+                audit->max_cutoff = kBfDefaultMaxCutoff;
+                audit->requested_precision = precision;
+                audit->work_precision = work_precision;
+            }
+            return true;
+        }
+        SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::unit_group,
+                            "unit_group.zeta_bf.validation_target_"
+                            "unavailable");
+    }
     if (audit == nullptr) {
         return bf_log_residue_cutoff(out, order, kBfDefaultMaxCutoff, false,
                                      nullptr, nullptr, nullptr, precision,
@@ -5093,13 +5200,32 @@ bool zeta_residue_impl(flint::ArbRef out,
     } else if (accept_grh_residue ||
                !quadratic_residue(result, order, precision)) {
         route_unconditional = false;
+        // A degree-two grh request takes the cutoff of the validation
+        // target (an error below 0.6931/2 - 2^-20, reference Clgp.jl),
+        // enough for the analytic index-one test, instead of the precision
+        // target (bf_target, 2^-4 at precision 128), which on large real
+        // quadratic discriminants is not reached below the default maximum
+        // cutoff, so that route ran to it (bf_log_residue_validation_target;
+        // a user decision, 2026-10-31).  The value is wider; of its audit
+        // only the cutoff and the error bound change.  Degree two was
+        // outside the validation enclosure
+        // (validation_bf_max_cutoff_for_options, ensure_validation) because that enclosure serves `proven`
+        // requests in degree >= 3, where no unconditional hR exists; a
+        // `proven` quadratic request keeps the unconditional L(1, chi)
+        // route, and degree one is exact.  A grh request already takes the
+        // Belabas-Friedman residue here in degree two; the enclosure itself
+        // stays off for grh, as it would also turn off the coarse and
+        // refined index-one values (ensure_index_one).
+        const bool validation_target =
+                accept_grh_residue && order.degree() == 2;
         flint::Arb log_residue;
         if (!bf_log_residue_default(flint::ArbRef(log_residue),
                                     order, precision, diagnostics,
                                     residue_degree_base,
                                     residue_degree_cache,
                                     bf_audit != nullptr ? &local_audit
-                                                        : nullptr)) {
+                                                        : nullptr,
+                                    validation_target)) {
             return false;
         }
         flint::arb_exp(result, log_residue, precision);

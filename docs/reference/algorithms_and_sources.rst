@@ -2887,6 +2887,31 @@ measured on the ``grh`` corpus, not taken from a source.  If the scan finds no c
 zeta route computes the value (so such fields pay up to part of one or two
 extra analytic evaluations).  A field whose default route fails can
 therefore be accepted under GRH when the coarse value shows index one.
+In degree two the default value of a ``grh`` request takes the cutoff of
+the validation target of Hecke v0.38.6
+``src/NumFieldOrd/NfOrd/Clgp.jl:_validate_class_unit_group``, which takes
+its residue at tolerance ``0.6931/2`` in every degree including two, with
+``2^-20`` of it reserved for the numerical radius as in
+``Zeta.jl:_residue_approx_bf``.  The cutoff is the least multiple of 9
+whose Theorem 1 error bound (Belabas--Friedman 2015) is below
+``0.6931/2 - 2^-20``, found by doubling from 72 and bisecting, the search of
+the ``proven`` validation enclosure in degree three and higher.  The
+default route's own target, ``2^-b`` with ``b`` the precision divided by 32
+and clamped to ``[2, 20]`` (``2^-4`` at precision 128), is not reached
+below 20007 on large real quadratic discriminants, which then ran to that
+maximum.  The validation target is enough for the index-one test: an error
+below ``(1/2) log 2`` keeps the enclosure of ``h_cand R_cand / hR`` below
+two at index one (footnote 1 of the paper).  For
+``x^2 - x - 250000000002`` (``D = 1000000000009``) the cutoff is 3852,
+error bound 0.346, instead of 20007, error bound 0.118.  Only the cutoff
+and error bound of the recorded audit change.  The value is wider, so an
+index bound above one taken from it can be larger; every consumer of that
+bound needs only an upper bound.  When no cutoff up to 20007 reaches the
+validation target, the precision-target route is taken as before.  The
+``proven`` validation enclosure itself excludes degree two, where a
+``proven`` request has the unconditional ``L(1, chi_D)`` value, and stays
+off for ``grh``, where it would also turn off the coarse and refined
+values.  This is a user decision of 2026-10-31.
 A ``grh`` request takes the coarse value, then (when the coarse bound is not
 kept as above) the refined value, and the default route's Belabas--Friedman ``hR`` when neither decides, in
 every degree above one, including a quadratic field written as ``x^2 - d``,

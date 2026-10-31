@@ -1232,6 +1232,73 @@ bool check_grh_transaction_records_coarse_audit_after_index_bound(
     return record.has_value() && record->cutoff == coarse_cutoff;
 }
 
+// The default hR of a degree-two grh request (ensure() with
+// accept_grh_residue) is a Belabas-Friedman value at the validation cutoff:
+// the least cutoff whose Theorem 1 error bound is below the Clgp.jl
+// validation target 0.6931/2 - 2^-20 (bf_select_validation_cutoff), not the
+// cutoff of the precision target (2^-4 at precision 128), which on these
+// fields is never reached and so runs to the default maximum.  Only the
+// cutoff and the error bound of its audit differ from the value without the
+// flag (the same fields take the Belabas-Friedman fallback there, as
+// neither is written x^2 - d); the maximum cutoff and both precisions are
+// the same.  A grh value is not served to a call without the flag, which
+// recomputes the precision-target value.  In degree three the flag changes
+// nothing.
+bool check_grh_quadratic_default_value_validation_target(
+        const FieldSetup& setup,
+        ulong expected_default_cutoff) noexcept {
+    const silex::Order& order = setup.maximal_order;
+    silex::detail::AnalyticClassRegulatorCache cache;
+    silex::detail::AnalyticClassRegulatorCache grh_cache;
+    if (!grh_cache.ensure(order, 128, nullptr, nullptr, false, true) ||
+        grh_cache.value_unconditional() ||
+        grh_cache.value_bf_audit() == nullptr) {
+        return false;
+    }
+    const silex::detail::ZetaBfRouteAudit& grh_audit =
+            *grh_cache.value_bf_audit();
+    // The grh value in `cache` is not served to the call without the flag.
+    if (!cache.ensure(order, 128, nullptr, nullptr, false, true) ||
+        !cache.ensure(order, 128) || cache.value_bf_audit() == nullptr) {
+        return false;
+    }
+    const silex::detail::ZetaBfRouteAudit& plain_audit =
+            *cache.value_bf_audit();
+
+    sflint::Arb target;
+    zeta_validation_tail_target(target, 128);
+    return plain_audit.cutoff == expected_default_cutoff &&
+           grh_audit.cutoff < plain_audit.cutoff &&
+           grh_audit.cutoff % 9 == 0 &&
+           grh_audit.max_cutoff == plain_audit.max_cutoff &&
+           grh_audit.requested_precision ==
+                   plain_audit.requested_precision &&
+           grh_audit.work_precision == plain_audit.work_precision &&
+           sflint::arb_lt(grh_audit.error_bound, target) &&
+           sflint::arb_lt(plain_audit.error_bound, grh_audit.error_bound);
+}
+
+bool check_grh_cubic_default_value_unchanged(
+        const FieldSetup& setup) noexcept {
+    silex::detail::AnalyticClassRegulatorCache grh_cache;
+    silex::detail::AnalyticClassRegulatorCache plain_cache;
+    if (!grh_cache.ensure(setup.maximal_order, 128, nullptr, nullptr, false,
+                          true) ||
+        !plain_cache.ensure(setup.maximal_order, 128) ||
+        grh_cache.value_bf_audit() == nullptr ||
+        plain_cache.value_bf_audit() == nullptr) {
+        return false;
+    }
+    const silex::detail::ZetaBfRouteAudit& grh_audit =
+            *grh_cache.value_bf_audit();
+    const silex::detail::ZetaBfRouteAudit& plain_audit =
+            *plain_cache.value_bf_audit();
+    return grh_audit.cutoff == plain_audit.cutoff &&
+           grh_audit.work_precision == plain_audit.work_precision &&
+           ::arb_equal(grh_audit.error_bound.raw(),
+                       plain_audit.error_bound.raw()) != 0;
+}
+
 // The real quadratic field of x^2 - x - 2500000001 (D = 10000000005) has
 // a coarse cutoff of 3168, but the coarse value does not show index one at
 // the first test.  The refined value is tried there and does not decide: no
@@ -1242,16 +1309,25 @@ bool check_grh_transaction_records_coarse_audit_after_index_bound(
 // shows index above one only on the relation set the initial search keeps
 // without its torsion-redundant pair test; with that test the cleaner set
 // is index one at the first test and the coarse audit is recorded, so the
-// test is turned off here to reach the default-audit route.
+// test is turned off here (`disable_initial_pair_test`) to reach the
+// default-audit route.  x^2 - x - 250000000002 (D = 1000000000009, coarse
+// cutoff 3465, refined value unreachable from log radius 1/14) reaches it
+// with the test on.  The default audit is the one of the grh request's
+// default hR, at the validation cutoff
+// (check_grh_quadratic_default_value_validation_target).
 bool check_grh_transaction_records_default_audit(
-        const FieldSetup& setup) noexcept {
-    constexpr ulong coarse_cutoff = 3168;
+        const FieldSetup& setup,
+        ulong coarse_cutoff,
+        ulong refined_denominator,
+        bool disable_initial_pair_test) noexcept {
     silex::detail::AnalyticClassRegulatorCache cache;
     if (!cache.ensure_index_one(setup.maximal_order, 128) ||
         cache.value_bf_audit() == nullptr ||
         cache.value_bf_audit()->cutoff != coarse_cutoff ||
-        cache.ensure_index_one_refined(setup.maximal_order, 128, 14) ||
-        !cache.ensure(setup.maximal_order, 128)) {
+        cache.ensure_index_one_refined(setup.maximal_order, 128,
+                                       refined_denominator) ||
+        !cache.ensure(setup.maximal_order, 128, nullptr, nullptr, false,
+                      true)) {
         return false;
     }
     const silex::detail::ZetaBfRouteAudit* audit = cache.value_bf_audit();
@@ -1262,7 +1338,7 @@ bool check_grh_transaction_records_default_audit(
     silex::ClassGroupContext class_group;
     IndexBoundScopeCounts counts;
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
-            true);
+            disable_initial_pair_test);
     const bool ran = run_grh_transaction_counting_index_bound_scopes(
             class_group, counts, setup);
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
@@ -2395,9 +2471,24 @@ int main() {
                    !check_grh_transaction_records_coarse_audit_after_index_bound(
                            setup_from_coefficients(x4_minus_7, 4), 531,
                            true) ||
+                   !check_grh_quadratic_default_value_validation_target(
+                           setup_from_coefficients(x2_minus_x_minus_2500000001,
+                                                   2),
+                           20007) ||
+                   !check_grh_quadratic_default_value_validation_target(
+                           setup_from_coefficients(
+                                   x2_minus_x_minus_250000000002, 2),
+                           20007) ||
+                   !check_grh_cubic_default_value_unchanged(
+                           setup_from_coefficients(simplest_cubic_a6, 3)) ||
                    !check_grh_transaction_records_default_audit(
                            setup_from_coefficients(x2_minus_x_minus_2500000001,
-                                                   2)) ||
+                                                   2),
+                           3168, 14, true) ||
+                   !check_grh_transaction_records_default_audit(
+                           setup_from_coefficients(
+                                   x2_minus_x_minus_250000000002, 2),
+                           3465, 14, false) ||
                    !check_index_one_target_unreachable(
                            setup_from_coefficients(x4_minus_7, 4), 12,
                            false) ||

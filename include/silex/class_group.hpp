@@ -387,8 +387,11 @@ public:
     // absolute error below 1/q, q = max(8, 2B) for the coarse bound B) when
     // its enclosure of the index holds the single integer one; otherwise
     // (no cutoff up to 20007, or neither value decides) the default zeta
-    // route, which recomputes the value.  Such coarse and refined values
-    // are then discarded, so a field can pay up to part of one or two extra
+    // route, which recomputes the value.  In degree two that value takes
+    // the Clgp.jl validation target: its Theorem 1 error bound is below
+    // 0.6931/2 - 2^-20 at the least such cutoff up to 20007 (when none
+    // is, the precision-target route of the other degrees).  Such coarse
+    // and refined values are then discarded, so a field can pay up to part of one or two extra
     // analytic evaluations.  A field whose default
     // route fails can be accepted when the coarse value shows index one.  Its error bound need not meet the target for the requested
     // precision (unlike `try_certify_class_unit_with_zeta_bf`).

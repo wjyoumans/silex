@@ -500,12 +500,16 @@ public:
             return true;
         }
         validation_active_ = false;
-        // The flag changes the route only where the default route has the
-        // quadratic L(1, chi) sum; elsewhere the value is the same either
-        // way, so it is recorded without the flag and serves every call.
+        // The flag changes the route where the default route has the
+        // quadratic L(1, chi) sum, and in every degree-two field, whose grh
+        // value takes the cutoff of the validation target instead of the
+        // precision-target one (zeta_residue_impl); elsewhere the value is
+        // the same either way, so it is recorded without the flag and
+        // serves every call.
         const bool route_accepts_grh_residue =
                 accept_grh_residue &&
-                zeta_unconditional_route_available(order);
+                (order.degree() == 2 ||
+                 zeta_unconditional_route_available(order));
         const bool value_serves_request =
                 accept_grh_residue || value_unconditional_ ||
                 !value_accept_grh_residue_;
@@ -601,7 +605,10 @@ public:
     // validation), and returns true; the next ensure() or seed() switches
     // back to the default value.  Returns false, leaving value() as it is,
     // when the validation enclosure is enabled, when the default value is
-    // already cached at `precision` or more (it is at least as narrow), or
+    // already cached at `precision` or more (it is at least as narrow, or,
+    // for a degree-two grh value, which takes the validation target, its
+    // log radius is below (1/2) log 2, still enough to recognize index
+    // one), or
     // when the index-one value is unavailable (degree one, or no cutoff up
     // to the default maximum reaches 1/4).  The caller must
     // use the default value from ensure() for anything other than
