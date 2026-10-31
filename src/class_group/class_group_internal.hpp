@@ -351,6 +351,25 @@ private:
     inline static std::atomic<bool> unit_power_root_error_{false};
 };
 
+// Switch that only detail::TestHookAccess (test/test_hook_access.hpp) can
+// set.  Off by default and never set by production code; a relaxed atomic
+// load per initial relation search of a grh class/unit transaction
+// (ClassGroupContext::compute_tentative_candidate_).  While on, that search
+// does not run the keep_nonduplicate append's torsion-redundant pair test,
+// so a test written against the relation set the search kept before the
+// test also ran there keeps reaching the same route.  The refill phase is
+// unaffected.
+class InitialPairRelationTestSeams {
+public:
+    static bool initial_pair_test_disabled() noexcept {
+        return initial_pair_test_disabled_.load(std::memory_order_relaxed);
+    }
+
+private:
+    friend class TestHookAccess;
+    inline static std::atomic<bool> initial_pair_test_disabled_{false};
+};
+
 // Switches that only detail::TestHookAccess (test/test_hook_access.hpp) can
 // set.  Off by default and never set by production code; each is a relaxed
 // atomic load on a certification route that is not a hot path.  Each makes

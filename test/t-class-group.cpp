@@ -9895,7 +9895,11 @@ int test_relation_saturation_call_orders_above_crossover() {
 // auxiliary primes the raw and reduced ell-th-power characters give the
 // same rank modulo ell: for ell = 2 with the torsion row and for ell = 53
 // without it (-1 is a 53rd power).  The raw characters are the linear
-// combinations of the relation-generator characters.
+// combinations of the relation-generator characters.  The row-subset
+// attempt needs more than kSaturationKernelSubsetExtraRows kernel rows,
+// which this presentation has only with the relations its grh initial
+// search keeps without the torsion-redundant pair test; the test is turned
+// off while the presentation is built.
 int test_relation_saturation_beta_rows_size_reduced() {
     silex::NumberField field = shifted_quadratic_field(-1, -25000001);
     silex::Order equation_order = silex::test::equation_order(field);
@@ -9910,9 +9914,14 @@ int test_relation_saturation_beta_rows_size_reduced() {
     options.requested_certification = silex::CertificationMode::grh;
     silex::ClassGroupContext context;
     silex::OrderUnitGroup grh_units;
-    assert(grh_units.compute_with_class_group(
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            true);
+    const bool computed = grh_units.compute_with_class_group(
             context, maximal_order, sflint::FmpzConstRef(factor_base_bound),
-            options, 128));
+            options, 128);
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            false);
+    assert(computed);
     sflint::Fmpz value;
     assert(context.order(sflint::FmpzRef(value)));
     assert(sflint::fmpz_equal_si(value, 212));

@@ -1238,7 +1238,11 @@ bool check_grh_transaction_records_coarse_audit_after_index_bound(
 // cutoff up to the default maximum reaches log radius 1/14, which a coarse
 // bound of 7 or more asks for.  The default hR then decides the bounds and
 // stays cached, so ensure_index_one() declines afterwards and the
-// transaction records the default audit, not the coarse one.
+// transaction records the default audit, not the coarse one.  The first test
+// shows index above one only on the relation set the initial search keeps
+// without its torsion-redundant pair test; with that test the cleaner set
+// is index one at the first test and the coarse audit is recorded, so the
+// test is turned off here to reach the default-audit route.
 bool check_grh_transaction_records_default_audit(
         const FieldSetup& setup) noexcept {
     constexpr ulong coarse_cutoff = 3168;
@@ -1257,8 +1261,13 @@ bool check_grh_transaction_records_default_audit(
     const silex::detail::ZetaBfRouteAudit& default_audit = *audit;
     silex::ClassGroupContext class_group;
     IndexBoundScopeCounts counts;
-    if (!run_grh_transaction_counting_index_bound_scopes(class_group, counts,
-                                                         setup)) {
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            true);
+    const bool ran = run_grh_transaction_counting_index_bound_scopes(
+            class_group, counts, setup);
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            false);
+    if (!ran) {
         return false;
     }
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING

@@ -1453,6 +1453,31 @@ bool collect_pivot_lll_ideal(
     return true;
 }
 
+namespace {
+
+// Sets refill_relation_phase of `storage` (the phase in which the
+// keep_nonduplicate append runs the torsion-redundant pair test) for the
+// guard's lifetime and restores the previous value on every exit; no-op for
+// nullptr.
+struct PairRelationPhaseMark {
+    ClassGroupContextStorage* storage;
+    bool previous;
+    explicit PairRelationPhaseMark(ClassGroupContextStorage* s) noexcept
+        : storage(s), previous(s != nullptr && s->refill_relation_phase) {
+        if (storage != nullptr) {
+            storage->refill_relation_phase = true;
+        }
+    }
+    ~PairRelationPhaseMark() noexcept {
+        if (storage != nullptr) {
+            storage->refill_relation_phase = previous;
+        }
+    }
+    PairRelationPhaseMark(const PairRelationPhaseMark&) = delete;
+    PairRelationPhaseMark& operator=(const PairRelationPhaseMark&) = delete;
+};
+
+}  // namespace
 
 }  // namespace detail::relation_search
 
@@ -2115,9 +2140,31 @@ bool ClassGroupContext::compute_tentative_candidate_(
         return false;
     }
 
-    if (!candidate.run_lll_relation_route_(
-                order, factor_base_bound, local_options, true, true) ||
-        !candidate.has_presentation()) {
+    // Inside a grh class/unit transaction (its policy selected the grh
+    // factor-base bound) the initial search runs the keep_nonduplicate
+    // append's torsion-redundant pair test on fields of degree at most 3,
+    // as the refill phase does.  The test is exact
+    // (pair_relation_is_torsion_redundant): a dropped relation changes
+    // neither the relation lattice nor the relation-kernel units modulo
+    // torsion.  The mark is cleared when the search returns.
+    const bool grh_pair_test =
+            strict_transaction &&
+            !detail::InitialPairRelationTestSeams::
+                    initial_pair_test_disabled() &&
+            class_unit_transaction_context_->audit.policy.selected &&
+            class_unit_transaction_context_->audit.policy.factor_base_bound ==
+                    detail::NativeFactorBaseBoundStrategy::grh;
+    if (grh_pair_test && !candidate.ensure_private_storage_()) {
+        return false;
+    }
+    bool route_ok = false;
+    {
+        const PairRelationPhaseMark initial_mark(
+                grh_pair_test ? candidate.private_storage_.get() : nullptr);
+        route_ok = candidate.run_lll_relation_route_(
+                order, factor_base_bound, local_options, true, true);
+    }
+    if (!route_ok || !candidate.has_presentation()) {
         // Keep the cap that stopped the discarded candidate's search, if
         // any, so that the caller can name it.
         if (candidate.private_storage_ != nullptr &&
@@ -2178,25 +2225,7 @@ bool ClassGroupContext::extend_tentative_relations_(
     // torsion-redundant pair test (refill_relation_phase) when the caller
     // asks for it (refill_pair_torsion_skip, grh only), and restores the
     // previous mark on every exit.
-    struct RefillPhaseMark {
-        detail::ClassGroupContextStorage* storage;
-        bool previous;
-        explicit RefillPhaseMark(detail::ClassGroupContextStorage* s) noexcept
-            : storage(s),
-              previous(s != nullptr && s->refill_relation_phase) {
-            if (storage != nullptr) {
-                storage->refill_relation_phase = true;
-            }
-        }
-        ~RefillPhaseMark() noexcept {
-            if (storage != nullptr) {
-                storage->refill_relation_phase = previous;
-            }
-        }
-        RefillPhaseMark(const RefillPhaseMark&) = delete;
-        RefillPhaseMark& operator=(const RefillPhaseMark&) = delete;
-    };
-    const RefillPhaseMark refill_mark(options.refill_pair_torsion_skip
+    const PairRelationPhaseMark refill_mark(options.refill_pair_torsion_skip
                                               ? private_storage_.get()
                                               : nullptr);
     return run_lll_relation_route_(order, factor_base_bound, local_options,

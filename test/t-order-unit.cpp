@@ -17463,7 +17463,10 @@ int test_grh_validation_defers_bounded_saturation_to_extension() {
 //   bnfcertify(K) -> 1; K.no -> 2; K.clgp.cyc -> [2].
 // The earlier fixture x^2 - x - 25000001 (real_quadratic_d100000005) no
 // longer defers since the factors of a quadratic defining polynomial modulo
-// p come in canonical order.
+// p come in canonical order.  The deferral needs a first pair of index above
+// one, which this field shows only on the relation set its initial search
+// keeps without the torsion-redundant pair test; the test is turned off
+// for this run so the deferred route is still reached.
 int test_grh_validation_runs_deferred_saturation_before_acceptance() {
     const std::vector<slong> quadratic = {-2500000003, -1, 1};
     silex::DiagnosticsContext diagnostics;
@@ -17475,9 +17478,13 @@ int test_grh_validation_runs_deferred_saturation_before_acceptance() {
                     silex::diagnostics_module_bit(
                             silex::DiagnosticsModule::class_group),
             deferred_saturation_callback, &events);
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            true);
     const TransactionRun run = run_transaction(
             quadratic, silex::CertificationMode::grh, 5000, 1000,
             &diagnostics);
+    silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            false);
     assert(run.ok && run.audit.final_result_published);
     assert(run.audit.class_group_certification ==
            silex::CertificationMode::grh);
@@ -18372,6 +18379,133 @@ int test_extension_slice_marks_refill_phase_only_on_request() {
     return 0;
 }
 
+struct InitialPairSkipEvents {
+    bool refill_started = false;
+    slong skips = 0;
+    slong skips_before_refill = 0;
+};
+
+void initial_pair_skip_profile_callback(void* user,
+                                        silex::DiagnosticsModule,
+                                        silex::ProfileEvent event,
+                                        const char*,
+                                        const char* label) noexcept {
+    InitialPairSkipEvents* events = static_cast<InitialPairSkipEvents*>(user);
+    if (label != nullptr && event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label,
+                    "unit_group.compute_with_relation_class_group."
+                    "extend_relations") == 0) {
+        events->refill_started = true;
+    }
+}
+
+void initial_pair_skip_log_callback(void* user,
+                                    silex::DiagnosticsModule,
+                                    silex::LogLevel,
+                                    const char*,
+                                    const char* message,
+                                    const char*) noexcept {
+    InitialPairSkipEvents* events = static_cast<InitialPairSkipEvents*>(user);
+    if (message != nullptr &&
+        std::strcmp(message, "skipped torsion-redundant pair relation") == 0) {
+        ++events->skips;
+        if (!events->refill_started) {
+            ++events->skips_before_refill;
+        }
+    }
+}
+
+// Runs the class/unit transaction in `mode` on the maximal order of
+// Q(2^(1/3)) and counts the torsion-redundant pair relations it drops, in
+// all and before the first refill slice.  Checks the published result
+// against reference GP 2.17.4, bnfinit(x^3 - 2, 1): K.no = 1, K.fu =
+// [-x + 1], K.reg = 1.34737734832938410091...
+InitialPairSkipEvents x3_minus_2_pair_skips(silex::CertificationMode mode) {
+    sflint::FmpzPoly polynomial;
+    sflint::fmpz_poly_set_coeff_si(polynomial, 0, -2);
+    sflint::fmpz_poly_set_coeff_si(polynomial, 3, 1);
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpzPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation));
+
+    InitialPairSkipEvents events;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::unit_group),
+            initial_pair_skip_profile_callback, &events);
+    silex::diagnostics_set_logging(
+            diagnostics, silex::LogLevel::detail,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::class_group),
+            initial_pair_skip_log_callback, &events);
+
+    silex::ClassGroupComputeOptions options;
+    options.requested_certification = mode;
+    options.diagnostics = &diagnostics;
+    sflint::Fmpz bound;
+    assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                order));
+    if (sflint::fmpz_cmp_ui(sflint::FmpzConstRef(bound), 2) < 0) {
+        sflint::fmpz_set_ui(sflint::FmpzRef(bound), 2);
+    }
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    silex::detail::ClassUnitTransactionReport audit;
+    assert(silex::detail::compute_class_unit_transaction(
+            units, class_group, order, sflint::FmpzConstRef(bound), options,
+            128, audit));
+    assert(audit.final_result_published);
+    assert(class_group.certification_status() == mode);
+    assert(units.certification_status() == mode);
+
+    sflint::Fmpz class_order;
+    assert(class_group.order(sflint::FmpzRef(class_order)));
+    assert(sflint::fmpz_equal_si(class_order, 1));
+    assert(units.free_rank() == 1);
+    sflint::Fmpz torsion_order;
+    assert(units.torsion_order(sflint::FmpzRef(torsion_order)));
+    assert(sflint::fmpz_equal_si(torsion_order, 2));
+    sflint::Arb regulator;
+    assert(units.regulator(sflint::ArbRef(regulator)));
+    sflint::Arb expected;
+    assert(arb_set_str(expected.raw(), "1.34737734832938410091", 128) == 0);
+    arb_add_error_2exp_si(expected.raw(), -64);
+    assert(arb_overlaps(regulator.raw(), expected.raw()));
+    return events;
+}
+
+// Inside a grh class/unit transaction the initial relation search (not
+// only the refill phase) drops a relation that is a stored row plus or
+// minus a stored single-prime row with a torsion quotient.  On x^3 - 2 the
+// grh transaction drops such a relation before its first refill slice, and
+// the published class group, units and regulator are those of the
+// reference; the proven transaction drops none.  Only builds with logging
+// enabled see the drops, and only builds with profiling enabled see where
+// the refill starts.
+int test_grh_initial_search_drops_torsion_pair_relation() {
+    const InitialPairSkipEvents grh =
+            x3_minus_2_pair_skips(silex::CertificationMode::grh);
+    const InitialPairSkipEvents proven =
+            x3_minus_2_pair_skips(silex::CertificationMode::proven);
+#if defined(SILEX_ENABLE_LOGGING) && SILEX_ENABLE_LOGGING
+    assert(grh.skips >= 1);
+    assert(proven.skips == 0);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    assert(grh.refill_started);
+    assert(grh.skips_before_refill >= 1);
+#endif
+#else
+    (void)grh;
+    (void)proven;
+#endif
+    return 0;
+}
+
 // The LLL relation slice rejects an extension relation target below 2, as
 // extend_tentative_relations_ does.  With a target of 0 the slice would
 // collect no relation; on Q(sqrt -2) (h = 1) it would still report success.
@@ -18510,6 +18644,7 @@ int main() {
     test_lll_relation_slice_rejects_small_extension_target();
     test_grh_refill_runs_pair_relation_test();
     test_extension_slice_marks_refill_phase_only_on_request();
+    test_grh_initial_search_drops_torsion_pair_relation();
     test_grh_validation_stop_retries_coarse_index_one();
     test_grh_coarse_stop_records_coarse_bf_audit();
     test_grh_index_bound_refined_value_before_default();

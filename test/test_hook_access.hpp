@@ -488,6 +488,17 @@ public:
                 on, std::memory_order_relaxed);
     }
 
+    // While on, the initial relation search of a grh class/unit
+    // transaction does not run the torsion-redundant pair test (see
+    // InitialPairRelationTestSeams), so it keeps every relation it kept
+    // before that test ran there.  Skips no check a published result
+    // depends on: the test only drops relations that change neither the
+    // relation lattice nor the relation-kernel units modulo torsion.
+    static void set_initial_pair_relation_test_disabled(bool on) noexcept {
+        InitialPairRelationTestSeams::initial_pair_test_disabled_.store(
+                on, std::memory_order_relaxed);
+    }
+
     // Make the next call of the named certification route fail once, after
     // the route has written its certification state
     // (CertificationFailureTestSeams, class_group_internal.hpp).  Each
