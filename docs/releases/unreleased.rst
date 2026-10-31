@@ -4165,6 +4165,18 @@ Changed
   not use it.  Cold proven Ir: ``real_quadratic_d1000000000009`` -37%,
   ``real_quadratic_d10000000005`` -5.7%, ``pure_x12_plus_7`` unchanged.
 
+- The zeta Belabas-Friedman sums count the roots of a quadratic defining
+  polynomial modulo a prime ``p`` in closed form: by evaluation at 0 and 1
+  for ``p = 2``, and ``1 + (disc / p)`` for odd ``p`` (1 when the
+  discriminant vanishes), instead of ``x^p mod f`` and a gcd.  The count is
+  the same: a new test compares it with the existing path on every monic
+  quadratic modulo every prime below 200 and on primes near ``2^30``,
+  ``2^62`` and ``2^64``.  Outputs and ``zeta_bf_proof_record`` are identical
+  on the 184-row ``grh`` corpus.  Cold ``grh`` transaction Ir:
+  ``real_quadratic_d10000000005`` -4.9%, ``real_quadratic_d1000000000009``
+  -2.7%, degree-2 rows -3.8% in total; other degrees unchanged (no row more
+  than +0.004%).  No timing has been measured.
+
 Fixed
 -----
 
