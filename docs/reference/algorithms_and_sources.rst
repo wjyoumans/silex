@@ -2773,7 +2773,7 @@ request on a non-monic presentation still fails closed today, because prime
 decomposition, and so the factor base, also needs a monic integral defining
 polynomial.
 
-On a maximal order of degree two to eight, a ``grh`` transaction first runs
+On a maximal order of degree two to twelve, a ``grh`` transaction first runs
 on a smaller factor base, sized as PARI 2.17.3
 ``src/basemath/buch2.c:Buchall_param`` (lines 3810-3823) sizes its own: with
 the default Bach constant ``LIMC`` is the GRH bound ``LIMC2``, raised to

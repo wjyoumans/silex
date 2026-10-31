@@ -2420,9 +2420,10 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
     // rank; the reference relation cache is followed here instead.  Images
     // are added only for fields defined by exactly Phi_n or psi_n, or on the
     // grh small-field Galois-image retry (compute_class_unit_transaction)
-    // for a field of degree 4 to 8 with automorphisms, with a
-    // factor base stable under Gal(K/Q), and only for grh requests: a grh relation
-    // request, or the relation search of a grh class/unit transaction.
+    // for a field of degree 4 to kGrhSmallFieldMaxDegree with automorphisms,
+    // with a factor base stable under Gal(K/Q), and only for grh requests: a
+    // grh relation request, or the relation search of a grh class/unit
+    // transaction.
     // That search runs with an unknown requested certification on a base
     // that carries the GRH generation record, which only a grh class/unit
     // request writes (record_grh_factor_base_generation).  Proven requests

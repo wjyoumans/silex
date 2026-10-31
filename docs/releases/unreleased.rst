@@ -690,7 +690,7 @@ Changed
   the 184 ``grh`` corpus and fixture rows publish identical outputs.
 
 - A ``grh`` class/unit transaction on a maximal order of degree two to
-  eight first runs on a smaller factor base: the GRH bound raised to PARI's
+  twelve first runs on a smaller factor base: the GRH bound raised to PARI's
   ``nthideal`` of the degree and to the proven generation requirement, with
   no minimum number of prime ideals, as PARI 2.17.3 ``Buchall_param`` sizes
   its base.  The attempt may use at most ``max(L, 2 KC + 2 RU + 5)``
@@ -792,6 +792,37 @@ Changed
   Their callgrind Ir ratios are 0.389, 0.805 and 0.734 (busy machine; no
   wall timing); the other 109 rows give identical outputs and Ir within
   0.004%.
+  Extending the attempt from degree eight to degrees nine to twelve (where
+  the Galois-image retry and the early stall above now also apply) was
+  measured on the 184 ``grh`` corpus and fixture rows against commit
+  356ccbf0: every published class group, regulator midpoint,
+  certification, proof-status, generation and failure record is the same,
+  and only 17 rows of degree nine to twelve change.  They publish on the
+  smaller base, so ``factor_base_bound`` and the presentation
+  (``generator_count``, ``relation_count``, ``relation_rank``,
+  ``relation_kernel_unit_count``, ``relation_sources.random_product``, and
+  on some rows ``skipped_dependent_relation_count``,
+  ``relation_sources.search`` and ``.large_prime_match``) differ:
+  ``nonic_x9_minus_x_minus_1_proven``, ``decic_x10_minus_x_minus_1_proven``,
+  ``undecic_x11_minus_x_minus_1_proven``,
+  ``duodecic_x12_minus_x_minus_1_proven``, ``random_d9_h2_s8_proven``,
+  ``random_d9_h4_s8_proven``, ``random_d10_h2_s21_proven``,
+  ``random_d10_h2_s34_proven``, ``random_d12_h2_s11_proven``,
+  ``random_d12_h2_s16_proven``, ``pure_x12_plus_7``,
+  ``cyclotomic_11_phi10``, ``_13_phi12``, ``_21_phi12``, ``_28_phi12`` and
+  ``_36_phi12``, and ``cyclotomic_real_23_deg11``.  On 10 of them (the
+  four ``x^n - x - 1`` rows, the ``random_`` rows other than
+  ``random_d12_h2_s16_proven``, and ``pure_x12_plus_7``) the regulator
+  radius (``unit_group.regulator_radius``) differs, for example
+  ``2.74e-37`` to ``2.68e-37`` on ``nonic_x9_minus_x_minus_1_proven``.  No
+  row falls back; three rows of those degrees keep the minimum-size base
+  because the smaller base is not smaller.  Callgrind Ir of the
+  transaction (busy machine; no wall timing) over the 20 rows of degree
+  nine to twelve falls 13.10%, for example by 47.64% on
+  ``decic_x10_minus_x_minus_1_proven``.  Three rows are
+  slower, on a smaller base that needs more relation work:
+  ``cyclotomic_11_phi10`` by 4.34%, ``cyclotomic_21_phi12`` by 3.51% and
+  ``random_d12_h2_s11_proven`` by 2.59%.
 - A ``proven`` paired class/unit transaction of degree three or higher with a
   nonzero ``zeta_bf_max_cutoff`` no longer computes the Belabas--Friedman
   audit for a certify step that cannot succeed: while no unconditional
