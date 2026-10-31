@@ -4196,6 +4196,20 @@ Changed
   -2.7%, degree-2 rows -3.8% in total; other degrees unchanged (no row more
   than +0.004%).  No timing has been measured.
 
+- The ``grh`` unit-candidate linear solve keeps the LU factors of the unit
+  basis modulo its Dixon prime instead of the inverse, and computes each
+  Dixon digit by two triangular solves.  The prime is the one FLINT's
+  ``fmpz_mat_find_good_prime_and_invert`` picks (the same primes with the
+  same nonsingularity test), the digits are the same unique solutions modulo
+  that prime, and the solution is unchanged.  Published outputs, with timing
+  keys removed, are identical on the 184 ``grh`` corpus rows and on 179
+  ``proven`` corpus rows (5 rows did not finish within 120 s on either
+  build).  Under callgrind the ``grh`` class/unit computation ran 13.0%
+  fewer instructions for ``real_quadratic_d10000000005``, 3.1% fewer for
+  ``real_quadratic_d1000000000009`` and 0.47% fewer over the 184 rows; the
+  largest increase is 0.40% (``pure_x4_minus_7``).  No timing has been
+  measured.
+
 Fixed
 -----
 
