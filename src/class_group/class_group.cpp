@@ -10560,18 +10560,23 @@ bool unit_candidate_solution_checks(flint::FmpzMat& solution,
 //
 // The adaptation is distributed with Silex under GPL-3.0-or-later.
 // Intentional deviations from FLINT:
-// - the inverse modulo p is not formed.  `fmpz_mat_find_good_prime_and_invert`
+// - the inverse modulo p is not formed.  In FLINT 3.6.0
+//   `fmpz_mat_find_good_prime_and_invert` (`src/fmpz_mat/solve_dixon.c`)
 //   walks the primes after 2^NMOD_MAT_OPTIMAL_MODULUS_BITS with
-//   `n_nextprime` and stops at the first one where `nmod_mat_inv` succeeds,
-//   or returns 0 once their product exceeds the denominator bound;
-//   `nmod_mat_inv` (`src/nmod_mat/inv.c`) succeeds exactly when
-//   `nmod_mat_lu(P, A, 1)` has rank n (`src/nmod_mat/solve.c`; for n <= 1
-//   it tests the entry directly, with the same outcome).  The loop below
-//   walks the same primes with that rank test and keeps the LU factors, so
-//   it picks the same prime, and each digit inverse * residual (mod p) is
-//   computed as `nmod_mat_solve` does: permute the residual rows, then
-//   `nmod_mat_solve_tril` and `nmod_mat_solve_triu`.  The digits equal
-//   inverse * residual, the unique solution modulo p;
+//   `n_nextprime`; for each it computes `nmod_mat_lu_with_pivots` of
+//   `basis` mod p, and when the rank is n it forms the inverse from that LU
+//   with `nmod_mat_solve_tril` and `nmod_mat_solve_triu` on the permuted
+//   identity, and returns p.  Otherwise it returns 0 once the product of
+//   the primes tried exceeds the denominator bound.  The loop below walks
+//   the same primes with the same full-rank test and bound, so it picks the
+//   same prime, and keeps the LU factors: each digit inverse * residual
+//   (mod p) is computed by permuting the residual rows and applying the
+//   same `nmod_mat_solve_tril` and `nmod_mat_solve_triu`.  The digits equal
+//   inverse * residual, the unique solution modulo p.  Dropped: on a
+//   rank-deficient prime FLINT may also stop early through
+//   `fmpz_mat_rank_certify_lu_mod_p`, returning 0 for a basis it certifies
+//   singular.  That affects only singular bases, where both versions fail,
+//   and the caller rejects singular bases before this solve;
 // - the prime and the LU factors depend only on `basis`, so `state` keeps
 //   them and calls with an unchanged basis skip the prime search;
 // - a failed final reconstruction returns false, where FLINT ignores the
