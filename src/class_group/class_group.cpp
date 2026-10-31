@@ -7823,13 +7823,27 @@ bool compact_modular_project_factored(
     //   when N is nonempty, as before, so FLINT's length precondition on
     //   `modulus` is met under the same condition.  Bases whose merged
     //   exponent is zero take part in neither computation.
-    // - Representation.  fmpz_mod_poly_mulmod and fmpz_mod_poly_invmod
-    //   return reduced polynomials, every base is reduced by
-    //   compact_project_element_mod_p, and a chain result that is not yet
-    //   shorter than `modulus` is reduced with fmpz_mod_poly_rem.  The
-    //   remainder modulo `modulus` is unique, so `out` is the same
+    // - Representation.  fmpz_mod_poly_mulmod_preinv and
+    //   fmpz_mod_poly_invmod return reduced polynomials, every base is
+    //   reduced by compact_project_element_mod_p, and a chain result that is
+    //   not yet shorter than `modulus` is reduced with fmpz_mod_poly_rem.
+    //   The remainder modulo `modulus` is unique, so `out` is the same
     //   polynomial as before.  With every exponent zero, `out` stays 1, as
     //   before.
+    // - Multiplication.  Every product is taken with
+    //   fmpz_mod_poly_mulmod_preinv, which returns the same remainder as
+    //   fmpz_mod_poly_mulmod but divides with a precomputed inverse of the
+    //   reversed modulus instead of recomputing it in every division.  The
+    //   inverse is reverse(modulus)^{-1} mod x^len(modulus), the `finv` that
+    //   FLINT documents for this function; the constant term of the reverse
+    //   is the leading coefficient of `modulus`, nonzero and so a unit
+    //   modulo the prime p.  It is computed once, before the first product,
+    //   so a call without products does no extra work.  FLINT requires both
+    //   factors to be shorter than `modulus`: the bases and the invmod
+    //   result are reduced as above, and every chain value is a base or a
+    //   mulmod_preinv result.  The result may alias a factor, since the
+    //   product is formed in a temporary before the division (checked in
+    //   FLINT 3.5.0 and 3.6.0-dev sources, fmpz_mod_poly/mulmod_preinv.c).
     std::vector<const ProjectedFactorPower*> positive_terms;
     std::vector<const ProjectedFactorPower*> negative_terms;
     flint_bitcnt_t positive_bits = 0;
@@ -7850,6 +7864,31 @@ bool compact_modular_project_factored(
         }
     }
 
+    flint::FmpzModPoly modulus_inverse(ctx);
+    if (!modulus_inverse.is_initialized()) {
+        return false;
+    }
+    bool have_modulus_inverse = false;
+    // Sets `result` to x * y mod `modulus` for reduced x and y; `result`
+    // may alias x or y.
+    const auto multiply = [&](flint::FmpzModPoly& result,
+                              const flint::FmpzModPoly& x,
+                              const flint::FmpzModPoly& y) noexcept {
+        if (!have_modulus_inverse) {
+            const slong length =
+                    ::fmpz_mod_poly_length(modulus.raw(), ctx.raw());
+            ::fmpz_mod_poly_reverse(modulus_inverse.raw(), modulus.raw(),
+                                    length, ctx.raw());
+            ::fmpz_mod_poly_inv_series(modulus_inverse.raw(),
+                                       modulus_inverse.raw(), length,
+                                       ctx.raw());
+            have_modulus_inverse = true;
+        }
+        ::fmpz_mod_poly_mulmod_preinv(result.raw(), x.raw(), y.raw(),
+                                      modulus.raw(), modulus_inverse.raw(),
+                                      ctx.raw());
+    };
+
     // Sets `acc` to the reduced prod b_i^{|e_i|} over `terms`, nonempty
     // with largest exponent bit count `bits`.
     const auto power_product =
@@ -7859,18 +7898,14 @@ bool compact_modular_project_factored(
                 bool started = false;
                 for (flint_bitcnt_t k = bits; k-- > 0;) {
                     if (started) {
-                        ::fmpz_mod_poly_mulmod(acc.raw(), acc.raw(),
-                                               acc.raw(), modulus.raw(),
-                                               ctx.raw());
+                        multiply(acc, acc, acc);
                     }
                     for (const ProjectedFactorPower* term : terms) {
                         if (::fmpz_tstbit(term->exponent.raw(), k) == 0) {
                             continue;
                         }
                         if (started) {
-                            ::fmpz_mod_poly_mulmod(
-                                    acc.raw(), acc.raw(), term->base.raw(),
-                                    modulus.raw(), ctx.raw());
+                            multiply(acc, acc, term->base);
                         } else {
                             ::fmpz_mod_poly_set(acc.raw(), term->base.raw(),
                                                 ctx.raw());
@@ -7910,9 +7945,7 @@ bool compact_modular_project_factored(
                 diagnostics, DiagnosticsModule::class_group,
                 "class_group.compact_project_factored_mulmod");
         if (!positive_terms.empty() && !negative_terms.empty()) {
-            ::fmpz_mod_poly_mulmod(out.raw(), power.raw(),
-                                   invertible_base.raw(), modulus.raw(),
-                                   ctx.raw());
+            multiply(out, power, invertible_base);
         } else if (!positive_terms.empty()) {
             ::fmpz_mod_poly_set(out.raw(), power.raw(), ctx.raw());
         } else if (!negative_terms.empty()) {

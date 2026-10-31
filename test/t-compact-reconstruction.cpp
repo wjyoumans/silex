@@ -1839,6 +1839,166 @@ int test_compact_modular_project_factored_matches_per_base_powers() {
     return 0;
 }
 
+// Reference for compact_modular_project_factored with the shared squaring
+// chains but plain fmpz_mod_poly_mulmod, which recomputes the division
+// inverse in every product: one top-bit-first chain over the positive and
+// one over the negative exponents, without merging, a single invmod and a
+// final product.  Returns false when the negative chain is not invertible.
+bool project_factored_plain_chain(sflint::FmpzModPoly& out,
+                                  std::span<const ProjectTerm> terms,
+                                  const sflint::FmpzModPoly& modulus,
+                                  const sflint::FmpzModCtx& ctx) {
+    std::vector<sflint::FmpzModPoly> bases;
+    std::vector<ulong> magnitudes;
+    std::vector<bool> negative;
+    for (const ProjectTerm& term : terms) {
+        bases.emplace_back(ctx);
+        sflint::FmpzModPoly& base = bases.back();
+        for (std::size_t i = 0; i < term.coefficients.size(); ++i) {
+            fmpz_mod_poly_set_coeff_si(base.raw(), static_cast<slong>(i),
+                                       term.coefficients[i], ctx.raw());
+        }
+        fmpz_mod_poly_rem(base.raw(), base.raw(), modulus.raw(), ctx.raw());
+        magnitudes.push_back(term.exponent < 0
+                                     ? static_cast<ulong>(0) -
+                                               static_cast<ulong>(term.exponent)
+                                     : static_cast<ulong>(term.exponent));
+        negative.push_back(term.exponent < 0);
+    }
+    sflint::FmpzModPoly chains[2] = {sflint::FmpzModPoly(ctx),
+                                     sflint::FmpzModPoly(ctx)};
+    for (int sign = 0; sign < 2; ++sign) {
+        sflint::FmpzModPoly& acc = chains[sign];
+        fmpz_mod_poly_one(acc.raw(), ctx.raw());
+        for (int k = FLINT_BITS; k-- > 0;) {
+            fmpz_mod_poly_mulmod(acc.raw(), acc.raw(), acc.raw(),
+                                 modulus.raw(), ctx.raw());
+            for (std::size_t i = 0; i < bases.size(); ++i) {
+                if (negative[i] == (sign == 1) &&
+                    ((magnitudes[i] >> k) & 1U) != 0) {
+                    fmpz_mod_poly_mulmod(acc.raw(), acc.raw(), bases[i].raw(),
+                                         modulus.raw(), ctx.raw());
+                }
+            }
+        }
+    }
+    if (fmpz_mod_poly_invmod(chains[1].raw(), chains[1].raw(), modulus.raw(),
+                             ctx.raw()) == 0) {
+        return false;
+    }
+    fmpz_mod_poly_mulmod(out.raw(), chains[0].raw(), chains[1].raw(),
+                         modulus.raw(), ctx.raw());
+    return true;
+}
+
+// compact_modular_project_factored multiplies with
+// fmpz_mod_poly_mulmod_preinv and one inverse of the reversed modulus per
+// call.  Its value and failure must equal those of the same chains with
+// plain fmpz_mod_poly_mulmod and of per-base powering, also for moduli long
+// enough that products need a real division, for a non-monic modulus (the
+// reversed modulus then has a constant term other than 1), and for a prime
+// above one word.  The field x^50 - 3 has degree above every modulus, so
+// projected bases fill the full residue length.  One modulus has the factor
+// x - 2, so inputs with x - 2 to a negative power fail.
+int test_compact_modular_project_factored_preinv_matches_plain_chain() {
+    std::vector<slong> field_coefficients(51, 0);
+    field_coefficients[0] = -3;
+    field_coefficients[50] = 1;
+    const silex::NumberField field = monic_field(field_coefficients);
+
+    flint_rand_t state;
+    flint_rand_init(state);
+    sflint::Fmpz large_prime;
+    fmpz_set_ui(large_prime.raw(), 1);
+    fmpz_mul_2exp(large_prime.raw(), large_prime.raw(), 89);
+    fmpz_sub_ui(large_prime.raw(), large_prime.raw(), 1);
+    assert(fmpz_is_probabprime(large_prime.raw()) != 0);
+    sflint::FmpzModCtx small_ctx(static_cast<ulong>(1000003));
+    sflint::FmpzModCtx large_ctx(large_prime.raw());
+    const sflint::FmpzModCtx* contexts[] = {&small_ctx, &large_ctx};
+
+    const std::vector<slong> nonunit = {-2, 1};
+    int succeeded = 0;
+    int failed = 0;
+    for (const sflint::FmpzModCtx* context : contexts) {
+        const sflint::FmpzModCtx& ctx = *context;
+        // Degree 24 monic, degree 41 with leading coefficient 5, and
+        // (x - 2) times a monic degree 35 factor.
+        for (int shape = 0; shape < 3; ++shape) {
+            sflint::FmpzModPoly modulus(ctx);
+            const slong degree = shape == 0 ? 24 : (shape == 1 ? 41 : 35);
+            for (slong i = 0; i < degree; ++i) {
+                fmpz_mod_poly_set_coeff_si(
+                        modulus.raw(), i,
+                        static_cast<slong>(n_randint(state, 2001)) - 1000,
+                        ctx.raw());
+            }
+            fmpz_mod_poly_set_coeff_si(modulus.raw(), degree,
+                                       shape == 1 ? 5 : 1, ctx.raw());
+            if (shape == 2) {
+                sflint::FmpzModPoly linear(ctx);
+                fmpz_mod_poly_set_coeff_si(linear.raw(), 1, 1, ctx.raw());
+                fmpz_mod_poly_set_coeff_si(linear.raw(), 0, -2, ctx.raw());
+                fmpz_mod_poly_mul(modulus.raw(), modulus.raw(), linear.raw(),
+                                  ctx.raw());
+            }
+            sflint::FmpzModPoly actual(ctx);
+            sflint::FmpzModPoly chained(ctx);
+            sflint::FmpzModPoly expected(ctx);
+            for (int trial = 0; trial < 30; ++trial) {
+                // Every copy of x - 2 within one input has one sign, so the
+                // unmerged references fail exactly when the merged
+                // computation must.
+                std::vector<ProjectTerm> terms;
+                const slong nonunit_sign = n_randint(state, 2) == 0 ? 1 : -1;
+                const slong count =
+                        1 + static_cast<slong>(n_randint(state, 8));
+                for (slong i = 0; i < count; ++i) {
+                    ProjectTerm term;
+                    if (shape == 2 && n_randint(state, 6) == 0) {
+                        term.coefficients = nonunit;
+                    } else {
+                        const slong length =
+                                1 + static_cast<slong>(n_randint(state, 50));
+                        for (slong j = 0; j < length; ++j) {
+                            term.coefficients.push_back(
+                                    static_cast<slong>(
+                                            n_randint(state, 1UL << 21)) -
+                                    1048576);
+                        }
+                        term.coefficients.back() = 1;
+                    }
+                    const ulong bits = 1 + n_randint(state, 62);
+                    const slong magnitude = static_cast<slong>(
+                            n_randbits(state, static_cast<unsigned>(bits)));
+                    const slong sign =
+                            term.coefficients == nonunit
+                                    ? nonunit_sign
+                                    : (n_randint(state, 2) == 0 ? 1 : -1);
+                    term.exponent = (magnitude == 0 ? 1 : magnitude) * sign;
+                    terms.push_back(std::move(term));
+                }
+                const bool ok =
+                        project_factored(actual, field, terms, modulus, ctx);
+                assert(project_factored_plain_chain(chained, terms, modulus,
+                                                    ctx) == ok);
+                assert(project_factored_reference(expected, terms, modulus,
+                                                  ctx) == ok);
+                if (ok) {
+                    assert(fmpz_mod_poly_equal(actual.raw(), chained.raw(),
+                                               ctx.raw()) != 0);
+                    assert(fmpz_mod_poly_equal(actual.raw(), expected.raw(),
+                                               ctx.raw()) != 0);
+                }
+                (ok ? succeeded : failed) += 1;
+            }
+        }
+    }
+    flint_rand_clear(state);
+    assert(succeeded > 100 && failed > 5);
+    return 0;
+}
+
 // A unit power test whose bases have huge coefficients: one conjugate of
 // each base is tiny, so its logarithm cancels and the factored-log precision
 // ladder climbs far above the requested 64 bits.  The two log bounds and the
@@ -3230,6 +3390,8 @@ int main() {
     assert(test_compact_squarefree_factor_degrees_match_full_factorization() ==
            0);
     assert(test_compact_modular_project_factored_matches_per_base_powers() ==
+           0);
+    assert(test_compact_modular_project_factored_preinv_matches_plain_chain() ==
            0);
     assert(test_compact_unit_power_root_reuses_high_precision_base_logs() == 0);
     assert(test_compact_unit_power_root_nonunit_small_leftover() == 0);
