@@ -1084,8 +1084,6 @@ public:
                 order, factor_base_bound, options);
     }
 
-    // The LLL relation slice the proven class/unit continuation runs on the
-    // current candidate.
     // The extension-only slice of the class/unit loop's refill.
     static bool extend_tentative_relations(
             ClassGroupContext& context,
@@ -1096,6 +1094,8 @@ public:
                 order, factor_base_bound, options);
     }
 
+    // The LLL relation slice the proven class/unit continuation runs on the
+    // current candidate.
     static bool extend_lll_relation_slice(
             ClassGroupContext& context,
             const Order& order,
