@@ -73,11 +73,13 @@ Alg. 1.3.14 and, for forms, Alg. 5.4.2), instead of PARI
 field precision.  The witness search is not a completeness proof: every
 candidate must pass the exact ``factor_base_principal_witness`` check, and
 exhaustion is never a claim, so the reduction only orders and bounds the
-search.  The route fails closed (determinant, positivity, unimodularity,
-reduction-inequality and Gram-recomputation checks); on a failed check, an
-entry above ``2^53``, or the reduction step cap, and when its enumeration
-finds no witness, the previous double-row and Arb setup runs, so no ideal
-that had a witness loses it.  The selected basis, candidate order and counts
+search.  The route fails closed: a failed determinant, positivity,
+unimodularity, reduction-inequality or Gram-recomputation check fails the
+honesty check.  When an entry of the reduced Gram is ``2^53`` or more in
+absolute value, the enumeration bound cannot be formed, or the reduction
+reaches its step cap, and when its enumeration finds no witness, the
+previous double-row and Arb setup runs, so no ideal that had a witness
+loses it.  The selected basis, candidate order and counts
 can differ from the earlier setup's.  See
 :doc:`../reference/algorithms_and_sources`.
 

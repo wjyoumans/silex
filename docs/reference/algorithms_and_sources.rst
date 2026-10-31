@@ -1676,12 +1676,17 @@ The exact route fails closed.  It is accepted only when
 #. ``|2b| <= a <= c`` holds; and
 #. the reduced Gram equals the exact Gram of the rows ``U H``.
 
-It reports the data as unavailable, and the setup continues with the
-double-row route above, when a Gram entry or reduced-basis entry exceeds
-``2^53`` (the enumeration reads doubles), a check above fails, or the Gauss
-reduction reaches its step cap.  The step cap is not a failure because no
-bound on the number of reduction steps is proved for it.  If the enumeration
-of the exact data ends without a witness, the honesty search resets its
+A failed check fails the setup, and the ``proven`` honesty check then
+fails; it does not fall back to another setup.  The setup reports the data
+as unavailable, and continues with the double-row route above, only when an
+entry of the reduced Gram ``[[a, b], [b, c]]`` is ``2^53`` or more in
+absolute value (the enumeration reads doubles), the enumeration bound cannot
+be formed from the exact form, or the Gauss reduction reaches its step cap.
+Cohen's Prop. 5.4.3 (with its proof) bounds the number of Euclidean steps
+of Alg. 5.4.2 by ``2 + ceil(lg(a / sqrt|D|))`` with
+``|D| = 4 (a c - b^2)``; the cap, the bit sizes of ``a`` and ``c`` plus 16,
+lies above that bound and is kept as a guard.  If the enumeration of the
+exact data ends without a witness, the honesty search resets its
 counts and enumerates the ideal again with the double-row setup and its Arb
 retry, so every ideal for which that setup gives a witness still gives one.
 The diagnostics profile labels are

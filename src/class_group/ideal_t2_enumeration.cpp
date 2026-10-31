@@ -1525,11 +1525,13 @@ T2ExactQuadraticSetup t2_exact_quadratic_setup(
     // the exact transform U (rows: the reduced basis in terms of the HNF
     // rows).  Keep a <= c; replace b_2 by b_2 - r b_1 with r the nearest
     // integer to b / a, floor((2b + a) / (2a)), until r = 0, which leaves
-    // -a <= 2b < a.  Every step that does not end the loop lowers the
-    // positive integer a, so the loop ends; Gauss reduction takes a number
-    // of steps logarithmic in the entries, and the step cap (their bit sizes
-    // plus 16) only bounds the work.  Reaching it is not a failure: the
-    // double-row route then sets the ideal up.
+    // -a <= 2b < a.  Cohen, GTM 138, Prop. 5.4.3 and its proof bound the
+    // Euclidean steps of Alg. 5.4.2 by 2 + ceil(lg(a / sqrt|D|)), here with
+    // |D| = 4 (ac - b^2); each pass of the loop but the last is one such
+    // step (a normalization with r != 0).  The step cap (the bit sizes of a
+    // and c plus 16) lies above that bound and is kept as a guard; reaching
+    // it is not treated as a failure: the double-row route then sets the
+    // ideal up.
     flint::Fmpz a;
     flint::Fmpz b;
     flint::Fmpz c;
@@ -1603,7 +1605,10 @@ T2ExactQuadraticSetup t2_exact_quadratic_setup(
     }
 
     // The enumeration reads the form in double: a, b and c must be doubles
-    // exactly.  The last pivot (ac - b^2) / a is rounded once.
+    // exactly.  The last pivot (ac - b^2) / a can be rounded twice: in
+    // converting ac - b^2 (when it is 2^53 or more) and in the division.
+    // It only orders and bounds the candidates; every witness is verified
+    // exactly.
     if (fmpz_bits(a.raw()) > 53 || fmpz_bits(b.raw()) > 53 ||
         fmpz_bits(c.raw()) > 53) {
         SILEX_LOG(diagnostics, DiagnosticsModule::class_group,

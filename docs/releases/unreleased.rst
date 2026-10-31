@@ -147,9 +147,11 @@ Changed
 -------
 - The ``proven`` honesty witness search forms the T2 setup of each degree-2
   witness ideal with exact integer arithmetic (the integral trace-form Gram
-  of the HNF basis, Gauss reduced) instead of Arb rows, LLL and double rows,
-  and falls back to the previous setup when a check fails, an entry exceeds
-  ``2^53``, or the enumeration finds no witness.  Published class groups,
+  of the HNF basis, Gauss reduced) instead of Arb rows, LLL and double rows.
+  A failed exact check fails the honesty check.  The search falls back to
+  the previous setup when an entry of the reduced Gram is ``2^53`` or more,
+  the enumeration bound cannot be formed, the reduction reaches its step
+  cap, or the enumeration finds no witness.  Published class groups,
   regulators and units are unchanged on 179 of the 184 benchmark rows
   (proven); the other five (degree 32 to 40 cyclotomic fields) give no output
   within 300 s with either build.
