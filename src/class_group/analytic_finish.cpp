@@ -596,7 +596,8 @@ enum class LazyFinishSubsetOutcome {
 // The relation-subset probe: unit logs of finish_relation_kernel_basis of
 // the subset described above, with the regulator pivot selection.  False
 // when the subset is not available (too few relations, a rank deficit mod p,
-// a subset that is all relations, or a pivot selection short of `rank`).
+// a subset that is all relations, a subset whose exact rank is not the
+// context's relation rank, or a pivot selection short of `rank`).
 static bool lazy_finish_subset_probe(detail::HnfUnitPivotProbe& probe,
                                      const ClassGroupContext& context,
                                      EmbeddingContext& embeddings,
@@ -674,6 +675,14 @@ static bool lazy_finish_subset_probe(detail::HnfUnitPivotProbe& probe,
             fmpz_set(fmpz_mat_entry(subset_relations.raw(), a, j),
                      fmpz_mat_entry(relations.raw(), subset[a], j));
         }
+    }
+    // finish_relation_kernel_basis needs the exact rank of its input: the
+    // pivots mod p give rank(A_S) >= relation_rank, and this check gives
+    // equality.  relation_rank is taken to be the exact rank of A, which the
+    // full path checks in hnf_unit_coefficients; L_S lies in L_full whatever
+    // the rank, since every kernel row passes the exact check v A_S = 0.
+    if (::fmpz_mat_rank(subset_relations.raw()) != relation_rank) {
+        return false;
     }
     flint::FmpzMat kernel(0, 0);
     if (!detail::finish_relation_kernel_basis(
