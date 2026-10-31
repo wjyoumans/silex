@@ -145,6 +145,18 @@ Added
 
 Changed
 -------
+- The signature lower bound for the regulator, used by the proven unit-index
+  bound, evaluates Zimmert's Satz 3 at each of its 15 fixed gamma values at
+  16-bit precision first, and at full precision only where that enclosure's
+  upper endpoint could raise the maximum of the lower endpoints.  Friedman's
+  Table 6 entry is now taken before Satz 3 so it can rule out more of them.
+  The bound is unchanged: a skipped value's upper endpoint is at most the
+  maximum, so it equals the maximum with every term at full precision.
+  Outputs are unchanged on all 184 ``grh`` benchmark rows and on 179 of
+  them in ``proven`` mode; the other five time out on both builds.  Cold
+  class/unit instruction counts fall 6.0% summed over the 22 degree 3 rows
+  (2.0% to 10.8% per row) and 1.5% over the 44 degree 4 and 5 rows; every
+  row is faster.
 - The ``grh`` class/unit computation also grows its relation refill after
   refill rounds that end without a full-rank unit candidate, including
   rounds that skip unit extraction (unit rank above zero): from the fourth such round on, the next refill

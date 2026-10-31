@@ -910,18 +910,87 @@ bool regulator_lower_bound_from_signature(flint::ArbRef out,
                                                  w, prec)) {
         raise_lower_bound(best, have_best, term, prec);
     }
-    for (const RationalGamma& gamma : kZimmertSatz3Gammas) {
-        if (regulator_lower_bound_zimmert_satz3(
-                    flint::ArbRef(term), r1, r2, w, gamma.numerator,
-                    gamma.denominator, prec)) {
-            raise_lower_bound(best, have_best, term, prec);
-        }
-    }
-    // Table 6 covers only fields of positive unit rank.
+    // Table 6 covers only fields of positive unit rank.  It is taken before
+    // Satz 3 so that it can prune Satz 3 terms below; the maximum does not
+    // depend on the order.
     if (r1 + r2 >= 2 &&
         regulator_lower_bound_friedman_table6(flint::ArbRef(term), r1, r2,
                                               prec)) {
         raise_lower_bound(best, have_best, term, prec);
+    }
+
+    // Zimmert Satz 3 at each gamma of the fixed set, pruned so that the
+    // result is exactly that of evaluating every term at `prec`.
+    //
+    // Soundness of skipping term j.  Arb's contract is that a ball computed
+    // at any working precision contains the exact value of the expression,
+    // and the Satz 3 term is the same exact real number v_j at every
+    // precision.  So a coarse evaluation gives an upper endpoint
+    // ub_j >= v_j, and an evaluation at `prec` would give a lower endpoint
+    // lb_j <= v_j.  raise_lower_bound replaces `best` only by a strictly
+    // larger finite positive lower endpoint, so if ub_j <= best then
+    // lb_j <= v_j <= ub_j <= best and evaluating j at `prec` would leave
+    // `best` unchanged.  `best` only grows, so the same holds for its final
+    // value.
+    //
+    // The coarse pass only orders the work: the first fine pass evaluates
+    // the terms whose coarse upper endpoint reaches the best coarse lower
+    // endpoint (one of them attains the maximum in the usual case), and the
+    // second fine pass evaluates every remaining term whose coarse upper
+    // endpoint exceeds `best`.  A term whose coarse evaluation fails, or
+    // whose upper endpoint is not finite, is always evaluated at `prec`.
+    constexpr slong kCoarsePrecision = 16;
+    constexpr std::size_t kGammaCount =
+            sizeof(kZimmertSatz3Gammas) / sizeof(kZimmertSatz3Gammas[0]);
+    const auto evaluate_satz3 = [&](std::size_t i, slong working) noexcept {
+        return regulator_lower_bound_zimmert_satz3(
+                flint::ArbRef(term), r1, r2, w,
+                kZimmertSatz3Gammas[i].numerator,
+                kZimmertSatz3Gammas[i].denominator, working);
+    };
+    if (prec <= kCoarsePrecision) {
+        for (std::size_t i = 0; i < kGammaCount; ++i) {
+            if (evaluate_satz3(i, prec)) {
+                raise_lower_bound(best, have_best, term, prec);
+            }
+        }
+    } else {
+        flint::Arf upper[kGammaCount];
+        bool bounded[kGammaCount] = {};
+        bool evaluated[kGammaCount] = {};
+        flint::Arf coarse_best;
+        bool have_coarse = have_best;
+        if (have_best) {
+            arf_set(coarse_best.raw(), best.raw());
+        }
+        for (std::size_t i = 0; i < kGammaCount; ++i) {
+            if (evaluate_satz3(i, kCoarsePrecision)) {
+                arb_get_ubound_arf(upper[i].raw(), term.raw(),
+                                   kCoarsePrecision);
+                bounded[i] = arf_is_finite(upper[i].raw()) != 0;
+                raise_lower_bound(coarse_best, have_coarse, term,
+                                  kCoarsePrecision);
+            }
+        }
+        for (std::size_t i = 0; i < kGammaCount; ++i) {
+            if (bounded[i] && have_coarse &&
+                arf_cmp(upper[i].raw(), coarse_best.raw()) < 0) {
+                continue;
+            }
+            evaluated[i] = true;
+            if (evaluate_satz3(i, prec)) {
+                raise_lower_bound(best, have_best, term, prec);
+            }
+        }
+        for (std::size_t i = 0; i < kGammaCount; ++i) {
+            if (evaluated[i] ||
+                (have_best && arf_cmp(upper[i].raw(), best.raw()) <= 0)) {
+                continue;
+            }
+            if (evaluate_satz3(i, prec)) {
+                raise_lower_bound(best, have_best, term, prec);
+            }
+        }
     }
 
     if (!have_best) {

@@ -1778,6 +1778,104 @@ int test_lower_regulator_bound_maximum() {
     return 0;
 }
 
+// The maximum of the lower endpoints of every signature bound, with all 15
+// Satz 3 terms evaluated at `prec`: the reference that the pruned
+// evaluation in regulator_lower_bound_from_signature must equal exactly.
+// The gamma list mirrors kZimmertSatz3Gammas in src/unit/unit.cpp.
+bool all_terms_regulator_lower_bound(sflint::Arb& out,
+                                     slong r1,
+                                     slong r2,
+                                     const sflint::FmpzConstRef w,
+                                     slong prec) noexcept {
+    struct Gamma {
+        slong numerator;
+        slong denominator;
+    };
+    const Gamma gammas[] = {
+            {1, 10}, {3, 20}, {1, 5}, {3, 10}, {2, 5}, {1, 2}, {3, 5}, {4, 5},
+            {1, 1},  {6, 5},  {7, 5}, {8, 5},  {2, 1}, {5, 2}, {3, 1},
+    };
+    sflint::Arf best;
+    bool have_best = false;
+    sflint::Arb term;
+    const auto raise = [&]() noexcept {
+        sflint::Arf lower;
+        ::arb_get_lbound_arf(lower.raw(), term.raw(), prec);
+        if (::arf_is_finite(lower.raw()) == 0 || ::arf_sgn(lower.raw()) <= 0) {
+            return;
+        }
+        if (!have_best || ::arf_cmp(lower.raw(), best.raw()) > 0) {
+            ::arf_set(best.raw(), lower.raw());
+            have_best = true;
+        }
+    };
+    if (silex::detail::regulator_lower_bound_friedman_minimum(
+                sflint::ArbRef(term), prec)) {
+        raise();
+    }
+    if (silex::detail::regulator_lower_bound_zimmert_corollary(
+                sflint::ArbRef(term), r1, r2, w, prec)) {
+        raise();
+    }
+    if (silex::detail::regulator_lower_bound_friedman_corollary(
+                sflint::ArbRef(term), r1, r2, w, prec)) {
+        raise();
+    }
+    for (const Gamma& gamma : gammas) {
+        if (silex::detail::regulator_lower_bound_zimmert_satz3(
+                    sflint::ArbRef(term), r1, r2, w, gamma.numerator,
+                    gamma.denominator, prec)) {
+            raise();
+        }
+    }
+    if (r1 + r2 >= 2 && silex::detail::regulator_lower_bound_friedman_table6(
+                                sflint::ArbRef(term), r1, r2, prec)) {
+        raise();
+    }
+    if (!have_best) {
+        return false;
+    }
+    ::arb_set_arf(out.raw(), best.raw());
+    return true;
+}
+
+// regulator_lower_bound_from_signature evaluates the Satz 3 terms at a
+// coarse precision first and skips those that cannot raise the maximum; the
+// result must be the all-terms maximum exactly.  Requested precisions 256
+// and 64 run at the internal cap of 64 bits; 16 and 10 take the unpruned
+// path.  (8,0), (2,6) and (12,0) lie outside Friedman's Table 6, so a Satz 3
+// term attains the maximum there.
+int test_lower_regulator_bound_pruning_matches_all_terms() {
+    struct Signature {
+        slong r1;
+        slong r2;
+    };
+    const Signature signatures[] = {{3, 0}, {1, 1}, {2, 1}, {0, 2}, {5, 0},
+                                    {1, 2}, {8, 0}, {2, 6}, {12, 0}};
+    const ulong orders[] = {2, 4, 6};
+    const slong precisions[] = {256, 64, 16, 10};
+    for (const Signature& signature : signatures) {
+        for (ulong order : orders) {
+            sflint::Fmpz w;
+            ::fmpz_set_ui(w.raw(), order);
+            const sflint::FmpzConstRef w_ref(w.raw());
+            for (slong precision : precisions) {
+                const slong prec = precision < 64 ? precision : 64;
+                sflint::Arb value;
+                sflint::Arb expected;
+                assert(silex::detail::regulator_lower_bound_from_signature(
+                        sflint::ArbRef(value), signature.r1, signature.r2,
+                        w_ref, precision));
+                assert(all_terms_regulator_lower_bound(
+                        expected, signature.r1, signature.r2, w_ref, prec));
+                assert(::arb_is_exact(value.raw()) != 0);
+                assert(::arb_equal(value.raw(), expected.raw()) != 0);
+            }
+        }
+    }
+    return 0;
+}
+
 // Pohst-Zassenhaus (6.22) against GP 2.17 (\p 60):
 //   H(m) = if(m==1,1, m==2,4/3, m==3,2, m==4,4, m==5,8, m==6,64/3, m==7,64,
 //            m==8,256, (2/Pi)^m*gamma(2+m/2)^2);
@@ -2133,6 +2231,7 @@ int main() {
     test_lower_regulator_bound();
     test_lower_regulator_bound_terms();
     test_lower_regulator_bound_maximum();
+    test_lower_regulator_bound_pruning_matches_all_terms();
     test_remak_pohst_term();
     test_field_lower_regulator_bound();
     test_log_matrix_regulator_and_independence();
