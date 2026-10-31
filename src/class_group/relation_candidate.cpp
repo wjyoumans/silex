@@ -1451,12 +1451,18 @@ namespace {
 // and that did not raise the rank, while the context's limit allows
 // (ClassGroupContextStorage::rank_neutral_relation_limit; nonzero only on
 // the grh small-field attempt).  The reference applies its relation count
-// 2 KC + 2 RU + RELSUP (buch2.c 2.17.3, line 3905) to the small-norm search
-// only and then keeps asking for relations until the relation matrix has
-// full rank (Buchall_param, `need`); Silex keeps the count as the attempt's
-// relation budget (grh_small_field_relation_budget) but spends it only on
-// relations that raise the rank or come at full rank.  The limit keeps the
-// number of stored relations of the attempt bounded.
+// 2 KC + 2 RU + RELSUP (buch2.c 2.17.3, Buchall_param, line 3905) to the
+// small-norm search only, and counts every stored relation there
+// (cache.last - cache.base), including the rank-neutral ones add_rel_i
+// keeps through relsup or as random relations (lines 2349-2356).  It then
+// keeps asking for relations until `need` is 0: full relation rank
+// (line 4047), full unit rank (RU-1-zc, line 4061), and the compute_R
+// check (`need` is set back to 1 when a pass adds no relation, line 4112,
+// or compute_R returns fupb_RELAT, line 4125).  Silex keeps the count as
+// the attempt's relation budget (grh_small_field_relation_budget) but, as
+// its own choice, spends it only on relations that raise the rank or come
+// at full rank.  The limit keeps the number of stored relations of the
+// attempt bounded.
 bool relation_left_out_of_cap(ClassGroupContext& context,
                               slong rank_before) noexcept {
     if (rank_before >= context.generator_count() ||
@@ -1478,7 +1484,8 @@ bool try_generator_relation(ClassGroupContext& context,
                             ClassGroupRelationSource source,
                             slong& accepted_relations,
                             bool& partial_throttle_exit,
-                            bool& relation_appended) noexcept {
+                            bool& relation_appended,
+                            bool galois_image) noexcept {
     const slong relation_count_before = context.relation_count();
     const slong rank_before = context.relation_rank();
     bool candidate_partial_throttle = false;
@@ -1507,7 +1514,10 @@ bool try_generator_relation(ClassGroupContext& context,
         return false;
     }
     if (context.relation_count() > relation_count_before) {
-        if (!relation_left_out_of_cap(context, rank_before)) {
+        // A Galois image is already left out of the cap as an image
+        // (galois_image_relations), so it is never also counted here.
+        if (galois_image ||
+            !relation_left_out_of_cap(context, rank_before)) {
             ++accepted_relations;
         }
         relation_appended = true;
@@ -2219,8 +2229,11 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                     return false;
                 }
             }
+            // A Galois image is already left out of the cap as an image
+            // (galois_image_relations), so it is never also counted here.
             if (relation_appended &&
-                !relation_left_out_of_cap(context, relation_rank_before)) {
+                (galois_image ||
+                 !relation_left_out_of_cap(context, relation_rank_before))) {
                 ++accepted_relations;
             }
         } else {
@@ -2229,7 +2242,7 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                         known_integral_coordinates,
                         known_integral_coordinate_polynomial, source,
                         accepted_relations, candidate_partial_throttle,
-                        relation_appended)) {
+                        relation_appended, galois_image)) {
                 return false;
             }
         }

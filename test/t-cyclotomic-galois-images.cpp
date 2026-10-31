@@ -622,6 +622,53 @@ int test_admission_cache_images() {
     return 0;
 }
 
+// A Galois image is left out of the relation cap as an image
+// (galois_image_relations) only, never also as a rank-neutral relation of
+// the grh small-field attempt (relation_candidate.cpp,
+// relation_left_out_of_cap), even when it is stored below full rank without
+// raising it.  In the run of test_admission_cache_images the images a + d
+// and c + d are such relations; with a rank-neutral limit set on the
+// context, as on that attempt, the counts are unchanged and no relation is
+// left out as rank-neutral.
+int test_admission_cache_images_not_left_out_as_rank_neutral() {
+    using Access = silex::detail::ClassGroupRelationSearchAccess;
+    Zeta5RelationSetup setup;
+    silex::detail::RelationAdmissionCache cache;
+    assert(silex::detail::initialize_relation_admission_cache(
+            setup.context, cache, setup.order, 3));
+    assert(Access::set_rank_neutral_relation_limit(setup.context, 100));
+
+    silex::Element alpha(setup.field);
+    assert(alpha.multiply(element_from(setup.field, {2, 1}),
+                          element_from(setup.field, {2, 0, 1})));
+    silex::OrderElement alpha_order;
+    assert(alpha_order.define(setup.order));
+    assert(alpha_order.set_element(alpha));
+    sflint::FmpzMat coordinates(1, setup.order.degree());
+    assert(alpha_order.get_coordinates(sflint::FmpzMatRef(coordinates)));
+    sflint::Fmpz den;
+    fmpz_one(den.raw());
+    slong candidates_tried = 0;
+    slong accepted_relations = 0;
+    bool goal_reached = false;
+    bool partial_throttle_exit = false;
+    assert(silex::detail::relation_search::try_coordinate_candidate_den(
+            setup.context, setup.order, coordinates,
+            sflint::FmpzConstRef(den), nullptr,
+            silex::ClassGroupRelationSource::Search, 100, 100, 100,
+            candidates_tried, accepted_relations,
+            silex::CertificationMode::grh, goal_reached,
+            partial_throttle_exit, &cache));
+    assert(setup.images().image_relations == 3);
+    assert(setup.context.relation_count() == 7);
+    assert(cache.missing == 1);
+    assert(Access::galois_image_kernel_relations(setup.context) == 2);
+    assert(Access::uncapped_rank_neutral_relations(setup.context) == 0);
+    assert(accepted_relations == 4);
+    assert(Access::capped_relation_count(setup.context) == 4);
+    return 0;
+}
+
 struct ClassUnitRun {
     bool computed = false;
     silex::CertificationMode certification = silex::CertificationMode::unknown;
@@ -780,7 +827,9 @@ int main() {
         test_capped_images_at_full_rank() != 0 ||
         test_images_before_full_rank() != 0 ||
         test_images_at_full_rank() != 0 ||
-        test_admission_cache_images() != 0 || test_class_unit_runs() != 0 ||
+        test_admission_cache_images() != 0 ||
+        test_admission_cache_images_not_left_out_as_rank_neutral() != 0 ||
+        test_class_unit_runs() != 0 ||
         test_field_automorphism_images() != 0) {
         return 1;
     }
