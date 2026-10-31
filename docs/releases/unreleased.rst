@@ -3890,6 +3890,23 @@ Changed
   ``cyclotomic_real_31_deg15`` 2.5% fewer (6.531e8 to 6.369e8).  No timing
   has been measured.
 
+- ``decompose_prime`` screens the candidates of its search for a monogenic
+  generator modulo the word prime ``2^28 - 57`` before the exact check.  The
+  determinant of a candidate's coefficient matrix must be ``1`` or ``-1``;
+  reduction modulo a prime is a ring map, so a determinant that is neither
+  ``1`` nor ``-1`` modulo the prime rules the candidate out, and every
+  candidate that passes the screen still goes through the unchanged exact
+  check.  The candidates, their order and the failure record are unchanged,
+  so prime decompositions and ``grh`` outputs are unchanged (identical on the
+  184 ``grh`` corpus rows and on 166 ``proven`` corpus rows; 6 ``proven``
+  rows did not finish within 300 s on either build and were not compared).
+  Whole-process callgrind Ir of the ``grh`` class and unit transaction on
+  ``lmfdb_6_6_46411625_1`` drops from 150.74M to 76.75M, of which the search
+  for a generator from 82.63M to 8.67M.  The profile labels
+  ``prime_ideal.find_monogenic_generator.screen_rejected`` and
+  ``prime_ideal.find_monogenic_generator.screen_passed`` count the candidates
+  the screen rules out and passes.  No timing has been measured.
+
 - The relation-saturation beta coefficients of a ``proven`` class/unit
   computation solve each invariant's row from the extension route's image
   rows once per presentation and reuse it for every tested ``ell``, instead
