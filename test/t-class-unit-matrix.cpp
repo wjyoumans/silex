@@ -3420,6 +3420,84 @@ int test_grh_rank_stall_refill_growth() {
     return 0;
 }
 
+// The proven prepass finish-refinement growth (next_finish_refinement_batch,
+// run_relation_production_prepass_route_): from the fourth analytic finish
+// check that fails and leads to a refinement, a random-relation refinement
+// asks for a batch that doubles 2, 4, 8 and stays at 8, and drops the part
+// of that target it did not reach.
+// x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10; totally real,
+// cyclic of order 4, h = 1, unit rank 3): with the reference refinement
+// (growth turned off) about 70 finish checks fail, most followed by a
+// random-relation refinement that asks for 1 or 2 relations, and the
+// computation publishes
+// with 148 relations (142 kernel units); with the growth it publishes the
+// same class group and regulator with 142 relations (136 kernel units).
+// The relation counts are the published class_group relation_count and
+// relation_kernel_unit_count; they change with any change to the
+// refinement schedule or the relation search.
+int test_proven_finish_refinement_growth() {
+    namespace detail = silex::detail;
+    using detail::TestHookAccess;
+    const slong t10[] = {1, 10, -6, -10};
+    const char* const t10_regulator =
+            "18.307001405872469213932667499922795904247568956747 +/- 1e-45";
+    const slong expected_relations[2] = {142, 148};
+    const slong expected_kernel_units[2] = {136, 142};
+    FieldSetup setup = setup_from_coefficients(t10, 4);
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::proven)) {
+        std::cerr << "proven finish refinement growth: options "
+                     "unavailable\n";
+        return 1;
+    }
+    for (int disabled = 0; disabled < 2; ++disabled) {
+        TestHookAccess::set_finish_refinement_growth_disabled(disabled != 0);
+        silex::ClassGroupContext class_group;
+        silex::OrderUnitGroup units;
+        detail::ClassUnitTransactionReport audit;
+        const bool published = detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128, audit);
+        TestHookAccess::set_finish_refinement_growth_disabled(false);
+        sflint::Fmpz class_order;
+        sflint::Arb reference;
+        const auto regulator = units.regulator();
+        if (!published || !audit.final_result_published ||
+            class_group.certification_status() !=
+                    silex::CertificationMode::proven ||
+            units.certification_status() !=
+                    silex::CertificationMode::proven ||
+            !class_group.order(sflint::FmpzRef(class_order)) ||
+            !sflint::fmpz_is_one(sflint::FmpzConstRef(class_order)) ||
+            units.free_rank() != 3 ||
+            ::arb_set_str(reference.raw(), t10_regulator, 128) != 0 ||
+            !regulator.has_value() ||
+            ::arb_overlaps(regulator->raw(), reference.raw()) == 0) {
+            std::cerr << "proven finish refinement growth: t = 10 not "
+                         "published as proven with h = 1, unit rank 3 "
+                         "(growth "
+                      << (disabled != 0 ? "off" : "on") << ")\n";
+            return 1;
+        }
+        if (class_group.relation_count() != expected_relations[disabled] ||
+            class_group.relation_kernel_unit_count() !=
+                    expected_kernel_units[disabled]) {
+            std::cerr << "proven finish refinement growth: t = 10 (growth "
+                      << (disabled != 0 ? "off" : "on") << ") published "
+                      << class_group.relation_count() << " relations and "
+                      << class_group.relation_kernel_unit_count()
+                      << " kernel units, expected "
+                      << expected_relations[disabled] << " and "
+                      << expected_kernel_units[disabled] << "\n";
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // The grh small-field attempt's limit on rank-neutral relations left out of
 // its relation budget (grh_small_field_rank_neutral_relation_limit,
 // ClassGroupRelationSearchAccess::note_uncapped_rank_neutral_relation).  The
@@ -4619,6 +4697,7 @@ int main() {
     status |= test_grh_small_field_saturation_publishes_small_base();
     status |= test_grh_small_field_galois_image_retry();
     status |= test_grh_rank_stall_refill_growth();
+    status |= test_proven_finish_refinement_growth();
     status |= test_grh_small_field_rank_neutral_relation_limit();
     status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_real_quadratic_h_gt_one_proven_saturation();

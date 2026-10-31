@@ -122,6 +122,43 @@ inline slong stalled_unit_relation_refill_target(slong current,
     return max_slong(current, grown);
 }
 
+// Failed analytic finish checks of the proven class/unit relation prepass
+// (run_relation_production_prepass_route_, class_group/relation_production.cpp)
+// from which a random-relation refinement asks for a growing batch
+// (next_finish_refinement_batch), and the batch that growth stops at.  The
+// same start and cap as kRelationRefillRankStallStart/Cap.
+inline constexpr slong kFinishRefinementStallStart = 4;
+inline constexpr slong kFinishRefinementStallCap = 8;
+
+// The relation batch of the next random-relation refinement once at least
+// kFinishRefinementStallStart analytic finish checks have failed:
+// twice `previous`, the batch of the previous such refinement (1 before
+// the first), up to kFinishRefinementStallCap; so 2, 4, 8, 8, ...  A
+// Silex rule, not in the reference, whose relation loop asks for one
+// relation after each failed regulator check (see the class/unit
+// relation-loop notes in docs/reference/algorithms_and_sources.rst); the
+// prepass mirrors that until the start.  On the proven release corpus a
+// row that fails more checks (simplest quartic t = 10, about 70) then
+// reaches the finish in fewer, larger refinements.  The refinement's
+// target is stalled_finish_refinement_target.
+inline slong next_finish_refinement_batch(slong previous) noexcept {
+    return previous >= kFinishRefinementStallCap / 2
+            ? kFinishRefinementStallCap
+            : 2 * max_slong(previous, 1);
+}
+
+// The relation target of a random-relation refinement that asks for
+// `batch` more relations: `relation_count` plus `batch`, at most
+// `max_relations` in all, or `target` when that is larger.
+inline slong stalled_finish_refinement_target(slong target,
+                                              slong relation_count,
+                                              slong max_relations,
+                                              slong batch) noexcept {
+    const slong room = max_relations - relation_count;
+    const slong grown = relation_count + (batch < room ? batch : room);
+    return max_slong(target, grown);
+}
+
 bool rank_zero_torsion(flint::FmpzRef best_order,
                        OrderElement& best_generator,
                        const Order& order) noexcept;
@@ -272,6 +309,17 @@ public:
                 std::memory_order_relaxed);
     }
 
+    // run_relation_production_prepass_route_: true while a random-relation
+    // refinement after kFinishRefinementStallStart failed analytic finish
+    // checks should keep the scheduler's target instead of growing it
+    // (next_finish_refinement_batch), so a test keeps reaching the longer
+    // finish stalls of the reference refinement.  Read once per refinement
+    // round.
+    static bool finish_refinement_growth_disabled() noexcept {
+        return finish_refinement_growth_disabled_.load(
+                std::memory_order_relaxed);
+    }
+
 private:
     friend class TestHookAccess;
     inline static std::atomic<slong>
@@ -293,6 +341,7 @@ private:
             grh_small_field_early_rank_stalls_{0};
     inline static std::atomic<bool> grh_small_field_attempt_skipped_{false};
     inline static std::atomic<bool> rank_stall_refill_growth_disabled_{false};
+    inline static std::atomic<bool> finish_refinement_growth_disabled_{false};
     inline static std::atomic<unsigned long>
             grh_minimum_base_deferred_builds_{0};
 };

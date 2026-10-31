@@ -404,6 +404,16 @@ public:
         ComputeTestSeams::rank_stall_refill_growth_disabled_.store(
                 on, std::memory_order_relaxed);
     }
+    // While on, a proven prepass random-relation refinement after
+    // kFinishRefinementStallStart failed analytic finish checks keeps the
+    // scheduler's relation target instead of growing it
+    // (next_finish_refinement_batch), so a test written against a long
+    // finish stall keeps reaching it.  Skips no invariant: the target only
+    // sizes the refinement; every finish check still runs.
+    static void set_finish_refinement_growth_disabled(bool on) noexcept {
+        ComputeTestSeams::finish_refinement_growth_disabled_.store(
+                on, std::memory_order_relaxed);
+    }
 
     // Sets the failure injected into every later run of FLINT's certified
     // first LLL phase (CertifiedLllTestSeams, lat/certified_lll_internal.hpp),

@@ -17585,6 +17585,27 @@ int test_relation_refill_target_rule() {
     assert(stalled_unit_relation_refill_target(2, 8, 6) == 8);
     assert(stalled_unit_relation_refill_target(16, 8, 6) == 16);
     assert(stalled_unit_relation_refill_target(2, WORD_MAX, WORD_MAX) == 8);
+    // The proven prepass finish refinement after failed finish checks:
+    // batches 2, 4, 8, 8 from the first batch 1, and a target of the
+    // relation count plus the batch, within max_relations, never below the
+    // scheduler's target.
+    using silex::detail::kFinishRefinementStallCap;
+    using silex::detail::kFinishRefinementStallStart;
+    using silex::detail::next_finish_refinement_batch;
+    using silex::detail::stalled_finish_refinement_target;
+    assert(kFinishRefinementStallStart == 4);
+    assert(kFinishRefinementStallCap == 8);
+    assert(next_finish_refinement_batch(1) == 2);
+    assert(next_finish_refinement_batch(2) == 4);
+    assert(next_finish_refinement_batch(4) == 8);
+    assert(next_finish_refinement_batch(8) == 8);
+    assert(next_finish_refinement_batch(3) == 6);
+    assert(next_finish_refinement_batch(0) == 2);
+    assert(next_finish_refinement_batch(WORD_MAX) == 8);
+    assert(stalled_finish_refinement_target(41, 40, 500, 8) == 48);
+    assert(stalled_finish_refinement_target(50, 40, 500, 8) == 50);
+    assert(stalled_finish_refinement_target(41, 40, 44, 8) == 44);
+    assert(stalled_finish_refinement_target(41, 40, 40, 8) == 41);
     // The internal relation options default to the reference stop.
     const silex::detail::ClassGroupRelationOptions relation_options;
     assert(relation_options.extension_relation_target ==

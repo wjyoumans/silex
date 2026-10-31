@@ -10,6 +10,7 @@
 #include "relation_search_internal.hpp"
 #include "../order/order_internal.hpp"
 #include "../order_unit/class_unit_transaction_internal.hpp"
+#include "../order_unit/compute_internal.hpp"
 
 #include <utility>
 #include <vector>
@@ -325,6 +326,11 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         order.parent() != nullptr &&
                         unit_rank(unit_target_rank, *order.parent()) &&
                         unit_target_rank > 0;
+                // Analytic finish checks that failed and reached a
+                // refinement, and the batch of the last random-relation
+                // refinement that grew (detail::next_finish_refinement_batch).
+                slong finish_stall_checks = 0;
+                slong finish_refinement_batch = 1;
                 while (prepass_ok && goal_reached &&
                        run_finish_guard) {
                     const bool goal_reached_before_finish = goal_reached;
@@ -426,6 +432,17 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                     cache.target_relation_count =
                             relation_collection_target_count(
                                     *this, options, route_state.completion);
+                    if (finish_stall_checks < WORD_MAX) {
+                        ++finish_stall_checks;
+                    }
+                    // From the detail::kFinishRefinementStallStart-th failed
+                    // check on, a random-relation refinement asks for a
+                    // growing batch on top of the scheduler's target.
+                    const bool finish_refinement_grows =
+                            finish_stall_checks >=
+                                    detail::kFinishRefinementStallStart &&
+                            !detail::ComputeTestSeams::
+                                    finish_refinement_growth_disabled();
                     bool small_norm_refinement_attempted = false;
                     const slong small_norm_relation_cap =
                             cache.relation_count_before_init +
@@ -472,6 +489,21 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         ++route_state.done_small;
                     }
                     if (!small_norm_refinement_attempted) {
+                        if (finish_refinement_grows) {
+                            finish_refinement_batch =
+                                    detail::next_finish_refinement_batch(
+                                            finish_refinement_batch);
+                            cache.target_relation_count =
+                                    detail::stalled_finish_refinement_target(
+                                            cache.target_relation_count,
+                                            relation_count(),
+                                            options.max_relations,
+                                            finish_refinement_batch);
+                            SILEX_PROFILE_EVENT(
+                                    active_diagnostics,
+                                    DiagnosticsModule::class_group,
+                                    "class_group.contract_finish_batch_grown");
+                        }
                         SILEX_PROFILE_SCOPE(
                                 active_diagnostics,
                                 DiagnosticsModule::class_group,
@@ -483,6 +515,15 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                                 cache, subfactor_base_schedule, route_state,
                                 false, false,
                                 active_diagnostics);
+                    }
+                    // A grown target the refinement did not reach is
+                    // dropped, as after small_norm, so the next need comes
+                    // from the rank and unit deficits: the random pass makes
+                    // one pass over its candidates and would otherwise keep
+                    // asking for the unmet surplus.
+                    if (finish_refinement_grows &&
+                        relation_count() < cache.target_relation_count) {
+                        cache.target_relation_count = relation_count();
                     }
                     if (prepass_ok && compute_need(need_decision)) {
                         update_need(need_decision);

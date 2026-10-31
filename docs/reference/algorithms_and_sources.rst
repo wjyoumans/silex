@@ -1304,6 +1304,35 @@ did not report a relation defect; this is a cost choice, not from a source,
 and any such choice is sound.  The ``12`` extra relations are also a cost
 choice.  ``grh`` computations do not use the subset check.
 
+When a ``proven`` finish check reports a relation defect, the class/unit
+relation prepass adds relations and checks again, as PARI 2.17.3
+``src/basemath/buch2.c:Buchall_param`` does: ``compute_R`` returning
+``fupb_RELAT`` sets ``need = 1`` (line 4125), and the next pass runs either
+``small_norm`` (lines 3903-3948, under its ``done_small``, ``small_fail``
+and ``2 KC + 2 RU + RELSUP`` conditions) or ``rnd_rel`` (lines 3950-3961)
+for that relation.  Silex asks the relation scheduler for the relations
+its rank and unit deficits need, and takes the small-norm branch under the
+same conditions.  From the fourth failed check that leads to a refinement
+on, a random-relation refinement instead asks for a batch on top of the
+stored relations, 2, 4, 8 and then 8 each time, at most ``max_relations``
+in all, or for the scheduler's count when that is larger.  A target the
+refinement does not reach is dropped afterwards, as after a small-norm
+refinement, so the next request again follows the deficits.  Small-norm
+refinements keep the scheduler's count.  This rule is Silex's own, not in
+PARI or Hecke.  It changes only which relations the finish checks see,
+not what certifies: every stop still passes the same analytic finish and
+honesty checks, and the ``proven`` labels still come from the downstream
+proofs.  On the ``proven`` release corpus rows of degree 3 to 20 that
+were measured, it changes the published relation counts of two rows, with
+the same class groups and regulators: ``x^4 - 10x^3 - 6x^2 + 10x + 1``,
+whose finish fails about 70 checks with the reference requests, publishes
+from 142 relations instead of 148, and ``x^12 + 7`` from 65 instead of 93.
+Starts from the first to the fourth
+check gave the same result there, and starting at the eighth less of the
+saving.  Growing the small-norm requests as well made
+``x^4 - 6x^3 - 6x^2 + 6x + 1`` need 94 relations instead of 19, at about
+17 times the cost.
+
 Continued-fraction fundamental unit of a real quadratic field
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
