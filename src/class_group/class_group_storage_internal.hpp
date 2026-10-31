@@ -605,6 +605,15 @@ struct ClassGroupContextStorage {
     // around one candidate test and disarms it after.
     flint::FmpzMat* generator_relation_row_capture = nullptr;
     bool generator_relation_row_captured = false;
+    // Set while extend_tentative_relations_ refills the relations of a
+    // context that already has a presentation.  On fields of degree at most
+    // 3 the keep_nonduplicate append then drops a relation that is a stored
+    // row plus or minus a stored single-prime row with a torsion quotient
+    // (pair_relation_is_torsion_redundant).  pair_relation_root_order is
+    // root_of_unity_order of pair_relation_root_order_field, found once.
+    bool refill_relation_phase = false;
+    const NumberField* pair_relation_root_order_field = nullptr;
+    flint::Fmpz pair_relation_root_order;
     std::optional<RelationFinishState> finish_state;
     HnfFinishWorkspace hnf_finish_workspace;
     slong analytic_finish_precision = 0;
@@ -815,6 +824,9 @@ struct ClassGroupContextStorage {
         lll_prime_forms.clear();
         generator_relation_row_capture = nullptr;
         generator_relation_row_captured = false;
+        refill_relation_phase = false;
+        pair_relation_root_order_field = nullptr;
+        flint::fmpz_zero(flint::FmpzRef(pair_relation_root_order));
         finish_state.reset();
         hnf_finish_workspace.clear();
         analytic_finish_precision = 0;
@@ -979,6 +991,18 @@ public:
         }
         skipped = outcome ==
                 ClassGroupContext::RelationAppendOutcome::skipped_dependent;
+        return true;
+    }
+
+    // Marks or clears the refill phase of extend_tentative_relations_, which
+    // turns on the keep_nonduplicate append's torsion-redundant pair test on
+    // fields of degree at most 3.  White-box hook for that test.
+    static bool set_refill_relation_phase(ClassGroupContext& context,
+                                          bool refill) noexcept {
+        if (!context.ensure_private_storage_()) {
+            return false;
+        }
+        context.private_storage_->refill_relation_phase = refill;
         return true;
     }
 

@@ -2159,6 +2159,28 @@ bool ClassGroupContext::extend_tentative_relations_(
 
     detail::ClassGroupRelationOptions local_options = options;
     local_options.diagnostics = active_diagnostics;
+    // Marks the refill phase for the keep_nonduplicate append's
+    // torsion-redundant pair test (refill_relation_phase), and restores the
+    // previous mark on every exit.
+    struct RefillPhaseMark {
+        detail::ClassGroupContextStorage* storage;
+        bool previous;
+        explicit RefillPhaseMark(detail::ClassGroupContextStorage* s) noexcept
+            : storage(s),
+              previous(s != nullptr && s->refill_relation_phase) {
+            if (storage != nullptr) {
+                storage->refill_relation_phase = true;
+            }
+        }
+        ~RefillPhaseMark() noexcept {
+            if (storage != nullptr) {
+                storage->refill_relation_phase = previous;
+            }
+        }
+        RefillPhaseMark(const RefillPhaseMark&) = delete;
+        RefillPhaseMark& operator=(const RefillPhaseMark&) = delete;
+    };
+    const RefillPhaseMark refill_mark(private_storage_.get());
     return run_lll_relation_route_(order, factor_base_bound, local_options,
                                      false, true, true) &&
            has_presentation();

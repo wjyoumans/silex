@@ -475,6 +475,152 @@ bool relation_matrix_contains_row(bool& contains,
     return true;
 }
 
+// Sets `torsion` when alpha * beta^(-beta_sign) * gamma^(-gamma_sign) is a
+// root of unity, that is when its `root_of_unity_order`-th power is 1 (every
+// root of unity of the field has order dividing that order).
+bool pair_relation_quotient_is_torsion(bool& torsion,
+                                       const Element& alpha,
+                                       const Element& beta,
+                                       int beta_sign,
+                                       const Element& gamma,
+                                       int gamma_sign,
+                                       const NumberField& field,
+                                       flint::FmpzConstRef root_order)
+        noexcept {
+    torsion = false;
+    Element factor(field);
+    Element quotient(field);
+    Element product(field);
+    if (!(beta_sign > 0 ? factor.invert(beta) : factor.set(beta)) ||
+        !quotient.multiply(alpha, factor) ||
+        !(gamma_sign > 0 ? factor.invert(gamma) : factor.set(gamma)) ||
+        !product.multiply(quotient, factor) ||
+        !quotient.pow_fmpz(product, root_order)) {
+        return false;
+    }
+    torsion = quotient.equal_si(1);
+    return true;
+}
+
+// Exact redundancy test of a keep_nonduplicate relation (alpha, row) that is
+// not a repeat of a stored row: `redundant` is set when
+// row = s * row_i + e * row_g for stored rows i != g, row_g supported on a
+// single factor-base prime, s, e in {1, -1}, and
+// q = alpha * alpha_i^(-s) * gamma_g^(-e) is a root of unity.  q has
+// valuation 0 at every base prime, so it is a unit; when it is torsion, every
+// relation-kernel vector that uses the new row differs from one of the
+// stored rows by a multiple of (1, -s, -e), whose unit is q, so the
+// relation lattice and the relation-kernel unit lattice modulo torsion are
+// those of the stored rows alone, and dropping the relation loses neither
+// class-group nor unit information.  A non-torsion q is a unit the stored
+// rows may not give, and the relation is kept.  The relation generator is
+// formed only when a structural match is found.
+bool pair_relation_is_torsion_redundant(bool& redundant,
+                                        const RelationMatrix& relations,
+                                        const fmpz_smat::SparseMat& stored_rows,
+                                        const Relation& relation,
+                                        flint::FmpzMatConstRef row,
+                                        const NumberField& field,
+                                        flint::FmpzConstRef root_order)
+        noexcept {
+    redundant = false;
+    const slong n = relations.ncols();
+    const slong stored = stored_rows.nrows();
+    if (!relations.is_defined() || flint::fmpz_mat_nrows(row) != 1 ||
+        flint::fmpz_mat_ncols(row) != n || stored != relations.length() ||
+        stored_rows.ncols() != n) {
+        return false;
+    }
+    // positive = row - e * row_g and negative = -positive, edited in place
+    // at the one column of row_g.
+    flint::FmpzMat positive(1, n);
+    flint::FmpzMat negative(1, n);
+    for (slong j = 0; j < n; ++j) {
+        fmpz_set(flint::fmpz_mat_entry(flint::FmpzMatRef(positive), 0, j)
+                         .raw(),
+                 flint::fmpz_mat_entry(row, 0, j).raw());
+        fmpz_neg(flint::fmpz_mat_entry(flint::FmpzMatRef(negative), 0, j)
+                         .raw(),
+                 flint::fmpz_mat_entry(row, 0, j).raw());
+    }
+    Element alpha(field);
+    bool have_alpha = false;
+    flint::Fmpz value;
+    fmpz_smat::SparseRow positive_row;
+    fmpz_smat::SparseRow negative_row;
+    for (slong g = 0; g < stored; ++g) {
+        const fmpz_smat::SparseRow& single = stored_rows.row_ref(g);
+        if (single.length() != 1) {
+            continue;
+        }
+        const slong column = single.col(0);
+        single.get_value(flint::FmpzRef(value), 0);
+        fmpz* positive_entry =
+                flint::fmpz_mat_entry(flint::FmpzMatRef(positive), 0, column)
+                        .raw();
+        fmpz* negative_entry =
+                flint::fmpz_mat_entry(flint::FmpzMatRef(negative), 0, column)
+                        .raw();
+        const fmpz* row_entry = flint::fmpz_mat_entry(row, 0, column).raw();
+        for (int gamma_sign = 1; gamma_sign >= -1; gamma_sign -= 2) {
+            if (gamma_sign > 0) {
+                fmpz_sub(positive_entry, row_entry, value.raw());
+            } else {
+                fmpz_add(positive_entry, row_entry, value.raw());
+            }
+            fmpz_neg(negative_entry, positive_entry);
+            if (!positive_row.set_fmpz_mat_row(
+                        flint::FmpzMatConstRef(positive), 0) ||
+                !negative_row.set_fmpz_mat_row(
+                        flint::FmpzMatConstRef(negative), 0)) {
+                return false;
+            }
+            if (positive_row.length() == 0) {
+                continue;
+            }
+            for (slong i = 0; i < stored; ++i) {
+                if (i == g) {
+                    continue;
+                }
+                const fmpz_smat::SparseRow& candidate = stored_rows.row_ref(i);
+                int beta_sign = 0;
+                if (sparse_relation_rows_equal(candidate, positive_row)) {
+                    beta_sign = 1;
+                } else if (sparse_relation_rows_equal(candidate,
+                                                      negative_row)) {
+                    beta_sign = -1;
+                } else {
+                    continue;
+                }
+                if (!have_alpha) {
+                    if (!relation.generator(alpha)) {
+                        return false;
+                    }
+                    have_alpha = true;
+                }
+                const Element* beta = relations.generator_at(i);
+                const Element* gamma = relations.generator_at(g);
+                if (beta == nullptr || gamma == nullptr) {
+                    return false;
+                }
+                bool torsion = false;
+                if (!pair_relation_quotient_is_torsion(
+                            torsion, alpha, *beta, beta_sign, *gamma,
+                            gamma_sign, field, root_order)) {
+                    return false;
+                }
+                if (torsion) {
+                    redundant = true;
+                    return true;
+                }
+            }
+        }
+        fmpz_set(positive_entry, row_entry);
+        fmpz_neg(negative_entry, row_entry);
+    }
+    return true;
+}
+
 enum class DirectLargePrimeStatus {
     unsupported,
     found,
@@ -12256,6 +12402,39 @@ bool ClassGroupContext::append_relation_with_outcome_(
             SILEX_LOG(diagnostics_, DiagnosticsModule::class_group,
                       LogLevel::detail, "skipped duplicate relation");
             return true;
+        }
+        const Order* order = parent();
+        const NumberField* field = order == nullptr ? nullptr : order->parent();
+        if (private_storage_ != nullptr &&
+            private_storage_->refill_relation_phase && field != nullptr &&
+            field->degree() <= 3) {
+            SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::class_group,
+                                "class_group.append_relation_pair_check");
+            if (private_storage_->pair_relation_root_order_field != field) {
+                if (!root_of_unity_order(
+                            flint::FmpzRef(
+                                    private_storage_->pair_relation_root_order),
+                            *field)) {
+                    return false;
+                }
+                private_storage_->pair_relation_root_order_field = field;
+            }
+            bool redundant = false;
+            if (!pair_relation_is_torsion_redundant(
+                        redundant, relations_, relations_.rows_, relation,
+                        flint::FmpzMatConstRef(row), *field,
+                        flint::FmpzConstRef(
+                                private_storage_->pair_relation_root_order))) {
+                return false;
+            }
+            if (redundant) {
+                ++skipped_dependent_relations_;
+                outcome = RelationAppendOutcome::skipped_dependent;
+                SILEX_LOG(diagnostics_, DiagnosticsModule::class_group,
+                          LogLevel::detail,
+                          "skipped torsion-redundant pair relation");
+                return true;
+            }
         }
     }
 

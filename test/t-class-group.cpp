@@ -679,6 +679,104 @@ int test_keep_nonduplicate_skips_exact_repeat_only() {
     return 0;
 }
 
+// In the refill phase on a field of degree at most 3, a keep_nonduplicate
+// relation whose row is a stored row plus or minus a stored single-prime row
+// is skipped only when the quotient of generators is a root of unity; a pair
+// whose quotient is the fundamental unit 1 + t is kept, and outside the
+// refill phase a torsion pair is kept.  Q(sqrt 2): (t) is the prime above 2
+// and 3 + t a prime above 7.
+int test_refill_pair_relation_skips_torsion_quotient_only() {
+    using Access = silex::detail::ClassGroupRelationSearchAccess;
+    silex::NumberField field = quadratic_field(2);
+    silex::Order order;
+    order = silex::test::equation_order(field);
+    silex::ClassGroupContext context(order);
+    sflint::Fmpz bound;
+    assert(set_fmpz_si(bound, 7));
+    assert(context.build_factor_base(sflint::FmpzConstRef(bound)));
+    const silex::FactorBase* base = context.factor_base();
+    assert(base != nullptr);
+
+    sflint::FmpzMat coordinates(1, 2);
+    silex::OrderElement order_element(order);
+    auto element = [&](slong a, slong b) {
+        silex::Element out(field);
+        sflint::fmpz_set_si(sflint::fmpz_mat_entry(coordinates, 0, 0), a);
+        sflint::fmpz_set_si(sflint::fmpz_mat_entry(coordinates, 0, 1), b);
+        assert(order_element.set_coordinates(
+                sflint::FmpzMatConstRef(coordinates)));
+        assert(order_element.get_element(out));
+        return out;
+    };
+    const silex::Element t = element(0, 1);
+    const silex::Element prime7 = element(3, 1);
+    const silex::Element unit = element(1, 1);
+    const silex::Element minus_one = element(-1, 0);
+    silex::Element inverse_t(field);
+    assert(inverse_t.invert(t));
+    silex::Element inverse_prime7(field);
+    assert(inverse_prime7.invert(prime7));
+
+    silex::Relation relation(*base);
+    bool skipped = true;
+    auto append = [&](const silex::Element& alpha) {
+        assert(relation.set_generator(alpha));
+        assert(Access::append_keep_nonduplicate_relation(skipped, context,
+                                                         relation));
+    };
+    silex::Element alpha(field);
+    silex::Element scratch(field);
+
+    // The single-prime rows of t and 3 + t.
+    append(t);
+    assert(!skipped);
+    append(prime7);
+    assert(!skipped);
+    assert(context.relation_count() == 2);
+
+    // Outside the refill phase, t (3 + t) = row_t + row_7 is kept.
+    assert(alpha.multiply(t, prime7));
+    append(alpha);
+    assert(!skipped);
+    assert(context.relation_count() == 3);
+    assert(context.skipped_dependent_relation_count() == 0);
+
+    assert(Access::set_refill_relation_phase(context, true));
+
+    // -(3 + t) / t = row_7 - row_t with quotient -1: skipped.
+    assert(scratch.multiply(prime7, inverse_t));
+    assert(alpha.multiply(scratch, minus_one));
+    append(alpha);
+    assert(skipped);
+    assert(context.relation_count() == 3);
+    assert(context.skipped_dependent_relation_count() == 1);
+
+    // (1 + t)(3 + t) / t has the same row, not stored, and quotient 1 + t,
+    // a non-torsion unit: kept.
+    assert(scratch.multiply(prime7, inverse_t));
+    assert(alpha.multiply(scratch, unit));
+    append(alpha);
+    assert(!skipped);
+    assert(context.relation_count() == 4);
+    assert(context.skipped_dependent_relation_count() == 1);
+
+    // t / (3 + t) = row_t - row_7 = -(row_7 - row_t), quotient 1: skipped.
+    assert(alpha.multiply(t, inverse_prime7));
+    append(alpha);
+    assert(skipped);
+    assert(context.relation_count() == 4);
+    assert(context.skipped_dependent_relation_count() == 2);
+
+    // A row that is no stored row plus or minus a single-prime row: kept.
+    assert(scratch.multiply(t, t));
+    assert(alpha.multiply(scratch, t));
+    append(alpha);
+    assert(!skipped);
+    assert(context.relation_count() == 5);
+
+    return 0;
+}
+
 // Under keep_nonduplicate a candidate generating the same ideal as a stored
 // generator is skipped before factoring: the skipped-dependent count and the
 // associate counter rise by one, no relation is appended, and an armed row
@@ -10120,6 +10218,7 @@ int main() {
     test_relation_sources_reset_with_factor_base();
     test_append_tracks_rank_and_skips_nonrefining_dependent_rows();
     test_keep_nonduplicate_skips_exact_repeat_only();
+    test_refill_pair_relation_skips_torsion_quotient_only();
     test_generator_associate_precheck_skips_associates();
     test_generator_associate_precheck_off_above_degree_cap();
     test_small_lll_torsion_orbit_skip_keeps_counters();

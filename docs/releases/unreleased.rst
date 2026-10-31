@@ -180,6 +180,40 @@ Changed
   the new attempt does not publish and the transaction falls back to the
   minimum-size base, with the same output as before: ``pure_x7_minus_3``
   by 17.4% and ``pure_x6_plus_5`` by 10.9%.
+- While the LLL relation route refills the relations of a context that
+  already has a presentation, on fields of degree at most 3, a relation
+  ``alpha`` whose exponent row is a stored row ``r_i`` plus or minus a stored
+  row ``r_g`` supported on one prime (``row = s r_i + e r_g``, ``s`` and ``e``
+  in ``{1, -1}``) is skipped when the unit
+  ``q = alpha alpha_i^(-s) alpha_g^(-e)`` is a root of unity, tested exactly
+  as ``q^w = 1`` with ``w`` from ``root_of_unity_order``.  Every
+  relation-kernel vector that uses such a row differs from one over the
+  stored rows by a multiple of the triple whose unit is ``q``, so the
+  relation lattice and the relation-kernel units modulo torsion are those of
+  the stored rows; a pair with a non-torsion quotient is kept, since it can
+  carry a unit the stored rows do not give (the measured rows hold 10 such
+  pairs).  The skip is counted in ``skipped_dependent_relation_count`` and
+  the test runs under the new profile label
+  ``class_group.append_relation_pair_check``.  Class groups, units, the
+  regulator midpoint, factor bases and the generation, certification and
+  proof records are identical on 183 ``grh`` rows (one row times out before
+  and after).  Eleven rows change bookkeeping fields only:
+  ``skipped_dependent_relation_count`` on 10 rows (``simplest_cubic_a12``
+  70 to 94, ``real_quadratic_d10000000005`` 1 to 12), ``relation_count``,
+  ``relation_kernel_unit_count`` and ``relation_sources.random_product`` on
+  5 rows (``simplest_cubic_a12`` 34 to 22 relations), and
+  ``unit_group.regulator_radius`` on 3 rows (smaller on
+  ``simplest_cubic_a1`` and ``simplest_cubic_a12``, larger on
+  ``simplest_cubic_a4``, 1.32e-38 to 2.35e-38).  Callgrind instruction counts
+  of the cold ``grh`` class/unit transaction over 43 small rows fall 4.32%
+  (6.2899e8 to 6.0180e8, the test's cost included): ``simplest_cubic_a12``
+  40.4%, ``simplest_cubic_a2`` 37.6%, ``cubic_x3_minus_2_proven`` 36.1% and
+  ``simplest_cubic_a10`` 28.7% fewer.  Eight rows take more:
+  ``simplest_cubic_a4`` 23.1%, ``simplest_cubic_a5`` 6.8%,
+  ``simplest_cubic_a1`` 5.1%, ``real_quadratic_5_proven`` 4.9%,
+  ``pure_x3_minus_6`` 2.9%, ``simplest_cubic_a8`` 1.8%, ``pure_x3_minus_7``
+  1.0% and ``real_quadratic_d100000005`` 0.7% more; the rest are within
+  0.5%.
 - The word-size kernel for ``x^e mod f`` (degree 2 to 12), which serves the
   Rabin root split of the ``proven`` stable scan and the batched root counts
   of the zeta Belabas-Friedman sums, now squares and folds with straight-line
