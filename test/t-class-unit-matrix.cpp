@@ -2826,7 +2826,8 @@ bool grh_class_unit_transaction(sflint::Fmpz& bound,
                                 slong unit_rank,
                                 const char* regulator,
                                 const silex::DiagnosticsContext* diagnostics =
-                                        nullptr) {
+                                        nullptr,
+                                slong* rank_neutral_left_out = nullptr) {
     namespace detail = silex::detail;
     FieldSetup setup = setup_from_coefficients(coefficients, degree);
     sflint::Fmpz factor_base_bound;
@@ -2866,6 +2867,10 @@ bool grh_class_unit_transaction(sflint::Fmpz& bound,
                              audit.policy.selected_factor_base_bound));
     images = detail::ClassGroupRelationSearchAccess::galois_image_relations(
             class_group);
+    if (rank_neutral_left_out != nullptr) {
+        *rank_neutral_left_out = detail::ClassGroupRelationSearchAccess::
+                uncapped_rank_neutral_relations(class_group);
+    }
     return true;
 }
 
@@ -2951,26 +2956,137 @@ int test_grh_small_field_galois_image_retry() {
     // x^4 - 7 (automorphisms x -> +-x; signature (2, 1)): the small base
     // lacks the prime of norm 9 above 3 (3 = P P' Q, N(Q) = 9), so it is not
     // stable under the automorphisms and the Galois-image step would add no
-    // image; the transaction does not retry.  Relations that do not raise
-    // the rank stay out of the relation budget, so the first attempt now
-    // reaches full unit rank and publishes on the small base (bound 25);
-    // before that it ran out of budget and fell back to the minimum-size
-    // bound 112.  Class group C2, regulator 14.229975145405511722395637833443108790...
+    // image.  With no relation left out of the relation budget (limit 0, the
+    // rule before rank-neutral relations were left out), the first attempt
+    // on the small base stalls below full unit rank; the transaction skips
+    // the retry, which would only repeat the first attempt, and falls back to
+    // the minimum-size bound 112.  With the default limit the first attempt
+    // reaches full unit rank and publishes on the small base (bound 25),
+    // also without a retry.  Class group C2, regulator
+    // 14.229975145405511722395637833443108790...
     // GP 2.17: bnf = bnfinit(x^4 - 7, 1); bnf.cyc; bnf.reg;
     // bnfcertify(bnf) (= 1); nfgaloisconj(x^4 - 7); idealprimedec(nf, 3).
     const slong pure_x4_minus_7[] = {-7, 0, 0, 0};
+    const char* x4_minus_7_regulator =
+            "14.229975145405511722395637833443108790 +/- 1e-35";
     retries = TestHookAccess::grh_small_field_galois_image_retries();
     images = -1;
-    if (!grh_class_unit_transaction(
-                bound, images, pure_x4_minus_7, 4, 2, 2,
-                "14.229975145405511722395637833443108790 +/- 1e-35") ||
-        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 25) ||
+    TestHookAccess::set_grh_small_field_rank_neutral_relation_limit_override(
+            0);
+    const bool stalled_ok = grh_class_unit_transaction(
+            bound, images, pure_x4_minus_7, 4, 2, 2, x4_minus_7_regulator);
+    TestHookAccess::set_grh_small_field_rank_neutral_relation_limit_override(
+            -1);
+    if (!stalled_ok ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 112) ||
         images != 0 ||
         TestHookAccess::grh_small_field_galois_image_retries() != retries ||
         TestHookAccess::grh_small_field_early_rank_stalls() !=
                 early_stalls) {
         std::cerr << "grh small-field Galois-image retry: x^4 - 7 retried "
                      "on a base not stable under its automorphisms\n";
+        return 1;
+    }
+    images = -1;
+    if (!grh_class_unit_transaction(bound, images, pure_x4_minus_7, 4, 2, 2,
+                                    x4_minus_7_regulator) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 25) ||
+        images != 0 ||
+        TestHookAccess::grh_small_field_galois_image_retries() != retries ||
+        TestHookAccess::grh_small_field_early_rank_stalls() !=
+                early_stalls) {
+        std::cerr << "grh small-field Galois-image retry: x^4 - 7 not "
+                     "published on the small base without a retry\n";
+        return 1;
+    }
+    return 0;
+}
+
+// The grh small-field attempt's limit on rank-neutral relations left out of
+// its relation budget (grh_small_field_rank_neutral_relation_limit,
+// ClassGroupRelationSearchAccess::note_uncapped_rank_neutral_relation).  The
+// limit is twice the budget, zero for a nonpositive budget and WORD_MAX when
+// twice the budget overflows; a context leaves out no relation past its
+// limit.  On x^8 - 2 (budget 39, so limit 78; see
+// test_grh_small_field_budget_skips_rank_neutral_relations) the attempt
+// leaves out fewer relations than the limit and publishes on the small base,
+// bound 49.  With the limit forced to 5 it leaves out exactly 5, so the
+// later rank-neutral relations count toward the budget again, and it still
+// publishes on bound 49; with the limit forced to 1 the budget runs out
+// below full rank and the transaction falls back to the minimum-size bound
+// 100, as it did when every relation counted.  Trivial class group, unit
+// rank 4, regulator 49.17218820648522678837446370955154812...
+// GP 2.17: bnf = bnfinit(x^8 - 2, 1); bnf.cyc; bnf.reg.
+int test_grh_small_field_rank_neutral_relation_limit() {
+    namespace detail = silex::detail;
+    using detail::TestHookAccess;
+    using Access = detail::ClassGroupRelationSearchAccess;
+    if (detail::grh_small_field_rank_neutral_relation_limit(-1) != 0 ||
+        detail::grh_small_field_rank_neutral_relation_limit(0) != 0 ||
+        detail::grh_small_field_rank_neutral_relation_limit(1) != 2 ||
+        detail::grh_small_field_rank_neutral_relation_limit(39) != 78 ||
+        detail::grh_small_field_rank_neutral_relation_limit(WORD_MAX / 2) !=
+                2 * (WORD_MAX / 2) ||
+        detail::grh_small_field_rank_neutral_relation_limit(
+                WORD_MAX / 2 + 1) != WORD_MAX ||
+        detail::grh_small_field_rank_neutral_relation_limit(WORD_MAX) !=
+                WORD_MAX) {
+        std::cerr << "grh small-field rank-neutral limit: unexpected limit "
+                     "of a budget\n";
+        return 1;
+    }
+    silex::ClassGroupContext context;
+    if (Access::note_uncapped_rank_neutral_relation(context) ||
+        Access::uncapped_rank_neutral_relations(context) != 0 ||
+        !Access::set_rank_neutral_relation_limit(context, 0) ||
+        Access::note_uncapped_rank_neutral_relation(context) ||
+        !Access::set_rank_neutral_relation_limit(context, 1) ||
+        !Access::note_uncapped_rank_neutral_relation(context) ||
+        Access::note_uncapped_rank_neutral_relation(context) ||
+        Access::uncapped_rank_neutral_relations(context) != 1 ||
+        Access::capped_relation_count(context) != 0) {
+        std::cerr << "grh small-field rank-neutral limit: a context left "
+                     "out a relation past its limit\n";
+        return 1;
+    }
+
+    const slong pure_x8_minus_2[] = {-2, 0, 0, 0, 0, 0, 0, 0};
+    const char* regulator =
+            "49.172188206485226788374463709551548122 +/- 1e-35";
+    sflint::Fmpz bound;
+    slong images = -1;
+    slong left_out = -1;
+    if (!grh_class_unit_transaction(bound, images, pure_x8_minus_2, 8, 1, 4,
+                                    regulator, nullptr, &left_out) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 49) ||
+        left_out <= 5 || left_out > 78) {
+        std::cerr << "grh small-field rank-neutral limit: x^8 - 2 default "
+                     "limit changed\n";
+        return 1;
+    }
+    TestHookAccess::set_grh_small_field_rank_neutral_relation_limit_override(
+            5);
+    left_out = -1;
+    const bool five_ok = grh_class_unit_transaction(
+            bound, images, pure_x8_minus_2, 8, 1, 4, regulator, nullptr,
+            &left_out);
+    TestHookAccess::set_grh_small_field_rank_neutral_relation_limit_override(
+            -1);
+    if (!five_ok || !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 49) ||
+        left_out != 5) {
+        std::cerr << "grh small-field rank-neutral limit: x^8 - 2 with limit "
+                     "5 did not leave out exactly 5 relations\n";
+        return 1;
+    }
+    TestHookAccess::set_grh_small_field_rank_neutral_relation_limit_override(
+            1);
+    const bool one_ok = grh_class_unit_transaction(
+            bound, images, pure_x8_minus_2, 8, 1, 4, regulator);
+    TestHookAccess::set_grh_small_field_rank_neutral_relation_limit_override(
+            -1);
+    if (!one_ok || !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 100)) {
+        std::cerr << "grh small-field rank-neutral limit: x^8 - 2 with limit "
+                     "1 did not fall back to the minimum-size base\n";
         return 1;
     }
     return 0;
@@ -4075,6 +4191,7 @@ int main() {
     status |= test_grh_small_field_budget_skips_rank_neutral_relations();
     status |= test_grh_small_field_saturation_publishes_small_base();
     status |= test_grh_small_field_galois_image_retry();
+    status |= test_grh_small_field_rank_neutral_relation_limit();
     status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_real_quadratic_h_gt_one_proven_saturation();
     status |= test_quintic_disc11119_proven_prepass_route();

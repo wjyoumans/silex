@@ -220,8 +220,21 @@ public:
                 1, std::memory_order_relaxed);
     }
 
+    // run_class_unit_attempt (class_unit_transaction.cpp): when nonnegative,
+    // the grh small-field attempt's limit on relations left out of its
+    // relation budget, in place of
+    // grh_small_field_rank_neutral_relation_limit; negative, the default, no
+    // override.  Read once per attempt.
+    static slong grh_small_field_rank_neutral_relation_limit_override()
+            noexcept {
+        return grh_small_field_rank_neutral_relation_limit_override_.load(
+                std::memory_order_relaxed);
+    }
+
 private:
     friend class TestHookAccess;
+    inline static std::atomic<slong>
+            grh_small_field_rank_neutral_relation_limit_override_{-1};
     inline static std::atomic<unsigned long> word_quotient_log_walk_calls_{0};
     inline static std::atomic<unsigned long>
             word_quotient_log_baby_giant_calls_{0};

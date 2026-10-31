@@ -377,6 +377,17 @@ public:
         return ComputeTestSeams::grh_small_field_galois_image_retries_.load(
                 std::memory_order_relaxed);
     }
+    // While nonnegative, every grh small-field attempt may leave at most
+    // `limit` rank-neutral relations out of its relation budget, in place of
+    // grh_small_field_rank_neutral_relation_limit of that budget; -1 restores
+    // that limit.  Skips no invariant: any nonnegative limit keeps the
+    // attempt's relations bounded, and 0 is the rule before relations were
+    // left out.
+    static void set_grh_small_field_rank_neutral_relation_limit_override(
+            slong limit) noexcept {
+        ComputeTestSeams::grh_small_field_rank_neutral_relation_limit_override_
+                .store(limit, std::memory_order_relaxed);
+    }
     // The grh small-field first attempts stopped as rank-stalled after the
     // unit-extraction limit (grh_small_field_early_rank_stall) since the
     // process started.  Read-only.

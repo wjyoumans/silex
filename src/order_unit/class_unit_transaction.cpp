@@ -702,9 +702,13 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
             audit, relation_factor_base_plan, {}, {}, false};
     transaction_context.grh_small_field_attempt = grh_small_field_attempt;
     if (grh_small_field_attempt) {
+        const slong limit_override = ComputeTestSeams::
+                grh_small_field_rank_neutral_relation_limit_override();
         transaction_context.grh_small_field_rank_neutral_relation_limit =
-                grh_small_field_rank_neutral_relation_limit(
-                        options.max_relations);
+                limit_override >= 0
+                ? limit_override
+                : grh_small_field_rank_neutral_relation_limit(
+                          options.max_relations);
     }
     transaction_context.grh_small_field_galois_images = galois_images;
     if (stall != nullptr) {
