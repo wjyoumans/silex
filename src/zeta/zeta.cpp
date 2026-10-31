@@ -2831,10 +2831,15 @@ bool factor_base_bound_bdf_right_side(
                       kFactorBaseBoundPrecision);
     flint::arb_div_ui(pi_squared, pi_squared, UWORD(2),
                       kFactorBaseBoundPrecision);
-    ::arb_const_catalan(catalan.raw(), kFactorBaseBoundPrecision);
-    flint::arb_mul_ui(catalan, catalan,
-                      static_cast<ulong>(4 * real_places),
-                      kFactorBaseBoundPrecision);
+    // The real-place term 4 r1 G (G Catalan's constant).  With r1 = 0 it is
+    // an exact zero, the value `catalan` already holds, so G is not
+    // evaluated.
+    if (real_places != 0) {
+        ::arb_const_catalan(catalan.raw(), kFactorBaseBoundPrecision);
+        flint::arb_mul_ui(catalan, catalan,
+                          static_cast<ulong>(4 * real_places),
+                          kFactorBaseBoundPrecision);
+    }
     flint::arb_add(archimedean, pi_squared, catalan,
                    kFactorBaseBoundPrecision);
     flint::arb_div(archimedean, archimedean, log_cutoff,
