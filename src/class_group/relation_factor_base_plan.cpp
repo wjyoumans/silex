@@ -5,11 +5,18 @@
 #include <silex/flint/fmpq.hpp>
 #include <silex/flint/fmpz_mod_poly.hpp>
 #include <silex/flint/fmpz_mod_poly_factor.hpp>
+#include <silex/flint/fmpz_poly.hpp>
+#include <silex/flint/nmod_poly.hpp>
+#include <silex/flint/nmod_poly_factor.hpp>
 #include <silex/ideal_factorization.hpp>
 #include <silex/signature.hpp>
 
 #include "../factor_base/factor_base_internal.hpp"
 
+#include <flint/fmpq_poly.h>
+#include <flint/fmpz_poly.h>
+#include <flint/nmod_poly.h>
+#include <flint/nmod_poly_factor.h>
 #include <flint/ulong_extras.h>
 
 #include <algorithm>
@@ -104,28 +111,17 @@ void sort_residue_degree_groups(
               });
 }
 
-bool prime_degree_groups_from_nonindex_polynomial(
-        std::vector<ResidueDegreeGroup>& groups,
-        const Order& order,
-        flint::FmpzConstRef rational_prime,
-        flint::FmpzConstRef equation_order_index) noexcept {
-    groups.clear();
-    const NumberField* field = order.parent();
-    const nf_struct* raw_field =
-            field == nullptr ? nullptr : field->raw_flint_field();
-    if (raw_field == nullptr || !order.is_maximal() ||
-        !defining_polynomial_is_monic_integral(raw_field->pol) ||
-        fmpz_divisible(equation_order_index.raw(),
-                       rational_prime.raw()) != 0) {
-        return false;
-    }
-
-    // This fast path needs only residue degrees and multiplicities, so it
-    // factors the defining polynomial modulo the non-index prime directly.
+// Generic route of prime_degree_groups_from_nonindex_polynomial: the
+// distinct monic irreducible factors of `polynomial` modulo p from
+// fmpz_mod_poly_factor, one group entry per distinct factor (the
+// multiplicity of a factor is its ramification index, not a separate prime).
+bool nonindex_groups_generic(std::vector<ResidueDegreeGroup>& groups,
+                             const fmpq_poly_t polynomial,
+                             flint::FmpzConstRef rational_prime) noexcept {
     flint::FmpzModCtx ctx(rational_prime.raw());
     flint::FmpzModPoly reduced(ctx);
     flint::FmpzModPolyFactor factorization(ctx);
-    reduce_defining_polynomial(reduced, raw_field->pol, ctx);
+    reduce_defining_polynomial(reduced, polynomial, ctx);
     fmpz_mod_poly_factor(factorization.raw(), reduced.raw(), ctx.raw());
     const slong num_factors = factorization.raw()->num;
     if (num_factors <= 0) {
@@ -141,6 +137,125 @@ bool prime_degree_groups_from_nonindex_polynomial(
             return false;
         }
     }
+    return true;
+}
+
+// Word-size route of prime_degree_groups_from_nonindex_polynomial: the
+// same groups as nonindex_groups_generic, from FLINT's nmod_poly
+// square-free and distinct-degree factorizations, without splitting the
+// distinct-degree parts into irreducible factors.
+//
+// nmod_poly_factor_distinct_deg requires a monic squarefree input.  Here f
+// is monic, so f mod p is monic, but p not dividing the equation-order
+// index [O_K : Z[theta]] does not make f mod p squarefree: disc(f) =
+// [O_K : Z[theta]]^2 disc(K) (Cohen, GTM 138, Proposition 4.4.4), so f mod
+// p is squarefree exactly when p does not divide disc(f), and a ramified
+// prime p that does not divide the index gives f mod p = prod g_i^(e_i)
+// with some e_i > 1 (Dedekind-Kummer, Cohen, GTM 138, Theorem 4.8.13; for
+// example x^2 + 1 modulo 2).  So f mod p is first split by
+// nmod_poly_factor_squarefree into squarefree parts h_k, h_k the product of
+// the g_i with e_i = k; each part is monic and squarefree, and its
+// distinct-degree factorization gives the degrees of its g_i.  Each g_i
+// lies in exactly one part, so this is one group entry per distinct
+// irreducible factor, as the generic route gives (the square-free and
+// distinct-degree stages of polynomial factorization over F_p, Cohen,
+// GTM 138, Section 3.4, without the final equal-degree splitting).
+bool nonindex_groups_word_size(std::vector<ResidueDegreeGroup>& groups,
+                               const fmpq_poly_t polynomial,
+                               ulong rational_prime) noexcept {
+    const slong degree = fmpq_poly_degree(polynomial);
+    flint::NmodPoly reduced(rational_prime);
+    flint::Fmpz coeff;
+    for (slong i = 0; i <= degree; ++i) {
+        fmpq_poly_get_coeff_fmpz(coeff.raw(), polynomial, i);
+        nmod_poly_set_coeff_ui(reduced.raw(), i,
+                               fmpz_fdiv_ui(coeff.raw(), rational_prime));
+    }
+    if (nmod_poly_degree(reduced.raw()) != degree || degree < 1) {
+        return false;
+    }
+
+    flint::NmodPolyFactor squarefree_parts;
+    nmod_poly_factor_squarefree(squarefree_parts.raw(), reduced.raw());
+    const slong num_parts = squarefree_parts.raw()->num;
+    if (num_parts <= 0) {
+        return false;
+    }
+    std::vector<slong> part_degrees(static_cast<std::size_t>(degree) + 1);
+    slong* part_degree_data = part_degrees.data();
+    slong total_degree = 0;
+    for (slong k = 0; k < num_parts; ++k) {
+        nmod_poly_struct* part = squarefree_parts.raw()->p + k;
+        const slong exponent = squarefree_parts.raw()->exp[k];
+        const slong part_degree = nmod_poly_degree(part);
+        if (part_degree < 1 || exponent < 1) {
+            return false;
+        }
+        total_degree += exponent * part_degree;
+        nmod_poly_make_monic(part, part);
+        flint::NmodPolyFactor distinct_degree;
+        nmod_poly_factor_distinct_deg(distinct_degree.raw(), part,
+                                      &part_degree_data);
+        const slong num_blocks = distinct_degree.raw()->num;
+        if (num_blocks <= 0) {
+            return false;
+        }
+        for (slong i = 0; i < num_blocks; ++i) {
+            const slong residue_degree =
+                    part_degrees[static_cast<std::size_t>(i)];
+            const slong block_degree =
+                    nmod_poly_degree(distinct_degree.raw()->p + i);
+            if (residue_degree <= 0 || block_degree < residue_degree ||
+                block_degree % residue_degree != 0) {
+                return false;
+            }
+            for (slong c = 0; c < block_degree / residue_degree; ++c) {
+                if (!push_residue_degree_group(groups, residue_degree)) {
+                    return false;
+                }
+            }
+        }
+    }
+    return total_degree == degree;
+}
+
+bool prime_degree_groups_from_nonindex_polynomial(
+        std::vector<ResidueDegreeGroup>& groups,
+        const Order& order,
+        flint::FmpzConstRef rational_prime,
+        flint::FmpzConstRef equation_order_index,
+        NonindexResidueDegreeRoute route) noexcept {
+    groups.clear();
+    const NumberField* field = order.parent();
+    const nf_struct* raw_field =
+            field == nullptr ? nullptr : field->raw_flint_field();
+    if (raw_field == nullptr || !order.is_maximal() ||
+        !defining_polynomial_is_monic_integral(raw_field->pol) ||
+        fmpz_divisible(equation_order_index.raw(),
+                       rational_prime.raw()) != 0) {
+        return false;
+    }
+
+    // This fast path needs only residue degrees and multiplicities, so it
+    // factors the defining polynomial modulo the non-index prime directly
+    // (Dedekind-Kummer, Cohen, GTM 138, Theorem 4.8.13).
+    const bool word_size = fmpz_sgn(rational_prime.raw()) > 0 &&
+                           fmpz_abs_fits_ui(rational_prime.raw()) != 0;
+    const bool use_word_size =
+            route == NonindexResidueDegreeRoute::word_size ||
+            (route == NonindexResidueDegreeRoute::automatic && word_size);
+    bool ok = false;
+    if (use_word_size) {
+        ok = word_size && nonindex_groups_word_size(
+                                  groups, raw_field->pol,
+                                  fmpz_get_ui(rational_prime.raw()));
+    } else {
+        ok = nonindex_groups_generic(groups, raw_field->pol, rational_prime);
+    }
+    if (!ok) {
+        groups.clear();
+        return false;
+    }
     sort_residue_degree_groups(groups);
     return true;
 }
@@ -151,7 +266,8 @@ bool prime_degree_groups(
         flint::FmpzConstRef rational_prime,
         flint::FmpzConstRef equation_order_index) noexcept {
     if (prime_degree_groups_from_nonindex_polynomial(
-                groups, order, rational_prime, equation_order_index)) {
+                groups, order, rational_prime, equation_order_index,
+                NonindexResidueDegreeRoute::automatic)) {
         return true;
     }
 
@@ -299,17 +415,29 @@ bool append_next_prime_degree_cache(
     return true;
 }
 
+// The index [O_K : Z[theta]] of the equation order in a maximal `order` by
+// Order::equation_order and order_index (the route
+// equation_order_index_for_prime_degrees falls back to); false when either
+// is unavailable.
+bool equation_order_index_by_order_index(flint::Fmpz& out,
+                                         const Order& order) noexcept {
+    if (!order.is_maximal() || order.parent() == nullptr) {
+        return false;
+    }
+    Order equation = Order::equation_order(*order.parent());
+    return equation.is_defined() &&
+           order_index(flint::FmpzRef(out), equation, order);
+}
+
 // Records the index of the equation order in a maximal `order`, which lets
 // prime_degree_groups factor the defining polynomial directly at the primes
 // not dividing it.  Left zero (every prime decomposed) when unavailable.
 void set_prime_degree_cache_index(PrimeDegreeCache& cache,
                                   const Order& order) noexcept {
-    if (order.is_maximal() && order.parent() != nullptr) {
-        Order equation = Order::equation_order(*order.parent());
-        if (equation.is_defined()) {
-            (void) order_index(flint::FmpzRef(cache.equation_order_index),
-                               equation, order);
-        }
+    flint::Fmpz index;
+    if (equation_order_index_for_prime_degrees(index, order)) {
+        flint::fmpz_set(flint::FmpzRef(cache.equation_order_index),
+                        flint::FmpzConstRef(index));
     }
 }
 
@@ -1207,6 +1335,84 @@ bool nth_ideal_bound(flint::Fmpz& out,
     prime_cache.seed = seed;
     set_prime_degree_cache_index(prime_cache, order);
     return nth_ideal_lower_bound(out, order, prime_cache, diagnostics);
+}
+
+bool equation_order_index_from_discriminant_values(
+        flint::Fmpz& out,
+        flint::FmpzConstRef polynomial_discriminant,
+        flint::FmpzConstRef field_discriminant) noexcept {
+    if (fmpz_is_zero(field_discriminant.raw()) != 0) {
+        return false;
+    }
+    flint::Fmpz quotient;
+    flint::Fmpz remainder;
+    fmpz_tdiv_qr(quotient.raw(), remainder.raw(),
+                 polynomial_discriminant.raw(), field_discriminant.raw());
+    if (fmpz_is_zero(remainder.raw()) == 0 || fmpz_sgn(quotient.raw()) <= 0) {
+        return false;
+    }
+    flint::Fmpz root;
+    fmpz_sqrtrem(root.raw(), remainder.raw(), quotient.raw());
+    if (fmpz_is_zero(remainder.raw()) == 0) {
+        return false;
+    }
+    fmpz_swap(out.raw(), root.raw());
+    return true;
+}
+
+bool equation_order_index_from_discriminants(flint::Fmpz& out,
+                                             const Order& order) noexcept {
+    if (!order.is_maximal() || order.parent() == nullptr) {
+        return false;
+    }
+    const nf_struct* raw_field = order.parent()->raw_flint_field();
+    if (raw_field == nullptr ||
+        !defining_polynomial_is_monic_integral(raw_field->pol)) {
+        return false;
+    }
+    flint::Fmpz field_discriminant;
+    if (!order.discriminant(flint::FmpzRef(field_discriminant))) {
+        return false;
+    }
+    flint::FmpzPoly polynomial;
+    fmpq_poly_get_numerator(polynomial.raw(), raw_field->pol);
+    flint::Fmpz polynomial_discriminant;
+    fmpz_poly_discriminant(polynomial_discriminant.raw(), polynomial.raw());
+    return equation_order_index_from_discriminant_values(
+            out, flint::FmpzConstRef(polynomial_discriminant),
+            flint::FmpzConstRef(field_discriminant));
+}
+
+bool equation_order_index_for_prime_degrees(flint::Fmpz& out,
+                                            const Order& order) noexcept {
+    if (equation_order_index_from_discriminants(out, order)) {
+#ifndef NDEBUG
+        flint::Fmpz checked;
+        assert(!equation_order_index_by_order_index(checked, order) ||
+               fmpz_equal(checked.raw(), out.raw()) != 0);
+#endif
+        return true;
+    }
+    return equation_order_index_by_order_index(out, order);
+}
+
+bool nonindex_prime_residue_degrees(
+        std::vector<slong>& out,
+        const Order& order,
+        flint::FmpzConstRef rational_prime,
+        flint::FmpzConstRef equation_order_index,
+        NonindexResidueDegreeRoute route) noexcept {
+    out.clear();
+    std::vector<ResidueDegreeGroup> groups;
+    if (!prime_degree_groups_from_nonindex_polynomial(
+                groups, order, rational_prime, equation_order_index, route)) {
+        return false;
+    }
+    for (const ResidueDegreeGroup& group : groups) {
+        out.insert(out.end(), static_cast<std::size_t>(group.count),
+                   group.residue_degree);
+    }
+    return true;
 }
 
 }  // namespace relation_search

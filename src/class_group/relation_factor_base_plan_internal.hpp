@@ -4,6 +4,7 @@
 #include <silex/order.hpp>
 
 #include <atomic>
+#include <vector>
 
 #include "../zeta/zeta_internal.hpp"
 
@@ -87,6 +88,51 @@ bool nth_ideal_bound(flint::Fmpz& out,
                      const Order& order,
                      const DiagnosticsContext* diagnostics = nullptr,
                      const PrimeDecompositionCache* seed = nullptr) noexcept;
+
+// The index [O_K : Z[theta]] of the equation order of a maximal `order`
+// whose field has a monic integral defining polynomial f, from
+// disc(f) = [O_K : Z[theta]]^2 disc(O_K) (Cohen, GTM 138, Proposition
+// 4.4.4).  False, with `out` unchanged, when `order` is not maximal, f is
+// not monic integral, disc(O_K) is unavailable or zero, or the quotient
+// disc(f) / disc(O_K) is not a positive exact square
+// (equation_order_index_from_discriminant_values).
+bool equation_order_index_from_discriminants(flint::Fmpz& out,
+                                             const Order& order) noexcept;
+
+// The square root of polynomial_discriminant / field_discriminant when that
+// quotient is exact, positive and a perfect square; false, with `out`
+// unchanged, otherwise (including a zero field_discriminant).
+bool equation_order_index_from_discriminant_values(
+        flint::Fmpz& out,
+        flint::FmpzConstRef polynomial_discriminant,
+        flint::FmpzConstRef field_discriminant) noexcept;
+
+// The equation-order index the prime-degree cache of nth_ideal_bound and
+// the proven factor-base plan uses: equation_order_index_from_discriminants
+// when it applies (checked against order_index by a debug assertion),
+// otherwise order_index of Order::equation_order in `order`.  False when
+// neither is available; the cache then decomposes every prime.
+bool equation_order_index_for_prime_degrees(flint::Fmpz& out,
+                                            const Order& order) noexcept;
+
+// Route of nonindex_prime_residue_degrees: `automatic` is the production
+// choice (word_size when p fits a word, otherwise generic); `word_size`
+// is FLINT nmod_poly square-free and distinct-degree factorization (false
+// when p does not fit a word); `generic` is fmpz_mod_poly_factor.
+enum class NonindexResidueDegreeRoute { automatic, word_size, generic };
+
+// The residue degrees, ascending with multiplicity, of the prime ideals
+// above a prime p not dividing `equation_order_index` in a maximal `order`
+// with a monic integral defining polynomial f, from the factorization of
+// f modulo p (Dedekind-Kummer, Cohen, GTM 138, Theorem 4.8.13).  False,
+// with `out` empty, when the route does not apply.  For tests comparing
+// the routes.
+bool nonindex_prime_residue_degrees(
+        std::vector<slong>& out,
+        const Order& order,
+        flint::FmpzConstRef rational_prime,
+        flint::FmpzConstRef equation_order_index,
+        NonindexResidueDegreeRoute route) noexcept;
 
 }  // namespace relation_search
 

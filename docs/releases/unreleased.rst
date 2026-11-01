@@ -145,6 +145,26 @@ Added
 
 Changed
 -------
+- The residue-degree table behind ``nthideal(N)`` (the ``grh`` small-field
+  base bound and the ``proven`` factor-base plan) is built with less work.
+  At a word-size prime ``p`` not dividing the equation-order index it reads
+  the residue degrees from FLINT's ``nmod_poly`` square-free and
+  distinct-degree factorizations of the defining polynomial modulo ``p``
+  instead of a full ``fmpz_mod_poly_factor``; the square-free step keeps a
+  ramified prime that does not divide the index correct (Dedekind--Kummer,
+  Cohen, GTM 138, Theorem 4.8.13).  The equation-order index itself is
+  read from ``disc(f) = [O_K : Z[theta]]^2 disc(O_K)`` (Cohen, GTM 138,
+  Proposition 4.4.4) for a monic integral defining polynomial ``f``,
+  instead of building the equation order; ``order_index`` remains the
+  route otherwise.  Outputs are identical on the 184 ``grh`` corpus and
+  fixture rows (timing and profile fields aside).  Callgrind instruction
+  counts of the class/unit transaction, ``grh`` mode, cold (instruction
+  counts, not timing): degree 9 to 12 (20 rows) 2.2328e9 to 2.1698e9
+  (-2.82%), degree 13 to 20 (22 rows) 4.4211e9 to 4.1488e9 (-6.16%),
+  degree 6 to 8 -2.71%, degree 4 to 5 -1.43%, degree 1 to 3 -0.12%, all
+  184 rows -1.43%; for example ``cyclotomic_19_phi18`` 21.4% fewer.  33
+  rows count more instructions, by at most 367 each (at most 0.04%, on
+  ``degree_one_proven``).
 - The ``proven`` honesty witness search forms the T2 setup of each degree-2
   witness ideal with exact integer arithmetic (the integral trace-form Gram
   of the HNF basis, Gauss reduced) instead of Arb rows, LLL and double rows.

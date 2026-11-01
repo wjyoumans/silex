@@ -8,13 +8,21 @@
 #include <silex/class_group.hpp>
 #include <silex/diagnostics.hpp>
 #include <silex/factor_base.hpp>
+#include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/order.hpp>
+#include <silex/prime_ideal.hpp>
 
+#include <flint/fmpq_poly.h>
+#include <flint/ulong_extras.h>
+
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstring>
+#include <initializer_list>
+#include <vector>
 
 namespace {
 namespace sflint = silex::flint;
@@ -85,6 +93,235 @@ FieldSetup quintic_discriminant_negative_401370255() noexcept {
     assert(setup.maximal_order.maximal_order(equation_order));
     assert(setup.maximal_order.is_maximal());
     return setup;
+}
+
+// A field defined by the integer polynomial with coefficients `coeffs`
+// (constant term first), with its maximal order.
+FieldSetup monic_field(std::initializer_list<slong> coeffs) noexcept {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_zero(polynomial);
+    slong i = 0;
+    for (const slong c : coeffs) {
+        sflint::fmpq_poly_set_coeff_si(polynomial, i++, c);
+    }
+    FieldSetup setup;
+    setup.field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    const silex::Order equation_order =
+            silex::test::equation_order(setup.field);
+    setup.maximal_order = silex::Order(setup.field);
+    assert(setup.maximal_order.maximal_order(equation_order));
+    assert(setup.maximal_order.is_maximal());
+    return setup;
+}
+
+// order_index of the equation order in `order`, the route the
+// prime-degree cache used before the discriminant shortcut.
+bool reference_equation_order_index(sflint::Fmpz& out,
+                                    const silex::Order& order) noexcept {
+    const silex::Order equation =
+            silex::Order::equation_order(*order.parent());
+    return equation.is_defined() &&
+           silex::order_index(sflint::FmpzRef(out), equation, order);
+}
+
+// The prime-degree cache's equation-order index from
+// disc(f) = [O_K : Z[theta]]^2 disc(O_K) equals order_index on fields with
+// index 1 and greater than 1, and the arithmetic falls back on an inexact,
+// non-positive or non-square quotient and on a zero field discriminant.
+int test_equation_order_index_from_discriminants() {
+    namespace rs = silex::detail::relation_search;
+    struct Case {
+        FieldSetup setup;
+        slong expected_index;
+    };
+    const Case cases[] = {
+            {monic_field({1, 0, 1}), 1},           // x^2 + 1
+            {monic_field({-5, 0, 1}), 2},          // x^2 - 5
+            {monic_field({3, 0, 1}), 2},           // x^2 + 3
+            {monic_field({-45, 0, 1}), 6},         // x^2 - 45
+            {monic_field({-10, 0, 0, 1}), 3},      // x^3 - 10
+            {monic_field({-2, 0, 0, 1}), 1},       // x^3 - 2
+            {monic_field({-5, 0, 0, 0, 1}), 0},    // x^4 - 5
+            {monic_field({1, 0, 0, 0, 0, 0, 0, 0, 1}), 1},  // x^8 + 1
+            {quintic_discriminant_negative_401370255(), 0},
+            {degree_one(), 1},
+    };
+    for (const Case& c : cases) {
+        const silex::Order& order = c.setup.maximal_order;
+        sflint::Fmpz expected;
+        assert(reference_equation_order_index(expected, order));
+        if (c.expected_index > 0) {
+            assert(sflint::fmpz_equal_si(expected, c.expected_index));
+        }
+        sflint::Fmpz shortcut;
+        assert(rs::equation_order_index_from_discriminants(shortcut, order));
+        assert(sflint::fmpz_equal(sflint::FmpzConstRef(shortcut),
+                                  sflint::FmpzConstRef(expected)));
+        sflint::Fmpz used;
+        assert(rs::equation_order_index_for_prime_degrees(used, order));
+        assert(sflint::fmpz_equal(sflint::FmpzConstRef(used),
+                                  sflint::FmpzConstRef(expected)));
+    }
+
+    // x^4 - 5 has index greater than 1 (it contains (1 + theta^2) / 2).
+    sflint::Fmpz quartic_index;
+    assert(reference_equation_order_index(quartic_index,
+                                          cases[6].setup.maximal_order));
+    assert(fmpz_cmp_ui(quartic_index.raw(), 1) > 0);
+
+    struct Values {
+        slong polynomial_discriminant;
+        slong field_discriminant;
+        slong expected;  // 0: falls back
+    };
+    const Values values[] = {
+            {180, 5, 6},        {-2700, -300, 3}, {-4, -4, 1},
+            {12, 1, 0},         {7, 2, 0},        {-4, 1, 0},
+            {0, 5, 0},          {5, 0, 0},        {45, 5, 3},
+            {20, 5, 2},         {50, 5, 0},
+    };
+    for (const Values& v : values) {
+        sflint::Fmpz polynomial_discriminant;
+        sflint::Fmpz field_discriminant;
+        sflint::fmpz_set_si(sflint::FmpzRef(polynomial_discriminant),
+                            v.polynomial_discriminant);
+        sflint::fmpz_set_si(sflint::FmpzRef(field_discriminant),
+                            v.field_discriminant);
+        sflint::Fmpz out;
+        sflint::fmpz_set_si(sflint::FmpzRef(out), -17);
+        const bool ok = rs::equation_order_index_from_discriminant_values(
+                out, sflint::FmpzConstRef(polynomial_discriminant),
+                sflint::FmpzConstRef(field_discriminant));
+        assert(ok == (v.expected != 0));
+        assert(sflint::fmpz_equal_si(out, ok ? v.expected : -17));
+    }
+    return 0;
+}
+
+// On a non-monic or non-integral defining polynomial the discriminant
+// shortcut does not apply, and the prime-degree cache index is what
+// order_index of the equation order gives (or unavailable with it).
+int test_equation_order_index_fallback_on_nonmonic_polynomial() {
+    namespace rs = silex::detail::relation_search;
+    // 2 x^2 - 1 and x^2 - 1/2 both define Q(sqrt 2) with theta = 1/sqrt 2.
+    for (const bool integral : {true, false}) {
+        sflint::FmpqPoly polynomial;
+        sflint::fmpq_poly_zero(polynomial);
+        if (integral) {
+            sflint::fmpq_poly_set_coeff_si(polynomial, 2, 2);
+            sflint::fmpq_poly_set_coeff_si(polynomial, 0, -1);
+        } else {
+            sflint::fmpq_poly_set_coeff_si(polynomial, 2, 2);
+            sflint::fmpq_poly_set_coeff_si(polynomial, 0, -1);
+            fmpq_poly_scalar_div_si(polynomial.raw(), polynomial.raw(), 2);
+        }
+        const silex::NumberField field = silex::test::field_by_polynomial(
+                sflint::FmpqPolyConstRef(polynomial));
+        // Z[2 theta] = Z[sqrt 2], with basis 1, 2 theta.
+        sflint::FmpqMat basis(2, 2);
+        fmpq_set_si(fmpq_mat_entry(basis.raw(), 0, 0), 1, 1);
+        fmpq_set_si(fmpq_mat_entry(basis.raw(), 1, 1), 2, 1);
+        const silex::Order input = silex::Order::from_basis(
+                field, sflint::FmpqMatConstRef(basis));
+        assert(input.is_defined());
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(input));
+        assert(maximal.is_maximal());
+
+        sflint::Fmpz shortcut;
+        sflint::fmpz_set_si(sflint::FmpzRef(shortcut), -17);
+        assert(!rs::equation_order_index_from_discriminants(shortcut,
+                                                            maximal));
+        assert(sflint::fmpz_equal_si(shortcut, -17));
+        sflint::Fmpz expected;
+        const bool expected_ok =
+                reference_equation_order_index(expected, maximal);
+        sflint::Fmpz used;
+        const bool used_ok =
+                rs::equation_order_index_for_prime_degrees(used, maximal);
+        assert(used_ok == expected_ok);
+        assert(!used_ok || sflint::fmpz_equal(sflint::FmpzConstRef(used),
+                                              sflint::FmpzConstRef(expected)));
+        // The defining-polynomial residue-degree route does not apply.
+        std::vector<slong> degrees;
+        sflint::Fmpz p;
+        sflint::fmpz_set_si(sflint::FmpzRef(p), 7);
+        sflint::Fmpz one;
+        sflint::fmpz_set_si(sflint::FmpzRef(one), 1);
+        assert(!rs::nonindex_prime_residue_degrees(
+                degrees, maximal, sflint::FmpzConstRef(p),
+                sflint::FmpzConstRef(one),
+                rs::NonindexResidueDegreeRoute::automatic));
+        assert(degrees.empty());
+    }
+    return 0;
+}
+
+// The word-size route (nmod_poly square-free and distinct-degree
+// factorization) gives the residue degrees the generic route
+// (fmpz_mod_poly_factor) and decompose_prime give at every prime not
+// dividing the equation-order index, ramified primes included (x^2 + 1 and
+// x^8 + 1 at 2, x^2 - 5 and x^4 - 5 at 5), where f modulo p is not
+// squarefree; and neither route applies at a prime dividing the index.
+int test_nonindex_residue_degree_routes_agree() {
+    namespace rs = silex::detail::relation_search;
+    const FieldSetup setups[] = {
+            monic_field({1, 0, 1}),                        // x^2 + 1
+            monic_field({-5, 0, 1}),                       // x^2 - 5
+            monic_field({-45, 0, 1}),                      // x^2 - 45
+            monic_field({-10, 0, 0, 1}),                   // x^3 - 10
+            monic_field({-5, 0, 0, 0, 1}),                 // x^4 - 5
+            quintic_discriminant_negative_401370255(),
+            monic_field({1, 1, 1, 1, 1, 1, 1}),            // Phi_7
+            monic_field({1, 0, 0, 0, 0, 0, 0, 0, 1}),      // x^8 + 1
+            monic_field({-3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}),  // x^12 - 3
+    };
+    slong ramified_checked = 0;
+    for (const FieldSetup& setup : setups) {
+        const silex::Order& order = setup.maximal_order;
+        sflint::Fmpz index;
+        assert(reference_equation_order_index(index, order));
+        sflint::Fmpz discriminant;
+        assert(order.discriminant(sflint::FmpzRef(discriminant)));
+        for (slong q = 2; q < 200; ++q) {
+            if (n_is_prime(static_cast<ulong>(q)) == 0) {
+                continue;
+            }
+            sflint::Fmpz p;
+            sflint::fmpz_set_si(sflint::FmpzRef(p), q);
+            std::vector<slong> word;
+            std::vector<slong> generic;
+            const bool word_ok = rs::nonindex_prime_residue_degrees(
+                    word, order, sflint::FmpzConstRef(p),
+                    sflint::FmpzConstRef(index),
+                    rs::NonindexResidueDegreeRoute::word_size);
+            const bool generic_ok = rs::nonindex_prime_residue_degrees(
+                    generic, order, sflint::FmpzConstRef(p),
+                    sflint::FmpzConstRef(index),
+                    rs::NonindexResidueDegreeRoute::generic);
+            if (fmpz_divisible(index.raw(), p.raw()) != 0) {
+                assert(!word_ok && !generic_ok);
+                continue;
+            }
+            assert(word_ok && generic_ok);
+            assert(word == generic);
+            silex::PrimeIdealList decomposed;
+            assert(silex::decompose_prime(decomposed, order,
+                                          sflint::FmpzConstRef(p)));
+            std::vector<slong> reference;
+            for (slong i = 0; i < decomposed.size(); ++i) {
+                reference.push_back(decomposed.at(i)->residue_degree());
+            }
+            std::sort(reference.begin(), reference.end());
+            assert(word == reference);
+            if (fmpz_divisible(discriminant.raw(), p.raw()) != 0) {
+                ++ramified_checked;
+            }
+        }
+    }
+    assert(ramified_checked >= 8);
+    return 0;
 }
 
 bool cache_shape_is_valid(
@@ -633,7 +870,12 @@ int main() {
                    test_quadratic_working_bound_floor_matches_reference() !=
                            0 ||
                    test_discriminant_minus_four_plan_uses_floor() != 0 ||
-                   test_nth_ideal_bound_seeded_by_decomposition_cache() != 0
+                   test_nth_ideal_bound_seeded_by_decomposition_cache() !=
+                           0 ||
+                   test_equation_order_index_from_discriminants() != 0 ||
+                   test_equation_order_index_fallback_on_nonmonic_polynomial() !=
+                           0 ||
+                   test_nonindex_residue_degree_routes_agree() != 0
             ? 1
             : 0;
 }
