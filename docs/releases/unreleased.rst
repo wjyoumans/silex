@@ -315,6 +315,25 @@ Changed
   the largest increase is 0.16% on the 2.6e5-instruction
   ``degree_one_proven``.
 
+- ``silex::flint::FmpzMat`` builds and destroys an empty 0 x 0 matrix
+  inline, without ``fmpz_mat_init`` or ``fmpz_mat_clear``, and its move
+  constructor, move assignment and ``swap`` exchange the FLINT struct
+  inline instead of calling ``fmpz_mat_swap``.  A moved-from or 0 x 0
+  matrix is the same value-initialized struct that ``fmpz_mat_init``
+  produces, so FLINT routines see no difference.  The destructors of
+  ``OrderElement``, ``Ideal`` and ``FractionalIdeal`` no longer call
+  ``clear()`` first; the member destructors release the same storage.
+  Results are unchanged: ``grh`` outputs are identical on the 184 ``grh``
+  corpus and fixture rows.  Instructions per class/unit transaction,
+  ``grh`` mode (callgrind, no timing), fall 1.9% on
+  ``simplest_cubic_a12``, 4.4% on ``random_d3_h16_s48_proven``, 3.5% on
+  ``cubic_x3_minus_2_proven`` and 3.5% on ``cubic_disc81_proven`` (run in
+  ``grh`` mode).  No wall-clock figure is claimed here.  The change
+  is inline code in the installed header ``silex/flint/fmpz_mat.hpp``
+  with no API change; code compiled against the earlier header remains
+  correct but should be rebuilt to get the inline paths (Silex makes no
+  ABI promise in the 0.x line).
+
 - The ``grh`` small-field base (degree 2 to 20) is floored at the proven
   generation requirement only when that requirement is at most the
   minimum-size bound.  When it is larger, neither base reaches it, so both
