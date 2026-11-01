@@ -515,6 +515,22 @@ int test_fmpz_mat_empty() {
         return 1;
     }
 
+    // Self-swap and self-move-assignment leave the value unchanged.
+    silex::flint::FmpzMat self(2, 2);
+    fmpz_set_si(fmpz_mat_entry(self.raw(), 0, 0), 1);
+    fmpz_set_si(fmpz_mat_entry(self.raw(), 0, 1), 2);
+    fmpz_set_si(fmpz_mat_entry(self.raw(), 1, 0), 3);
+    fmpz_set_si(fmpz_mat_entry(self.raw(), 1, 1), 4);
+    self.swap(self);
+    if (!equals_mat2(self.raw(), 1, 2, 3, 4)) {
+        return 1;
+    }
+    silex::flint::FmpzMat& self_alias = self;
+    self = std::move(self_alias);
+    if (!equals_mat2(self.raw(), 1, 2, 3, 4)) {
+        return 1;
+    }
+
     // Assigning a fresh empty matrix releases the old storage through the
     // temporary's destructor.
     a = silex::flint::FmpzMat(0, 0);

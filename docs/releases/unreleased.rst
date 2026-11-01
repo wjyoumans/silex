@@ -324,11 +324,12 @@ Changed
   ``OrderElement``, ``Ideal`` and ``FractionalIdeal`` no longer call
   ``clear()`` first; the member destructors release the same storage.
   Results are unchanged: ``grh`` outputs are identical on the 184 ``grh``
-  corpus and fixture rows.  Instructions per class/unit transaction,
-  ``grh`` mode (callgrind, no timing), fall 1.9% on
-  ``simplest_cubic_a12``, 4.4% on ``random_d3_h16_s48_proven``, 3.5% on
-  ``cubic_x3_minus_2_proven`` and 3.5% on ``cubic_disc81_proven`` (run in
-  ``grh`` mode).  No wall-clock figure is claimed here.  The change
+  corpus and fixture rows.  Instructions per warm repeat (field and order
+  preparation plus the class/unit transaction), ``grh`` mode (callgrind,
+  no timing), fall 1.9% on ``simplest_cubic_a12``, 4.4% on
+  ``random_d3_h16_s48_proven``, 3.5% on ``cubic_x3_minus_2_proven`` and
+  3.5% on ``cubic_disc81_proven``.  No wall-clock figure is claimed here.
+  The change
   is inline code in the installed header ``silex/flint/fmpz_mat.hpp``
   with no API change; code compiled against the earlier header remains
   correct but should be rebuilt to get the inline paths (Silex makes no
