@@ -2773,7 +2773,7 @@ request on a non-monic presentation still fails closed today, because prime
 decomposition, and so the factor base, also needs a monic integral defining
 polynomial.
 
-On a maximal order of degree two to twelve, a ``grh`` transaction first runs
+On a maximal order of degree two to twenty, a ``grh`` transaction first runs
 on a smaller factor base, sized as PARI 2.17.3
 ``src/basemath/buch2.c:Buchall_param`` (lines 3810-3823) sizes its own: with
 the default Bach constant ``LIMC`` is the GRH bound ``LIMC2``, raised to
@@ -2796,7 +2796,21 @@ the requirement cannot be computed.  The smaller base is tried only when its
 bound, the largest of the GRH bound, ``nthideal(N)`` and the requirement
 where the floor applies, is below the minimum-size bound (the GRH bound
 doubled until the base has more than 20 prime ideals); it contains every
-prime ideal of norm at most that bound.  The attempt may use
+prime ideal of norm at most that bound.  At degree 13 to 20 it is also not
+tried on a field that looks Galois and whose discriminant has two or more
+distinct prime factors (for an abelian field, a composite conductor): on the
+measured rows of that kind the attempt refilled its relations for several
+rounds at an unchanged index bound and cost more than the smaller base
+saved.  The field looks Galois when, at each of four primes ``p`` from 101
+up at which the defining polynomial is squarefree, its irreducible factors
+modulo ``p`` all have one degree, as they must in a Galois field (the Galois
+group permutes the prime ideals above ``p`` transitively, and by
+Dedekind-Kummer their residue degrees are those factor degrees).  The
+discriminant test takes roots of ``|D|`` until it is no perfect power and
+tests the root for primality.  Both tests are necessary conditions only; a
+misclassified field runs on the other base, which changes the cost, not the
+result contract.  The degree limit and this test are Silex's, not the
+reference's: PARI sizes its base this way at every degree.  The attempt may use
 at most ``max(L, 2 KC + 2 RU + RELSUP)`` relations, where ``KC`` and ``L``
 are the numbers of prime ideals in the smaller and the minimum-size base,
 ``RU = r1 + r2`` and ``RELSUP = 5``.  ``2 KC + 2 RU + RELSUP`` is the
@@ -2839,7 +2853,7 @@ outcome is reported, but after a fallback the stage timings and the profile
 counters include the discarded attempt.  PARI instead enlarges ``LIMC`` and retries; the
 fallback to the minimum-size base is Silex's.  The analytic index-one
 validation that accepts a ``grh`` result is the same on both bases.  On the
-measured degree-one to degree-twelve rows the published class group, unit
+measured degree-one to degree-twenty rows the published class group, unit
 rank, regulator, certification and generation records are the same as
 with the minimum-size base alone, the regulator up to the radius of its
 enclosure; class-group generators and unit representatives come from a

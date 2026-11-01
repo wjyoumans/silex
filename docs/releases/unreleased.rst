@@ -293,7 +293,7 @@ Changed
   the largest increase is 0.16% on the 2.6e5-instruction
   ``degree_one_proven``.
 
-- The ``grh`` small-field base (degree 2 to 12) is floored at the proven
+- The ``grh`` small-field base (degree 2 to 20) is floored at the proven
   generation requirement only when that requirement is at most the
   minimum-size bound.  When it is larger, neither base reaches it, so both
   record unconditional generation as unavailable and GRH generation at the
@@ -439,7 +439,7 @@ Changed
   fewer); in ``grh`` mode the same rows are 1.52%, 0.83% and 1.32% fewer.
   Outputs are identical, with timing keys removed, on the 184-row ``grh``
   and ``proven`` corpus rows that finish on both builds.
-- On the ``grh`` small-field path (degree 2 to 12) the factor-base size
+- On the ``grh`` small-field path (degree 2 to 20) the factor-base size
   probes after the first only count the prime ideals of their base instead
   of building it, and the minimum-size base is built only when the
   small-field base is not selected, or later if the small-field attempt
@@ -654,7 +654,7 @@ Changed
   ``imaginary_quadratic_d100000000000319``; no other measured row (115
   ``proven`` and 116 ``grh`` rows of degree at most eight) rises by more
   than 0.04%.
-- The ``grh`` small-field attempt now retries once (at degree four to twelve)
+- The ``grh`` small-field attempt now retries once (at degree four to twenty)
   when it stalls on relation rank, adding the Galois images of its relations
   (PARI 2.17.3 ``buch2.c`` ``add_rel``) from an internal automorphism finder
   ported from Hecke.jl v0.39.19.  The retry runs only when every rational
@@ -668,7 +668,7 @@ Changed
   claim) that row is 0.831 of the previous count, no row of the 114-row
   ``grh`` corpus rises by more than 0.02% (the largest is about +0.013%), and the geometric mean is 0.9984.
   Published class groups, regulators and labels are unchanged on every row.
-- Where that retry can run (degree four to twelve, a base stable under the
+- Where that retry can run (degree four to twenty, a base stable under the
   automorphisms, and a field with automorphisms), the ``grh`` small-field
   attempt now stops as stalled after eight unit extractions that leave the
   unit group below full rank, instead of extending its relations up to its
@@ -690,7 +690,7 @@ Changed
   the 184 ``grh`` corpus and fixture rows publish identical outputs.
 
 - A ``grh`` class/unit transaction on a maximal order of degree two to
-  twelve first runs on a smaller factor base: the GRH bound raised to PARI's
+  twenty first runs on a smaller factor base: the GRH bound raised to PARI's
   ``nthideal`` of the degree and to the proven generation requirement, with
   no minimum number of prime ideals, as PARI 2.17.3 ``Buchall_param`` sizes
   its base.  The attempt may use at most ``max(L, 2 KC + 2 RU + 5)``
@@ -823,6 +823,46 @@ Changed
   slower, on a smaller base that needs more relation work:
   ``cyclotomic_11_phi10`` by 4.34%, ``cyclotomic_21_phi12`` by 3.51% and
   ``random_d12_h2_s11_proven`` by 2.59%.
+  Extending it further to degrees 13 to 20 adds a guard there: a field
+  keeps the minimum-size base when it looks Galois (at four primes ``p``
+  from 101 up at which the defining polynomial is squarefree, all its
+  irreducible factors modulo ``p`` have one degree) and its discriminant
+  has two or more distinct prime factors.  The guard runs only while the
+  smaller base can still be smaller, and it only chooses the base: a
+  misclassified field runs on the other base.  Measured on the 184 ``grh``
+  corpus and fixture rows against commit 8522a194, every published class
+  group, unit group, regulator midpoint, certification, generation and
+  failure record is the same, and 15 rows of degree 13 to 20 change.  They
+  publish on the smaller base, so ``factor_base_bound`` and the
+  presentation counts above differ:
+  ``tridecic_x13_minus_x_minus_1_proven``,
+  ``tetradecic_x14_minus_x_minus_1_proven``,
+  ``quindecic_x15_minus_x_minus_1_proven``,
+  ``hexadecic_x16_minus_x_minus_1_proven``,
+  ``septendecic_x17_minus_x_minus_1_proven``,
+  ``octodecic_x18_minus_x_plus_1_proven``,
+  ``nonadecic_x19_minus_x_minus_1_proven``, ``cyclotomic_17_phi16``,
+  ``_19_phi18``, ``_27_phi18`` and ``_32_phi16``, and
+  ``cyclotomic_real_29_deg14``, ``_31_deg15``, ``_37_deg18`` and
+  ``_64_deg16``.  On the seven ``x^n - x - 1`` and ``x^18 - x + 1`` rows
+  the regulator radius differs, for example ``2.2749e-35`` to
+  ``2.2781e-35`` on ``tridecic_x13_minus_x_minus_1_proven``.  No row falls
+  back.  ``cyclotomic_40_phi16``, ``_48_phi16``, ``_60_phi16`` and
+  ``_33_phi20`` keep the minimum-size base by the guard, and
+  ``cyclotomic_25_phi20``, ``_44_phi20`` and ``cyclotomic_real_41_deg20``
+  because the smaller base is not smaller.  Callgrind Ir of the
+  transaction (busy machine; no wall timing) over the 22 rows of degree 13
+  to 20 falls 11.58%, for example by 42.09% on
+  ``hexadecic_x16_minus_x_minus_1_proven``; the 13 rows of degree 21 to 40
+  are unchanged (within 0.001%).  Eight rows are slower.  Four publish on
+  a smaller base that needs more relation work:
+  ``cyclotomic_real_37_deg18`` by 12.05%, ``cyclotomic_real_31_deg15`` by
+  7.24%, ``cyclotomic_real_29_deg14`` by 6.49% and
+  ``quindecic_x15_minus_x_minus_1_proven`` by 0.61%.  Four pay for the
+  guard and keep the minimum-size base: ``cyclotomic_33_phi20`` by 0.86%,
+  ``cyclotomic_40_phi16`` by 0.85%, ``cyclotomic_48_phi16`` by 0.61% and
+  ``cyclotomic_60_phi16`` by 0.33%.  The other rows of degree 13 to 20 that
+  keep the minimum-size base move by less than 0.01%.
 - A ``proven`` paired class/unit transaction of degree three or higher with a
   nonzero ``zeta_bf_max_cutoff`` no longer computes the Belabas--Friedman
   audit for a certify step that cannot succeed: while no unconditional
