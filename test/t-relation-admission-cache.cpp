@@ -306,9 +306,62 @@ int test_deferred_integral_admission_is_atomic_until_retained() {
 
 }  // namespace
 
+// The cache's scratch relation is reused only for the factor-base object it
+// was defined for; any other base redefines it, and a copied cache starts
+// without one.
+int test_admission_scratch_follows_factor_base() {
+    DegreeOneFixture fixture;
+    const silex::FactorBase* first = fixture.context.factor_base();
+    assert(first != nullptr);
+
+    silex::FactorBase second(fixture.order);
+    sflint::Fmpz bound;
+    sflint::fmpz_set_ui(sflint::FmpzRef(bound), 7);
+    assert(second.build(sflint::FmpzConstRef(bound)));
+    assert(second.length() != first->length());
+
+    silex::detail::RelationAdmissionCache cache;
+    silex::Relation* scratch =
+            silex::detail::relation_admission_scratch(cache, *first);
+    assert(scratch != nullptr);
+    assert(scratch->is_defined());
+    assert(scratch->factor_base()->equal(*first));
+    assert(scratch->length() == first->length());
+    assert(silex::detail::relation_admission_scratch(cache, *first) ==
+           scratch);
+
+    scratch = silex::detail::relation_admission_scratch(cache, second);
+    assert(scratch != nullptr);
+    assert(scratch->factor_base()->equal(second));
+    assert(scratch->length() == second.length());
+
+    // An equal copy at another address is another base object.
+    silex::FactorBase first_copy;
+    assert(first_copy.set(*first));
+    scratch = silex::detail::relation_admission_scratch(cache, first_copy);
+    assert(scratch != nullptr);
+    assert(scratch->factor_base()->equal(first_copy));
+    assert(scratch->length() == first->length());
+    assert(cache.admission_scratch.source == &first_copy);
+
+    silex::detail::RelationAdmissionCache copy = cache;
+    assert(copy.admission_scratch.relation == nullptr);
+    assert(copy.admission_scratch.source == nullptr);
+    assert(cache.admission_scratch.relation != nullptr);
+    scratch = silex::detail::relation_admission_scratch(copy, second);
+    assert(scratch != nullptr);
+    assert(scratch->factor_base()->equal(second));
+
+    cache = copy;
+    assert(cache.admission_scratch.relation == nullptr);
+    assert(cache.admission_scratch.source == nullptr);
+    return 0;
+}
+
 int main() {
     assert(test_modular_rank_duplicate_and_surplus_admission() == 0);
     assert(test_complete_block_initialization_and_pivot_restoration() == 0);
     assert(test_deferred_integral_admission_is_atomic_until_retained() == 0);
+    assert(test_admission_scratch_follows_factor_base() == 0);
     return 0;
 }

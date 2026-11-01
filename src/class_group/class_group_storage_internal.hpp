@@ -20,6 +20,7 @@
 #include "../ideal/two_generator_internal.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -271,6 +272,38 @@ struct RelationSaturationProofRecord {
             RelationSaturationProofBasis::ell_local_dlog;
 };
 
+// The scratch Relation that the direct-T2 searches sharing one admission
+// cache factor their candidates into, so each search does not deep-copy the
+// factor base into a fresh Relation (relation_admission_scratch).  `source`
+// is the address of the factor base the relation was defined for; a request
+// for any other address redefines it.  Address identity is sufficient
+// because a cache lives with one context: initialize_relation_admission_cache
+// resets the scratch whenever it (re)initializes the cache for the context's
+// current base, and rebuild_relation_factor_base_and_replay replaces the
+// whole cache before it swaps the rebuilt base into the context.  Copies and
+// copy assignments (which also stand in for moves) start empty, so a stored,
+// swapped or reset cache never carries a relation defined for another base.
+// The relation is held by pointer so the cache, which the finish state also
+// stores, grows by two pointers rather than by a whole Relation.
+struct RelationAdmissionScratch {
+    std::unique_ptr<Relation> relation;
+    const FactorBase* source = nullptr;
+
+    RelationAdmissionScratch() noexcept = default;
+    RelationAdmissionScratch(const RelationAdmissionScratch&) noexcept {}
+    RelationAdmissionScratch& operator=(
+            const RelationAdmissionScratch&) noexcept {
+        reset();
+        return *this;
+    }
+    ~RelationAdmissionScratch() noexcept = default;
+
+    void reset() noexcept {
+        relation.reset();
+        source = nullptr;
+    }
+};
+
 struct RelationAdmissionCache {
     slong target_relation_count = 0;
     slong relation_surplus = 0;
@@ -282,6 +315,7 @@ struct RelationAdmissionCache {
     slong missing = 0;
     std::vector<ulong> modular_basis;
     std::vector<ulong> relation_row_hashes;
+    RelationAdmissionScratch admission_scratch;
 };
 
 // The two-element form of one factor-base prime P, found once for the

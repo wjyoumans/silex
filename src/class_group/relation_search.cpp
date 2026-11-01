@@ -3,6 +3,7 @@
 #include <silex/lat.hpp>
 
 #include "ideal_t2_enumeration_internal.hpp"
+#include "relation_admission_cache_internal.hpp"
 #include "relation_candidate_internal.hpp"
 #include "relation_search_internal.hpp"
 
@@ -578,8 +579,12 @@ bool collect_finite_quadratic_form_relations_den(
     flint::FmpzMat coefficients(1, order->degree());
     flint::FmpzMat coordinates(1, order->degree());
     const FactorBase* base = context.factor_base();
-    Relation admission_scratch;
-    if (base == nullptr || !admission_scratch.define(*base)) {
+    // The cache's scratch relation, reused across searches on this base.
+    Relation* admission_scratch =
+            base == nullptr ? nullptr
+                            : detail::relation_admission_scratch(
+                                      admission_cache, *base);
+    if (admission_scratch == nullptr) {
         SILEX_LOG(context.diagnostics(), DiagnosticsModule::class_group,
                   LogLevel::detail,
                   "direct T2 scratch relation allocation failed");
@@ -664,7 +669,7 @@ bool collect_finite_quadratic_form_relations_den(
                     random_relation, &factor_attempts,
                     kMaxFactorAttempts,
                     &factor_attempt_limit_reached,
-                    &admission_scratch, &coordinate_conversion,
+                    admission_scratch, &coordinate_conversion,
                     true)) {
             store_factor_attempt_state();
             return false;

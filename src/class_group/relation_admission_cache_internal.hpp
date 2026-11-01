@@ -12,6 +12,14 @@ bool initialize_relation_admission_cache(
         const Order& order,
         slong add_need) noexcept;
 
+// Returns the cache's scratch relation, defined for `base`: the stored one
+// when it was defined for this same factor-base object, otherwise a newly
+// defined one (see RelationAdmissionScratch).  Returns nullptr, leaving the
+// scratch empty, when the definition fails.  The relation's contents are
+// unspecified; callers overwrite them before reading.
+Relation* relation_admission_scratch(RelationAdmissionCache& cache,
+                                     const FactorBase& base) noexcept;
+
 bool try_admit_relation(
         ClassGroupContext& context,
         bool& retained,

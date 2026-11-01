@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <cstdio>
 #include <limits>
+#include <new>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -22,7 +24,6 @@ constexpr ulong kRelationAdmissionModulus = UWORD(27449);
 
 bool set_complete_prime_block_relation(
         Relation& relation,
-        const FactorBase& base,
         const Order& order,
         flint::FmpzConstRef rational_prime,
         const DiagnosticsContext* diagnostics) noexcept {
@@ -31,15 +32,14 @@ bool set_complete_prime_block_relation(
         return false;
     }
 
+    // `relation` is defined for the factor base and reused across blocks;
+    // set_generator overwrites its generator and exponent row.
     Element generator(*field);
-    Relation candidate(base);
-    if (!generator.is_defined() || !candidate.is_defined() ||
+    if (!generator.is_defined() || !relation.is_defined() ||
         !generator.set_fmpz(rational_prime) ||
-        !candidate.set_generator(generator, diagnostics)) {
+        !relation.set_generator(generator, diagnostics)) {
         return false;
     }
-
-    relation.swap(candidate);
     return true;
 }
 
@@ -943,6 +943,29 @@ bool try_admit_deferred_integral_relation(
 }  // namespace detail
 
 
+Relation* detail::relation_admission_scratch(
+        detail::RelationAdmissionCache& cache,
+        const FactorBase& base) noexcept {
+    detail::RelationAdmissionScratch& scratch = cache.admission_scratch;
+    if (scratch.source == &base && scratch.relation != nullptr &&
+        scratch.relation->is_defined()) {
+        return scratch.relation.get();
+    }
+    scratch.source = nullptr;
+    if (scratch.relation == nullptr) {
+        scratch.relation.reset(new (std::nothrow) Relation());
+        if (scratch.relation == nullptr) {
+            return nullptr;
+        }
+    }
+    if (!scratch.relation->define(base)) {
+        scratch.reset();
+        return nullptr;
+    }
+    scratch.source = &base;
+    return scratch.relation.get();
+}
+
 bool detail::initialize_relation_admission_cache(
         ClassGroupContext& context,
         detail::RelationAdmissionCache& cache,
@@ -966,6 +989,8 @@ bool detail::initialize_relation_admission_cache(
     }
 
     flint::Fmpz rational_prime;
+    // One relation, defined on the first complete block, serves every block.
+    std::optional<Relation> relation;
     for (slong i = 0; i < base->rational_prime_block_count(); ++i) {
         slong start = 0;
         slong length = 0;
@@ -983,14 +1008,16 @@ bool detail::initialize_relation_admission_cache(
         // A rational-prime relation is valid for initialization only when the
         // factor base contains the complete block above that prime. Exact
         // relation validation remains authoritative.
-        Relation relation(*base);
+        if (!relation.has_value()) {
+            relation.emplace(*base);
+        }
         bool retained = false;
         if (!set_complete_prime_block_relation(
-                    relation, *base, order,
+                    *relation, order,
                     flint::FmpzConstRef(rational_prime),
                     context.diagnostics()) ||
             !detail::try_admit_relation(
-                    context, retained, cache, relation, false)) {
+                    context, retained, cache, *relation, false)) {
             return false;
         }
         if (retained) {

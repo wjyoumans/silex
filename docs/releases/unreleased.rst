@@ -145,6 +145,24 @@ Added
 
 Changed
 -------
+- Relation admission copies the factor base less often.  Initializing the
+  admission cache reuses one ``Relation`` for every complete rational-prime
+  block instead of defining a new one, with its own copy of the factor
+  base, per block.  The direct T2 relation search keeps its scratch
+  ``Relation`` in the admission cache and redefines it only when the cache
+  is asked for a different factor-base object, instead of defining a fresh
+  one on every call; a copied or re-initialized cache starts without one.
+  Results are unchanged: ``proven`` outputs (timing fields aside) are
+  identical on 29 rows, 26 of them degree 2.  Instructions per class/unit
+  transaction, ``proven`` mode (callgrind, no timing), fall 8.16% on
+  ``real_quadratic_d10000000005`` and 3.60% on ``pure_x12_plus_7``.  Seven
+  small imaginary quadratic rows (under 10 million instructions) move by
+  -0.04% to +0.006%; three are slower by under 0.01%: ``x^2 + 34``
+  (+67 instructions, +0.006%), ``x^2 + 100003`` (+81, +0.001%) and
+  ``x^2 + 14`` (+18, +0.001%).  Neither changed routine runs on these
+  rows, so the differences come from heap layout.  No wall-clock figure is
+  claimed here.
+
 - The residue-degree table behind ``nthideal(N)`` (the ``grh`` small-field
   base bound and the ``proven`` factor-base plan, and the analytic
   class-number finish that reads the same table through
