@@ -467,6 +467,78 @@ int test_fmpq_poly() {
     return 0;
 }
 
+int test_fmpz_mat_empty() {
+    // A 0 x 0 FmpzMat is built without fmpz_mat_init; it must match what
+    // FLINT produces for an empty matrix and work with FLINT routines.
+    silex::flint::FmpzMat empty(0, 0);
+    fmpz_mat_t reference;
+    fmpz_mat_init(reference, 0, 0);
+    const bool same_shape = fmpz_mat_nrows(empty.raw()) == 0 &&
+                            fmpz_mat_ncols(empty.raw()) == 0 &&
+                            empty.raw()->entries == nullptr &&
+                            fmpz_mat_equal(empty.raw(), reference) != 0;
+    fmpz_mat_clear(reference);
+    if (!same_shape) {
+        return 1;
+    }
+
+    // Empty matrices with one nonzero dimension still go through FLINT.
+    silex::flint::FmpzMat no_cols(3, 0);
+    silex::flint::FmpzMat no_rows(0, 2);
+    if (fmpz_mat_nrows(no_cols.raw()) != 3 || fmpz_mat_ncols(no_cols.raw()) != 0 ||
+        fmpz_mat_nrows(no_rows.raw()) != 0 || fmpz_mat_ncols(no_rows.raw()) != 2) {
+        return 1;
+    }
+
+    // Moving out leaves an empty source that can be destroyed, reused as a
+    // move target, and swapped.
+    silex::flint::FmpzMat a(2, 2);
+    fmpz_set_si(fmpz_mat_entry(a.raw(), 0, 0), 5);
+    fmpz_set_si(fmpz_mat_entry(a.raw(), 0, 1), 6);
+    fmpz_set_si(fmpz_mat_entry(a.raw(), 1, 0), 7);
+    fmpz_set_si(fmpz_mat_entry(a.raw(), 1, 1), 8);
+    silex::flint::FmpzMat b(std::move(a));
+    if (fmpz_mat_nrows(a.raw()) != 0 || fmpz_mat_ncols(a.raw()) != 0 ||
+        a.raw()->entries != nullptr || !equals_mat2(b.raw(), 5, 6, 7, 8)) {
+        return 1;
+    }
+
+    a = std::move(b);
+    if (!equals_mat2(a.raw(), 5, 6, 7, 8) || fmpz_mat_nrows(b.raw()) != 0 ||
+        fmpz_mat_ncols(b.raw()) != 0) {
+        return 1;
+    }
+
+    b.swap(no_cols);
+    if (fmpz_mat_nrows(b.raw()) != 3 || fmpz_mat_ncols(b.raw()) != 0 ||
+        fmpz_mat_nrows(no_cols.raw()) != 0 || fmpz_mat_ncols(no_cols.raw()) != 0) {
+        return 1;
+    }
+
+    // Assigning a fresh empty matrix releases the old storage through the
+    // temporary's destructor.
+    a = silex::flint::FmpzMat(0, 0);
+    if (fmpz_mat_nrows(a.raw()) != 0 || a.raw()->entries != nullptr) {
+        return 1;
+    }
+
+    // An empty matrix can be filled by FLINT after construction.
+    silex::flint::FmpzMat target(0, 0);
+    fmpz_mat_clear(target.raw());
+    fmpz_mat_init(target.raw(), 2, 2);
+    fmpz_mat_one(target.raw());
+    if (!equals_mat2(target.raw(), 1, 0, 0, 1)) {
+        return 1;
+    }
+
+    silex::flint::FmpzMat moved_empty(std::move(empty));
+    if (fmpz_mat_nrows(moved_empty.raw()) != 0 ||
+        fmpz_mat_nrows(empty.raw()) != 0) {
+        return 1;
+    }
+    return 0;
+}
+
 int test_fmpz_mat() {
     silex::flint::FmpzMat a(2, 2);
     fmpz_set_si(fmpz_mat_entry(a.raw(), 0, 0), 1);
@@ -1893,6 +1965,7 @@ int test_qfb() {
 int main() {
     return test_fmpz() != 0 || test_fmpq() != 0 || test_fmpz_poly() != 0 ||
                    test_fmpq_poly() != 0 || test_fmpz_mat() != 0 ||
+                   test_fmpz_mat_empty() != 0 ||
                    test_fmpq_mat() != 0 || test_arb() != 0 || test_nf() != 0 ||
                    test_arf() != 0 || test_acb() != 0 || test_acb_poly() != 0 ||
                    test_acb_vec() != 0 || test_acb_mat() != 0 ||

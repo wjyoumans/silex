@@ -685,9 +685,14 @@ Ideal::Ideal(const Order& parent) noexcept {
     define(parent);
 }
 
-Ideal::~Ideal() noexcept {
-    clear();
-}
+// The destructor is defaulted: clear() only resets members to the state
+// their own destructors reach anyway (the Order shared_ptr reset, an empty
+// hnf_ FmpzMat, a cleared principal generator); zeroing norm_ and the has_*
+// flags is dead state once the object is destroyed.  The OrderElement
+// member keeps its own Order and NumberField references, so the reverse
+// declaration order of member destruction is safe.  A moved-from ideal needs
+// no cleanup beyond those member destructors.
+Ideal::~Ideal() noexcept = default;
 
 Ideal::Ideal(Ideal&& other) noexcept {
     swap(other);
@@ -2670,9 +2675,10 @@ FractionalIdeal::FractionalIdeal(const Order& parent) noexcept {
     define(parent);
 }
 
-FractionalIdeal::~FractionalIdeal() noexcept {
-    clear();
-}
+// The destructor is defaulted for the same reason as Ideal's: clear() only
+// resets parent_ and numerator_ to what their destructors reach, and zeroing
+// den_, norm_ and the has_* flags is dead state.
+FractionalIdeal::~FractionalIdeal() noexcept = default;
 
 FractionalIdeal::FractionalIdeal(FractionalIdeal&& other) noexcept {
     swap(other);

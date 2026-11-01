@@ -4,38 +4,54 @@
 
 #include <flint/fmpz_mat.h>
 
+#include <utility>
+
 namespace silex::flint {
 
 class FmpzMatRef;
 class FmpzMatConstRef;
 
+// An empty 0 x 0 matrix owns no FLINT storage.  The constructor and the
+// destructor handle it inline instead of calling fmpz_mat_init and
+// fmpz_mat_clear, because moved-from and cleared matrices are created and
+// destroyed often.  A value-initialized fmpz_mat_struct is what
+// fmpz_mat_init(m, 0, 0) produces under both FLINT 3 layouts (entries,
+// r, c and either stride or the row-pointer array are all zero), and a
+// matrix with no entries and no rows has nothing for fmpz_mat_clear to free.
+// fmpz_mat_swap only exchanges the structs, so swap and move do that inline.
 class FmpzMat {
 public:
     FmpzMat(slong rows, slong cols) noexcept {
-        fmpz_mat_init(value_, rows, cols);
+        if (rows == 0 && cols == 0) {
+            value_[0] = fmpz_mat_struct{};
+        } else {
+            fmpz_mat_init(value_, rows, cols);
+        }
     }
 
     ~FmpzMat() noexcept {
-        fmpz_mat_clear(value_);
+        if (value_->entries != nullptr || value_->r != 0) {
+            fmpz_mat_clear(value_);
+        }
     }
 
     FmpzMat(const FmpzMat&) = delete;
     FmpzMat& operator=(const FmpzMat&) = delete;
 
-    FmpzMat(FmpzMat&& other) noexcept
-        : FmpzMat(0, 0) {
-        fmpz_mat_swap(value_, other.value_);
+    FmpzMat(FmpzMat&& other) noexcept {
+        value_[0] = other.value_[0];
+        other.value_[0] = fmpz_mat_struct{};
     }
 
     FmpzMat& operator=(FmpzMat&& other) noexcept {
         if (this != &other) {
-            fmpz_mat_swap(value_, other.value_);
+            std::swap(value_[0], other.value_[0]);
         }
         return *this;
     }
 
     void swap(FmpzMat& other) noexcept {
-        fmpz_mat_swap(value_, other.value_);
+        std::swap(value_[0], other.value_[0]);
     }
 
     fmpz_mat_t& raw() noexcept {

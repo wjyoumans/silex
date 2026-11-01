@@ -3428,6 +3428,76 @@ int dump_product_fixtures() {
     return 0;
 }
 
+// Ideal and FractionalIdeal destructors are defaulted; they must release
+// every state an ideal can be in, including a cached principal generator and
+// holding the last reference to the order and field (run under the sanitizer
+// presets for leak and use-after-free coverage).
+silex::Ideal local_principal_ideal() {
+    sflint::FmpqPoly polynomial;
+    poly_x3_minus(polynomial, 2);
+    silex::NumberField field = field_by_polynomial(polynomial);
+    silex::Order order = silex::test::equation_order(field);
+    silex::OrderElement three(order);
+    assert(three.set_si(3));
+    silex::Ideal ideal(order);
+    assert(ideal.set_principal(three));
+    return ideal;
+}
+
+silex::FractionalIdeal local_principal_fractional_ideal() {
+    sflint::FmpqPoly polynomial;
+    poly_x2_minus(polynomial, 2);
+    silex::NumberField field = field_by_polynomial(polynomial);
+    silex::Order order = silex::test::equation_order(field);
+    silex::Element theta_over_two(field);
+    element_from_coeff(theta_over_two, 1, 1, 2);
+    silex::FractionalIdeal ideal(order);
+    assert(ideal.set_principal(theta_over_two));
+    return ideal;
+}
+
+int test_ideal_destructor_states() {
+    sflint::Fmpz norm;
+    sflint::Fmpq qnorm;
+    {
+        silex::Ideal undefined;
+        silex::FractionalIdeal undefined_fractional;
+    }
+    {
+        silex::Ideal cleared = local_principal_ideal();
+        cleared.clear();
+        silex::FractionalIdeal cleared_fractional =
+                local_principal_fractional_ideal();
+        cleared_fractional.clear();
+    }
+    {
+        silex::Ideal source = local_principal_ideal();
+        silex::Ideal target(std::move(source));
+        assert(!source.is_defined());
+        assert(target.norm(sflint::FmpzRef(norm)));
+        assert(sflint::fmpz_equal_si(norm, 27));
+    }
+    {
+        silex::Ideal target;
+        {
+            silex::Ideal source = local_principal_ideal();
+            target = std::move(source);
+        }
+        target = local_principal_ideal();
+        assert(target.norm(sflint::FmpzRef(norm)));
+        assert(sflint::fmpz_equal_si(norm, 27));
+    }
+    {
+        silex::FractionalIdeal source = local_principal_fractional_ideal();
+        silex::FractionalIdeal target(std::move(source));
+        assert(!source.is_defined());
+        target = local_principal_fractional_ideal();
+        assert(target.norm(sflint::FmpqRef(qnorm)));
+        assert(fmpq_is_si(qnorm, 1, 2));
+    }
+    return 0;
+}
+
 }  // namespace
 
 // Deterministic pseudorandom source for the differential containment tests.
@@ -4386,6 +4456,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--dump-product-fixtures")
         return dump_product_fixtures();
     assert(argc == 1);
+    assert(test_ideal_destructor_states() == 0);
     assert(test_two_generator_search_contracts() == 0);
     assert(test_general_product_contents_and_fallback() == 0);
     assert(test_nonprincipal_product_and_associativity() == 0);

@@ -54,9 +54,15 @@ OrderElement::OrderElement(const Order& parent) noexcept {
     define(parent);
 }
 
-OrderElement::~OrderElement() noexcept {
-    clear();
-}
+// The destructor is defaulted: clear() only resets members to the state
+// their own destructors reach anyway (Order is a shared_ptr reset,
+// Element::clear clears the NfElem and then resets the NumberField, and
+// coords_ becomes an empty FmpzMat).  Members are destroyed in reverse
+// declaration order, so inside Element the NfElem is cleared while its
+// NumberField parent_ still keeps the nf_struct alive, as Element::clear
+// does.  A moved-from element (null shared_ptrs, null NfElem, empty FmpzMat)
+// needs no cleanup beyond those member destructors.
+OrderElement::~OrderElement() noexcept = default;
 
 OrderElement::OrderElement(OrderElement&& other) noexcept {
     swap(other);

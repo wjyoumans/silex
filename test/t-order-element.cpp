@@ -496,6 +496,40 @@ int test_keeps_parent_order_alive() {
     return 0;
 }
 
+// The destructor is defaulted; it must release every state an element can
+// be in, including when the element holds the last reference to its order
+// and number field (run under the sanitizer presets for leak and
+// use-after-free coverage).
+int test_destructor_states() {
+    {
+        silex::OrderElement undefined;
+    }
+    {
+        silex::OrderElement cleared = local_order_element();
+        cleared.clear();
+    }
+    {
+        silex::OrderElement source = local_order_element();
+        silex::OrderElement target(std::move(source));
+        assert(!source.is_defined());
+        assert(target.equal_si(13));
+    }
+    {
+        silex::OrderElement target;
+        {
+            silex::OrderElement source = local_order_element();
+            target = std::move(source);
+        }
+        assert(target.equal_si(13));
+    }
+    {
+        silex::OrderElement replaced = local_order_element();
+        replaced = local_order_element();
+        assert(replaced.equal_si(13));
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -508,6 +542,7 @@ int main() {
     assert(test_swap() == 0);
     assert(test_move_clear_and_redefine() == 0);
     assert(test_keeps_parent_order_alive() == 0);
+    assert(test_destructor_states() == 0);
     assert(test_set_coordinates_identity_and_general_basis() == 0);
     return 0;
 }
