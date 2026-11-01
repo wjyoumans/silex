@@ -29,6 +29,13 @@ struct ClassRelationModuleAddUndo {
     std::vector<ulong> mod_rank_eliminated;
 };
 
+// Whether the HNF of `rows`, computed with no retained checkpoint, uses
+// FLINT's classical elimination (fmpz_mat_hnf_classical) instead of
+// fmpz_mat_hnf.  Both return the same unique HNF; this only selects the
+// cheaper route inside a measured size and entry-size range.
+bool class_relation_hnf_uses_classical(
+        flint::FmpzMatConstRef rows) noexcept;
+
 class ClassRelationModuleContext {
 public:
     ClassRelationModuleContext() noexcept = default;

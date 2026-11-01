@@ -163,6 +163,20 @@ Changed
   rows, so the differences come from heap layout.  No wall-clock figure is
   claimed here.
 
+- The class relation module's first checkpoint (no retained HNF) takes
+  FLINT's classical HNF (``fmpz_mat_hnf_classical``) instead of
+  ``fmpz_mat_hnf`` when the relation matrix has at most 200 rows, at most 96
+  columns and entries of at most 6 bits, the range measured on the class/unit
+  corpora; the HNF is unique, so the result is unchanged.  ``proven``
+  transaction callgrind Ir drops by 15.13% on
+  ``real_quadratic_d10000000005`` and by 9.29% on
+  ``real_quadratic_d100000005``; ``pure_x12_plus_7``, ``random_d9_h4_s8``
+  and ``random_d10_h2_s21`` are unchanged (within 0.001%).  On
+  ``imaginary_quadratic_d100000000000319`` it rises by 0.39%, in libc
+  allocation, though the HNF itself is cheaper.  ``grh`` totals over 184
+  corpus rows are unchanged, from -2.08% to +0.02% per row.  Outputs with
+  timing keys removed are identical on all 213 rows.
+
 - The residue-degree table behind ``nthideal(N)`` (the ``grh`` small-field
   base bound and the ``proven`` factor-base plan, and the analytic
   class-number finish that reads the same table through

@@ -267,6 +267,62 @@ int test_checkpoints_follow_canonical_hnf_across_partial_rank() {
     return 0;
 }
 
+// With no retained checkpoint, a matrix inside the measured range takes
+// fmpz_mat_hnf_classical; the result must be the HNF fmpz_mat_hnf gives, both
+// directly and as the checkpoint built from those rows.  The range edges are
+// checked on rows, columns and entry size.
+int test_classical_route_matches_hnf_inside_guard() {
+    constexpr slong ambient_dim = 12;
+    constexpr slong row_count = 22;
+    sflint::FmpzMat rows(row_count, ambient_dim);
+    unsigned long state = 20261031UL;
+    for (slong i = 0; i < row_count; ++i) {
+        fill_phase_row(rows, i, 0, state);
+    }
+    if (!silex::detail::class_relation_hnf_uses_classical(rows)) {
+        return 1;
+    }
+    sflint::FmpzMat expected(row_count, ambient_dim);
+    sflint::FmpzMat classical(row_count, ambient_dim);
+    ::fmpz_mat_hnf(expected.raw(), rows.raw());
+    ::fmpz_mat_hnf_classical(classical.raw(), rows.raw());
+    if (!sflint::fmpz_mat_equal(classical, expected)) {
+        return 1;
+    }
+
+    silex::detail::ClassRelationModuleContext context;
+    silex::detail::ClassRelationModuleAddResult result;
+    if (!context.reset(ambient_dim, 65537)) {
+        return 1;
+    }
+    for (slong i = 0; i < row_count; ++i) {
+        if (!context.add_fmpz_mat_row(result, rows, i, i, true)) {
+            return 1;
+        }
+    }
+    if (!checkpoint_is_canonical_hnf_of_all_rows(context)) {
+        return 1;
+    }
+
+    sflint::FmpzMat edge(200, 96);
+    set_entry(edge, 0, 0, 63);
+    set_entry(edge, 199, 95, -63);
+    if (!silex::detail::class_relation_hnf_uses_classical(edge)) {
+        return 1;
+    }
+    set_entry(edge, 199, 95, -64);
+    if (silex::detail::class_relation_hnf_uses_classical(edge)) {
+        return 1;
+    }
+    const sflint::FmpzMat too_many_rows(201, 96);
+    const sflint::FmpzMat too_many_columns(200, 97);
+    return silex::detail::class_relation_hnf_uses_classical(too_many_rows) ||
+                           silex::detail::class_relation_hnf_uses_classical(
+                                   too_many_columns)
+                   ? 1
+                   : 0;
+}
+
 // Checks the published full-rank checkpoint after each step: its index, that
 // its HNF is the canonical HNF of every retained row, and that its transform
 // is the identity on those HNF rows.
@@ -660,6 +716,7 @@ int main() {
                            0 ||
                    test_checkpoints_follow_canonical_hnf_across_partial_rank() !=
                            0 ||
+                   test_classical_route_matches_hnf_inside_guard() != 0 ||
                    test_full_rank_checkpoint_over_lattice_and_new_rows() !=
                            0 ||
                    test_copy_and_move_contracts() != 0 ||

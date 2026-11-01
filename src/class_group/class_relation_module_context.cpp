@@ -240,6 +240,26 @@ bool hnf_add_rows(slong& rank, fmpz_mat_t matrix, slong hnf_rows) noexcept {
 
 }  // namespace
 
+bool class_relation_hnf_uses_classical(
+        flint::FmpzMatConstRef rows) noexcept {
+    // Limits of the measured range: on every matrix this route met on the
+    // class/unit corpora (proven and grh; at most 198 x 57 and 121 x 95,
+    // entries of at most 6 bits) classical elimination returned the same HNF
+    // as fmpz_mat_hnf with 1.0x to 15.6x fewer instructions.  Random
+    // lattices of large determinant favour fmpz_mat_hnf more as the dimension
+    // grows, so matrices outside this range keep fmpz_mat_hnf.
+    constexpr slong max_rows = 200;
+    constexpr slong max_cols = 96;
+    constexpr slong max_entry_bits = 6;
+    const fmpz_mat_struct* raw = rows.raw();
+    if (::fmpz_mat_nrows(raw) > max_rows ||
+        ::fmpz_mat_ncols(raw) > max_cols) {
+        return false;
+    }
+    const slong bits = ::fmpz_mat_max_bits(raw);
+    return (bits < 0 ? -bits : bits) <= max_entry_bits;
+}
+
 bool ClassRelationModuleContext::reset(slong ambient_dim,
                                        ulong prime) noexcept {
     if (ambient_dim < 0 || prime < 2) {
@@ -838,6 +858,9 @@ bool ClassRelationModuleContext::rebuild_checkpoint() noexcept {
             return false;
         }
         hnf.swap(dense);
+    } else if (class_relation_hnf_uses_classical(
+                       flint::FmpzMatConstRef(dense))) {
+        ::fmpz_mat_hnf_classical(hnf.raw(), dense.raw());
     } else {
         ::fmpz_mat_hnf(hnf.raw(), dense.raw());
     }
