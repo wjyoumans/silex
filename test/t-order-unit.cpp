@@ -16851,15 +16851,14 @@ int test_grh_small_field_base_used_up_to_degree_eight() {
     return 0;
 }
 
-// The small-field base is tried up to degree 12 (kGrhSmallFieldMaxDegree).
+// The small-field base is tried at degree 9 to 12 without the guard of
+// degree 13 to 20 (kGrhSmallFieldUnguardedMaxDegree).
 // x^9 - x - 1 (h = 1, signature (1, 4), unit rank 4): the GRH bound 17 is
 // raised to the reference's nthideal(9) = 41, above the generation
 // requirement 9, so the base has the 11 prime ideals of norm at most 41,
 // against 27 at the minimum-size bound 136; the transaction publishes on it
 // with the generation record of the minimum-size base (verified to the
-// requirement 9).  A field of degree 12 (the inclusive edge of the gate),
-// x^12 - x - 1, is selected too; a field of degree 13, x^13 - x - 1, is
-// not.
+// requirement 9).  A field of degree 12, x^12 - x - 1, is selected too.
 // Oracle for the asserted values: GP 2.17 (the reference LIMC),
 // setdebug("bnf",1); bnfinit(x^9 - x - 1) prints LIMC2 = 17 and
 // LIMC = 41, KC = 11, and idealprimedec gives 27 prime ideals of norm at
@@ -16898,11 +16897,94 @@ int test_grh_small_field_base_used_up_to_degree_twelve() {
     grh_bounds({-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, minimum_bound,
                grh_bound, duodecic_small_field);
     assert(duodecic_small_field.selected);
+    return 0;
+}
+
+// grh_small_field_guard_keeps_minimum_base on the maximal order of
+// `coefficients`.
+bool grh_small_field_guard_keeps_minimum_base_of(
+        const std::vector<slong>& coefficients) {
+    sflint::FmpzPoly polynomial;
+    slong degree = 0;
+    for (const slong coefficient : coefficients) {
+        sflint::fmpz_poly_set_coeff_si(polynomial, degree++, coefficient);
+    }
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpzPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation));
+    return silex::detail::grh_small_field_guard_keeps_minimum_base(order);
+}
+
+// At degree 13 to 20 (kGrhSmallFieldMaxDegree) the small-field base is
+// tried unless the field looks Galois and its discriminant has two or more
+// distinct prime factors (grh_small_field_guard_keeps_minimum_base).
+// - Q(zeta_17), Phi_17 (prime conductor, disc 17^15): not kept on the
+//   minimum-size base; the small-field base is selected.
+// - Q(zeta_32), x^16 + 1 (disc 2^64, a power that fmpz_is_perfect_power
+//   may return as a square of a composite power of 2): selected.
+// - Q(zeta_40), x^16 - x^12 + x^8 - x^4 + 1 (composite conductor, disc
+//   2^32 5^12): kept on the minimum-size base at B_min = 92 (without the
+//   guard the small-field bound is 46); so is Q(zeta_33), degree 20 (the
+//   inclusive edge of the gate, disc 3^10 11^18).
+// - x^16 - x - 1 (non-Galois, disc 227 * 246027323 * 338142271): the
+//   discriminant test does not decide it, the equal-degree test finds it
+//   not Galois, and the small-field base is selected (bound 50 against
+//   100).
+// - x^13 - x - 1 (degree 13) is selected; x^21 - x - 1 (degree 21, above
+//   the gate) is not.
+// Oracle: GP 2.17, factor(abs(nfdisc(f))) for the discriminants and
+// #nfgaloisconj(x^16 - x - 1) = 1.
+int test_grh_small_field_guard_up_to_degree_twenty() {
+    std::vector<slong> phi17(17, 1);
+    const std::vector<slong> phi32 = {1, 0, 0, 0, 0, 0, 0, 0, 0,
+                                      0, 0, 0, 0, 0, 0, 0, 1};
+    const std::vector<slong> phi40 = {1, 0, 0, 0, -1, 0, 0, 0, 1,
+                                      0, 0, 0, -1, 0, 0, 0, 1};
+    const std::vector<slong> phi33 = {1, -1, 0, 1, -1, 0, 1, -1, 0, 1, -1,
+                                      1, 0, -1, 1, 0, -1, 1, 0, -1, 1};
+    const std::vector<slong> hexadecic = {-1, -1, 0, 0, 0, 0, 0, 0, 0,
+                                          0, 0, 0, 0, 0, 0, 0, 1};
+    assert(!grh_small_field_guard_keeps_minimum_base_of(phi17));
+    assert(!grh_small_field_guard_keeps_minimum_base_of(phi32));
+    assert(grh_small_field_guard_keeps_minimum_base_of(phi40));
+    assert(grh_small_field_guard_keeps_minimum_base_of(phi33));
+    assert(!grh_small_field_guard_keeps_minimum_base_of(hexadecic));
+
+    sflint::Fmpz minimum_bound;
+    sflint::Fmpz grh_bound;
+    silex::detail::GrhSmallFieldBase prime_conductor;
+    grh_bounds(phi17, minimum_bound, grh_bound, prime_conductor);
+    assert(prime_conductor.selected);
+
+    silex::detail::GrhSmallFieldBase prime_power_conductor;
+    grh_bounds(phi32, minimum_bound, grh_bound, prime_power_conductor);
+    assert(prime_power_conductor.selected);
+
+    silex::detail::GrhSmallFieldBase composite_conductor;
+    grh_bounds(phi40, minimum_bound, grh_bound, composite_conductor);
+    assert(!composite_conductor.selected);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 92));
+
+    silex::detail::GrhSmallFieldBase non_galois;
+    grh_bounds(hexadecic, minimum_bound, grh_bound, non_galois);
+    assert(non_galois.selected);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 100));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(non_galois.bound), 50));
 
     silex::detail::GrhSmallFieldBase tridecic_small_field;
     grh_bounds({-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, minimum_bound,
                grh_bound, tridecic_small_field);
-    assert(!tridecic_small_field.selected);
+    assert(tridecic_small_field.selected);
+
+    std::vector<slong> degree_21(22, 0);
+    degree_21[0] = -1;
+    degree_21[1] = -1;
+    degree_21[21] = 1;
+    silex::detail::GrhSmallFieldBase degree_21_small_field;
+    grh_bounds(degree_21, minimum_bound, grh_bound, degree_21_small_field);
+    assert(!degree_21_small_field.selected);
     return 0;
 }
 
@@ -18805,6 +18887,7 @@ int main() {
     test_grh_small_field_base_used_on_degree_three();
     test_grh_small_field_base_used_up_to_degree_eight();
     test_grh_small_field_base_used_up_to_degree_twelve();
+    test_grh_small_field_guard_up_to_degree_twenty();
     test_grh_small_field_fallback_keeps_results();
     test_grh_small_field_forced_fallback_builds_minimum_base();
     test_grh_small_field_base_floored_at_generation_requirement();

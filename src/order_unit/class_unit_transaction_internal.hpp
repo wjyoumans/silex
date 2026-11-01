@@ -350,15 +350,62 @@ bool native_hnf_unit_strategy_for_signature(
         slong unit_rank) noexcept;
 // Largest degree on which a grh transaction first tries the small-field
 // factor base (GrhSmallFieldBase).  Silex's limit, not the reference's,
-// widened from 8 after a measured gate on the 20 degree 9 to 12 grh corpus
-// rows: the callgrind Ir of compute_class_unit_transaction fell 13.10% in
-// total, 17 rows publish on a smaller base and none falls back, three are
-// 2.6% to 4.3% slower, and class groups, regulator midpoints and
-// certification labels are unchanged on all 184 rows measured.
-inline constexpr slong kGrhSmallFieldMaxDegree = 12;
+// widened from 8 to 12 after a measured gate on the 20 degree 9 to 12 grh
+// corpus rows: the callgrind Ir of compute_class_unit_transaction fell
+// 13.10% in total, 17 rows publish on a smaller base and none falls back,
+// three are 2.6% to 4.3% slower, and class groups, regulator midpoints and
+// certification labels are unchanged on all 184 rows measured.  Widened to
+// 20, with a guard above kGrhSmallFieldUnguardedMaxDegree (see
+// GrhSmallFieldBase), after a measured gate on the 22 degree 13 to 20 grh
+// corpus rows; no corpus field of degree 21 to 24 gets a smaller base under
+// the guard, so a larger limit would only add its cost.
+inline constexpr slong kGrhSmallFieldMaxDegree = 20;
+
+// Largest degree on which the small-field base is taken whenever it is
+// smaller than the minimum-size base.  Above it, up to
+// kGrhSmallFieldMaxDegree, a field that looks Galois and whose discriminant
+// has two or more distinct prime factors keeps the minimum-size base.
+inline constexpr slong kGrhSmallFieldUnguardedMaxDegree = 12;
+
+// True when the maximal order `order`, of degree above
+// kGrhSmallFieldUnguardedMaxDegree, keeps the minimum-size base instead of
+// a smaller small-field base: the field looks Galois and its discriminant
+// has two or more distinct prime factors (for an abelian field, a
+// composite conductor).  Silex's measured rule, not the reference's: on the
+// measured degree 13 to 20 grh rows of that kind the small-field attempt
+// refills its relations for several rounds at an unchanged index bound and
+// costs more than the smaller base saves.  grh_factor_base_bound calls it
+// only when the small-field bound is below B_min before the nthideal raise,
+// and before computing that raise, which costs more.
+//
+// The two tests are necessary conditions, run cheapest first:
+// - |disc| = r^k with k maximal (fmpz_is_perfect_power repeated, since it
+//   does not promise the largest k) has one distinct prime factor exactly
+//   when r is prime (fmpz_is_probabprime).
+// - In a Galois field the Galois group acts transitively on the prime
+//   ideals above an unramified p, so they all have the same residue degree;
+//   when the monic integral defining polynomial f is squarefree modulo p,
+//   those residue degrees are the degrees of the irreducible factors of f
+//   modulo p (Dedekind-Kummer).  So f modulo p then has a single
+//   distinct-degree class (nmod_poly_factor_distinct_deg).  Four such
+//   primes from 101 up are checked; a non-Galois field passes only if all
+//   four do.
+//
+// Either test can misclassify: a probable prime that is composite, a
+// non-Galois field whose checked primes all factor into equal degrees, or a
+// defining polynomial that is not monic integral (treated as non-Galois).
+// That is safe because the answer only chooses between two paths the
+// transaction already has.  Keeping the minimum-size base is the path every
+// field of degree above kGrhSmallFieldUnguardedMaxDegree took before the
+// widening, and the small-field base is the attempt every smaller-degree
+// field makes, accepted by the same validation as a minimum-size result
+// and falling back to the minimum-size base when it does not publish.  A
+// misclassified field runs on the other base, at the other cost, with the
+// result contract of that path; the guard adds no outcome of its own.
+bool grh_small_field_guard_keeps_minimum_base(const Order& order) noexcept;
 
 // The factor base of the first attempt of a grh class/unit transaction on a
-// field of degree 2 to 12 (kGrhSmallFieldMaxDegree): the reference's
+// field of degree 2 to 20 (kGrhSmallFieldMaxDegree): the reference's
 // factor-base size rule (Buchall_param, buch2.c 2.17.3:3810-3823: the GRH
 // bound LIMC2, raised to nthideal of the degree, :603-637), with no minimum
 // ideal count, floored at the proven generation requirement when that
@@ -372,7 +419,11 @@ inline constexpr slong kGrhSmallFieldMaxDegree = 12;
 // the degree (relation_search::nth_ideal_bound, the computation the proven
 // factor-base plan uses; its grouped update over the non-inert primes is not
 // in general the norm of the n-th smallest non-inert prime ideal).  The
-// attempt is selected only when `bound` < B_min.  When R > B_min neither
+// attempt is selected only when `bound` < B_min and, at degree 13 to 20
+// (above kGrhSmallFieldUnguardedMaxDegree), the field does not look Galois
+// with a discriminant of two or more distinct prime factors (Silex's
+// measured guard, not the reference's; it only chooses the base, see
+// grh_small_field_guard_keeps_minimum_base).  When R > B_min neither
 // base reaches R, so both record unconditional generation as unavailable
 // and GRH generation at B_grh; the floor is then dropped.
 //

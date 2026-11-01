@@ -9,7 +9,18 @@
 #include "../factor_base/factor_base_internal.hpp"
 
 #include <silex/diagnostics.hpp>
+#include <silex/flint/fmpz_poly.hpp>
+#include <silex/flint/nmod_poly.hpp>
+#include <silex/flint/nmod_poly_factor.hpp>
+#include <silex/number_field.hpp>
 #include <silex/signature.hpp>
+
+#include <flint/fmpq_poly.h>
+#include <flint/fmpz.h>
+#include <flint/fmpz_poly.h>
+#include <flint/nmod_poly.h>
+#include <flint/nmod_poly_factor.h>
+#include <flint/ulong_extras.h>
 
 #include <chrono>
 #include <utility>
@@ -47,6 +58,67 @@ bool build_checked_norm_bounded_base(
     base.swap(built);
     return true;
 }
+
+}  // namespace
+
+bool grh_small_field_guard_keeps_minimum_base(const Order& order) noexcept {
+    // Primes from 101 up at which the defining polynomial is reduced.
+    constexpr slong kGuardPrimes = 4;
+    flint::Fmpz discriminant;
+    if (!order.discriminant(flint::FmpzRef(discriminant))) {
+        return false;
+    }
+    fmpz_abs(discriminant.raw(), discriminant.raw());
+    if (fmpz_cmp_ui(discriminant.raw(), UWORD(1)) <= 0) {
+        return false;
+    }
+    // fmpz_is_perfect_power does not promise the largest exponent (2^64 may
+    // come back as (2^32)^2), so take roots until none is left.  Each root is
+    // at most the square root of the previous value, so this ends.
+    flint::Fmpz root;
+    while (fmpz_is_perfect_power(root.raw(), discriminant.raw()) != 0 &&
+           fmpz_cmp_ui(root.raw(), UWORD(1)) > 0) {
+        fmpz_swap(discriminant.raw(), root.raw());
+    }
+    if (fmpz_is_probabprime(discriminant.raw()) != 0) {
+        return false;
+    }
+
+    const NumberField* field = order.parent();
+    const nf_struct* raw = field != nullptr ? field->raw_flint_field()
+                                            : nullptr;
+    if (raw == nullptr || fmpz_is_one(fmpq_poly_denref(raw->pol)) == 0) {
+        return false;
+    }
+    flint::FmpzPoly polynomial;
+    fmpq_poly_get_numerator(polynomial.raw(), raw->pol);
+    const slong degree = fmpz_poly_degree(polynomial.raw());
+    if (degree != order.degree() || degree > kGrhSmallFieldMaxDegree ||
+        fmpz_is_one(fmpz_poly_lead(polynomial.raw())) == 0) {
+        return false;
+    }
+    slong degrees[kGrhSmallFieldMaxDegree];
+    slong* degree_data = degrees;
+    ulong p = 100;
+    for (slong tested = 0; tested < kGuardPrimes;) {
+        p = n_nextprime(p, 1);
+        flint::NmodPoly reduced(p);
+        fmpz_poly_get_nmod_poly(reduced.raw(), polynomial.raw());
+        if (nmod_poly_is_squarefree(reduced.raw()) == 0) {
+            continue;
+        }
+        ++tested;
+        flint::NmodPolyFactor classes;
+        nmod_poly_factor_distinct_deg(classes.raw(), reduced.raw(),
+                                      &degree_data);
+        if (classes.raw()->num != 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace {
 
 // Fills `small_field` for an order of degree 2 to
 // kGrhSmallFieldMaxDegree once grh_factor_base_bound
@@ -92,6 +164,13 @@ bool select_small_field_base(
                         flint::FmpzConstRef(small_field.requirement));
     }
     if (flint::fmpz_cmp(flint::FmpzConstRef(target), minimum_bound) >= 0) {
+        return true;
+    }
+    // The guard runs only where a smaller base is still possible, and before
+    // nth_ideal_bound, which costs far more than the guard on the fields it
+    // keeps on the minimum-size base.
+    if (order.degree() > kGrhSmallFieldUnguardedMaxDegree &&
+        grh_small_field_guard_keeps_minimum_base(order)) {
         return true;
     }
     // The reference raises the GRH bound to nthideal(n), n the degree
