@@ -146,7 +146,9 @@ Added
 Changed
 -------
 - The residue-degree table behind ``nthideal(N)`` (the ``grh`` small-field
-  base bound and the ``proven`` factor-base plan) is built with less work.
+  base bound and the ``proven`` factor-base plan, and the analytic
+  class-number finish that reads the same table through
+  ``plan.residue_degrees``) is built with less work.
   At a word-size prime ``p`` not dividing the equation-order index it reads
   the residue degrees from FLINT's ``nmod_poly`` square-free and
   distinct-degree factorizations of the defining polynomial modulo ``p``
