@@ -371,7 +371,7 @@ inline constexpr slong kGrhSmallFieldUnguardedMaxDegree = 12;
 // kGrhSmallFieldUnguardedMaxDegree, keeps the minimum-size base instead of
 // a smaller small-field base: the field looks Galois and its discriminant
 // has two or more distinct prime factors (for an abelian field, a
-// composite conductor).  Silex's measured rule, not the reference's: on the
+// conductor with two or more distinct prime factors).  Silex's measured rule, not the reference's: on the
 // measured degree 13 to 20 grh rows of that kind the small-field attempt
 // refills its relations for several rounds at an unchanged index bound and
 // costs more than the smaller base saves.  grh_factor_base_bound calls it

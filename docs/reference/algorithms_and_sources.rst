@@ -2798,7 +2798,8 @@ where the floor applies, is below the minimum-size bound (the GRH bound
 doubled until the base has more than 20 prime ideals); it contains every
 prime ideal of norm at most that bound.  At degree 13 to 20 it is also not
 tried on a field that looks Galois and whose discriminant has two or more
-distinct prime factors (for an abelian field, a composite conductor): on the
+distinct prime factors (for an abelian field, a conductor with two or more distinct prime
+factors): on the
 measured rows of that kind the attempt refilled its relations for several
 rounds at an unchanged index bound and cost more than the smaller base
 saved.  The field looks Galois when, at each of four primes ``p`` from 101

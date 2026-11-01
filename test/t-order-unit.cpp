@@ -16851,6 +16851,23 @@ int test_grh_small_field_base_used_up_to_degree_eight() {
     return 0;
 }
 
+// grh_small_field_guard_keeps_minimum_base on the maximal order of
+// `coefficients`.
+bool grh_small_field_guard_keeps_minimum_base_of(
+        const std::vector<slong>& coefficients) {
+    sflint::FmpzPoly polynomial;
+    slong degree = 0;
+    for (const slong coefficient : coefficients) {
+        sflint::fmpz_poly_set_coeff_si(polynomial, degree++, coefficient);
+    }
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpzPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order order(field);
+    assert(order.maximal_order(equation));
+    return silex::detail::grh_small_field_guard_keeps_minimum_base(order);
+}
+
 // The small-field base is tried at degree 9 to 12 without the guard of
 // degree 13 to 20 (kGrhSmallFieldUnguardedMaxDegree).
 // x^9 - x - 1 (h = 1, signature (1, 4), unit rank 4): the GRH bound 17 is
@@ -16897,24 +16914,18 @@ int test_grh_small_field_base_used_up_to_degree_twelve() {
     grh_bounds({-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, minimum_bound,
                grh_bound, duodecic_small_field);
     assert(duodecic_small_field.selected);
-    return 0;
-}
 
-// grh_small_field_guard_keeps_minimum_base on the maximal order of
-// `coefficients`.
-bool grh_small_field_guard_keeps_minimum_base_of(
-        const std::vector<slong>& coefficients) {
-    sflint::FmpzPoly polynomial;
-    slong degree = 0;
-    for (const slong coefficient : coefficients) {
-        sflint::fmpz_poly_set_coeff_si(polynomial, degree++, coefficient);
-    }
-    silex::NumberField field = silex::test::field_by_polynomial(
-            sflint::FmpzPolyConstRef(polynomial));
-    silex::Order equation = silex::test::equation_order(field);
-    silex::Order order(field);
-    assert(order.maximal_order(equation));
-    return silex::detail::grh_small_field_guard_keeps_minimum_base(order);
+    // Q(zeta_21), Phi_21 (Galois, degree 12, disc 3^6 7^10): the guard
+    // predicate is true on it, but it is not consulted at degree 12
+    // (kGrhSmallFieldUnguardedMaxDegree), so the small-field base is
+    // selected.  Oracle: GP 2.17, polcyclo(21), factor(nfdisc(polcyclo(21))).
+    const std::vector<slong> phi21 = {1, -1, 0, 1, -1, 0, 1,
+                                      0, -1, 1, 0, -1, 1};
+    assert(grh_small_field_guard_keeps_minimum_base_of(phi21));
+    silex::detail::GrhSmallFieldBase galois_duodecic;
+    grh_bounds(phi21, minimum_bound, grh_bound, galois_duodecic);
+    assert(galois_duodecic.selected);
+    return 0;
 }
 
 // At degree 13 to 20 (kGrhSmallFieldMaxDegree) the small-field base is
@@ -16924,8 +16935,8 @@ bool grh_small_field_guard_keeps_minimum_base_of(
 //   minimum-size base; the small-field base is selected.
 // - Q(zeta_32), x^16 + 1 (disc 2^64, a power that fmpz_is_perfect_power
 //   may return as a square of a composite power of 2): selected.
-// - Q(zeta_40), x^16 - x^12 + x^8 - x^4 + 1 (composite conductor, disc
-//   2^32 5^12): kept on the minimum-size base at B_min = 92 (without the
+// - Q(zeta_40), x^16 - x^12 + x^8 - x^4 + 1 (conductor with two distinct
+//   prime factors, disc 2^32 5^12): kept on the minimum-size base at B_min = 92 (without the
 //   guard the small-field bound is 46); so is Q(zeta_33), degree 20 (the
 //   inclusive edge of the gate, disc 3^10 11^18).
 // - x^16 - x - 1 (non-Galois, disc 227 * 246027323 * 338142271): the
@@ -16962,9 +16973,9 @@ int test_grh_small_field_guard_up_to_degree_twenty() {
     grh_bounds(phi32, minimum_bound, grh_bound, prime_power_conductor);
     assert(prime_power_conductor.selected);
 
-    silex::detail::GrhSmallFieldBase composite_conductor;
-    grh_bounds(phi40, minimum_bound, grh_bound, composite_conductor);
-    assert(!composite_conductor.selected);
+    silex::detail::GrhSmallFieldBase two_prime_conductor;
+    grh_bounds(phi40, minimum_bound, grh_bound, two_prime_conductor);
+    assert(!two_prime_conductor.selected);
     assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 92));
 
     silex::detail::GrhSmallFieldBase non_galois;
