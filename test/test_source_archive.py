@@ -308,11 +308,14 @@ def main() -> int:
         if args.config:
             configure_command.append(f"-DCMAKE_BUILD_TYPE={args.config}")
         run(configure_command)
-        build_jobs = str(
-            max(2, len(os.sched_getaffinity(0)))
+        available_cpus = (
+            len(os.sched_getaffinity(0))
             if hasattr(os, "sched_getaffinity")
-            else max(2, os.cpu_count() or 2)
+            else os.cpu_count() or 2
         )
+        # At least 2 jobs, at most 4: enough to overlap compile and link on
+        # small runners without multiplying peak memory on large hosts.
+        build_jobs = str(min(4, max(2, available_cpus)))
         build_command = [
             cmake,
             "--build",

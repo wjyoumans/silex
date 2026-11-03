@@ -1122,7 +1122,10 @@ if(SILEX_BUILD_TESTS)
         PROPERTIES TIMEOUT ${SILEX_TEST_TIMEOUT_SECONDS})
     if(SILEX_RELEASE_TEST_NAMES)
         set_tests_properties(${SILEX_RELEASE_TEST_NAMES}
-            PROPERTIES TIMEOUT 900)
+            PROPERTIES TIMEOUT 300)
+    endif()
+    if("silex-source-archive" IN_LIST SILEX_RELEASE_TEST_NAMES)
+        set_tests_properties(silex-source-archive PROPERTIES TIMEOUT 900)
     endif()
 endif()
 
