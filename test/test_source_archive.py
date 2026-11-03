@@ -308,12 +308,17 @@ def main() -> int:
         if args.config:
             configure_command.append(f"-DCMAKE_BUILD_TYPE={args.config}")
         run(configure_command)
+        build_jobs = str(
+            max(2, len(os.sched_getaffinity(0)))
+            if hasattr(os, "sched_getaffinity")
+            else max(2, os.cpu_count() or 2)
+        )
         build_command = [
             cmake,
             "--build",
             str(archive_build),
             "--parallel",
-            "2",
+            build_jobs,
         ]
         if args.config:
             build_command.extend(("--config", args.config))
@@ -324,7 +329,7 @@ def main() -> int:
             "--build",
             str(archive_build),
             "--parallel",
-            "2",
+            build_jobs,
             "--target",
             "docs-html",
         ]

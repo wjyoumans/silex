@@ -37,6 +37,14 @@ jobs:
           -DSILEX_ENABLE_WERROR=ON
       - name: Build
         run: cmake --build build/ci --parallel 2
+      - name: Runner diagnostics
+        run: |
+          echo "nproc: $(nproc)"
+          g++ --version | head -n 1
+          cmake --version | head -n 1
+          pkg-config --modversion flint || true
+          pacman -Q flint benchmark || true
+          grep benchmark_DIR build/ci/CMakeCache.txt || true
       - name: Test
         run: ctest --test-dir build/ci --output-on-failure
       - name: Configure documentation
