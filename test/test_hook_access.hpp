@@ -304,6 +304,15 @@ public:
                 on, std::memory_order_relaxed);
     }
 
+    // While on, the grh small-field bound is floored at the proven generation
+    // requirement at every degree, as it is above degree eight, so a test
+    // written against a floored base of degree two to eight keeps reaching
+    // it.  It only chooses between bases the transaction already tries.
+    static void set_grh_small_field_floor_forced(bool on) noexcept {
+        ComputeTestSeams::grh_small_field_floor_forced_.store(
+                on, std::memory_order_relaxed);
+    }
+
     // While on, a grh transaction whose small-field first attempt is
     // selected does not run that attempt and counts it as failed, so it
     // falls back to the minimum-size base.  Skips no invariant: a real

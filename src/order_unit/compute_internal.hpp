@@ -219,6 +219,14 @@ public:
     static bool grh_small_field_disabled() noexcept {
         return grh_small_field_disabled_.load(std::memory_order_relaxed);
     }
+    // select_small_field_base (class_unit_transaction.cpp): true while the
+    // grh small-field bound should be floored at the proven generation
+    // requirement at every degree, as above kGrhSmallFieldUnflooredMaxDegree,
+    // so a test written against a floored base of degree 2 to 8 keeps
+    // reaching it.  Read once per call.
+    static bool grh_small_field_floor_forced() noexcept {
+        return grh_small_field_floor_forced_.load(std::memory_order_relaxed);
+    }
     // word_quotient_log_resolve (relation_kernel.cpp): counts the calls that
     // took each discrete-log route, so a test can observe the route choice
     // (shared walk below kWordQuotientLogBabyGiantBits bits of ell, baby-step
@@ -381,6 +389,7 @@ private:
     inline static std::atomic<bool> forget_validation_summary_{false};
     inline static std::atomic<bool> continuation_appends_nothing_{false};
     inline static std::atomic<bool> grh_small_field_disabled_{false};
+    inline static std::atomic<bool> grh_small_field_floor_forced_{false};
     inline static std::atomic<bool> fail_word_quotient_log_table_{false};
     inline static std::atomic<bool>
             reduce_mod_units_fixed_approximate_coefficients_{false};

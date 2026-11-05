@@ -143,20 +143,27 @@ bool select_small_field_base(
     small_field.have_requirement = proven_generation_requirement(
             flint::FmpzRef(small_field.requirement),
             small_field.requirement_route, order);
-    if (!small_field.have_requirement) {
+    // Through kGrhSmallFieldUnflooredMaxDegree the base is the reference's,
+    // with no floor at R, so it does not need R; R is still kept, when
+    // computed, for the transaction's builds.
+    const bool floored = order.degree() > kGrhSmallFieldUnflooredMaxDegree ||
+                         ComputeTestSeams::grh_small_field_floor_forced();
+    if (floored && !small_field.have_requirement) {
         // Without the requirement the floor is unknown: keep the
         // minimum-size base, whose generation record is today's.
         return true;
     }
     flint::Fmpz target;
     flint::fmpz_set(flint::FmpzRef(target), grh_bound);
-    // The floor at R applies only when R <= B_min.  When R > B_min neither
-    // the B_min base nor any smaller one reaches R, so both carry the same
-    // generation record (unconditional generation unavailable, GRH
-    // generation at B_grh), and the floor would only keep the base at B_min.
-    // At R == B_min the B_min base is verified to R and a smaller base
-    // would not be, so the floor must still apply: the comparison is `<=`.
-    if (flint::fmpz_cmp(flint::FmpzConstRef(small_field.requirement),
+    // The floor at R applies only above kGrhSmallFieldUnflooredMaxDegree
+    // and only when R <= B_min.  When R > B_min neither the B_min base nor
+    // any smaller one reaches R, so both carry the same generation record
+    // (unconditional generation unavailable, GRH generation at B_grh), and
+    // the floor would only keep the base at B_min.  At R == B_min the B_min
+    // base is verified to R and a smaller base would not be, so the floor
+    // must still apply: the comparison is `<=`.
+    if (floored &&
+        flint::fmpz_cmp(flint::FmpzConstRef(small_field.requirement),
                         minimum_bound) <= 0 &&
         flint::fmpz_cmp(flint::FmpzConstRef(small_field.requirement),
                         flint::FmpzConstRef(target)) > 0) {
@@ -174,8 +181,8 @@ bool select_small_field_base(
         return true;
     }
     // The reference raises the GRH bound to nthideal(n), n the degree
-    // (Buchall_param, buch2.c 2.17.3:3823); the requirement floor is
-    // Silex's.  The primes the factor-base probes decomposed are read from
+    // (Buchall_param, buch2.c 2.17.3:3823); the requirement floor above
+    // kGrhSmallFieldUnflooredMaxDegree is Silex's.  The primes the factor-base probes decomposed are read from
     // their cache rather than factored again.
     flint::Fmpz nth_ideal;
     if (!relation_search::nth_ideal_bound(nth_ideal, order, diagnostics,

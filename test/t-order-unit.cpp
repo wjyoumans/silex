@@ -16672,6 +16672,11 @@ struct TransactionRun {
     std::vector<slong> invariants;
     silex::ProofState generation_status = silex::ProofState::not_checked;
     sflint::Fmpz generation_bound;
+    silex::CertificationMode generation_certification =
+            silex::CertificationMode::unknown;
+    silex::ClassGroupGenerationBasis generation_basis =
+            silex::ClassGroupGenerationBasis::none;
+    sflint::Fmpz generation_certification_bound;
     silex::CertificationMode class_group_certification =
             silex::CertificationMode::unknown;
     silex::ProofState analytic_class_regulator_status =
@@ -16730,6 +16735,14 @@ TransactionRun run_transaction(
         run.generation_status = class_group.factor_base_generation_status();
         assert(class_group.factor_base_generation_bound(
                 sflint::FmpzRef(run.generation_bound)));
+        run.generation_certification =
+                class_group.factor_base_generation_certification();
+        run.generation_basis = class_group.factor_base_generation_basis();
+        if (!class_group.factor_base_generation_certification_bound(
+                    sflint::FmpzRef(run.generation_certification_bound))) {
+            sflint::fmpz_set_si(
+                    sflint::FmpzRef(run.generation_certification_bound), -1);
+        }
         run.class_group_certification = class_group.certification_status();
         run.analytic_class_regulator_status =
                 class_group.analytic_class_regulator_status();
@@ -17146,13 +17159,18 @@ int test_grh_small_field_forced_fallback_builds_minimum_base() {
     return 0;
 }
 
-// The small-field bound is never below the proven generation requirement R,
-// so the generation record is the minimum-size base's.  x^2 + 185: the GRH
-// bound is 10 and R = 15, so the base is built at 15; the transaction
-// publishes h = 16 = 2 x 8 on it with generation verified to 15.  Over the
-// listed degree 2 and 3 fields the selected bound is at least R and below
-// the minimum-size bound.
-int test_grh_small_field_base_floored_at_generation_requirement() {
+// Through degree 8 (kGrhSmallFieldUnflooredMaxDegree) the small-field
+// bound is the reference's LIMC, with no floor at the proven generation
+// requirement R.  x^2 + 185: the GRH bound is 10 and R = 15, and the base is
+// built at 10, as setdebug("bnf",1); bnfinit(x^2+185) prints LIMC = 10 in
+// the reference 2.17.4.  The transaction publishes h = 16 = 2 x 8 on it, with
+// generation recorded under GRH (basis bdf, bound 10) instead of verified to
+// 15 as on the minimum-size base; the class group, the unit rank, the
+// regulator and the class/unit labels are those of the run with the
+// small-field attempt disabled.  For x^2 - 210, x^3 - 7 and
+// x^3 - 11x^2 - 5x + 16 the selected bound is the LIMC that the reference 2.17.4
+// prints (13, 9, 19), below both R and the minimum-size bound.
+int test_grh_small_field_base_unfloored_through_degree_eight() {
     const std::vector<slong> quadratic = {185, 0, 1};
     sflint::Fmpz minimum_bound;
     sflint::Fmpz grh_bound;
@@ -17162,33 +17180,99 @@ int test_grh_small_field_base_floored_at_generation_requirement() {
     assert(small_field.selected && small_field.have_requirement);
     assert(sflint::fmpz_equal_si(
             sflint::FmpzConstRef(small_field.requirement), 15));
-    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 15));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 10));
 
     const TransactionRun run = run_transaction(
             quadratic, silex::CertificationMode::grh, 5000, 500);
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
+    const TransactionRun disabled = run_transaction(
+            quadratic, silex::CertificationMode::grh, 5000, 500);
+    silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
+    assert(run.ok && run.audit.final_result_published);
+    assert(disabled.ok && disabled.audit.final_result_published);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    run.audit.policy.selected_factor_base_bound),
+            10));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.class_order), 16));
+    assert((run.invariants == std::vector<slong>{2, 8}));
+    assert(run.generation_status == silex::ProofState::unavailable);
+    assert(run.generation_certification == silex::CertificationMode::grh);
+    assert(run.generation_basis == silex::ClassGroupGenerationBasis::bdf);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(run.generation_certification_bound), 10));
+    assert(disabled.generation_certification ==
+           silex::CertificationMode::proven);
+    assert(disabled.generation_basis ==
+           silex::ClassGroupGenerationBasis::minkowski_type);
+    assert(disabled.generation_status == silex::ProofState::verified);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(disabled.generation_certification_bound), 15));
+    assert(sflint::fmpz_equal(sflint::FmpzConstRef(run.class_order),
+                              sflint::FmpzConstRef(disabled.class_order)));
+    assert(run.invariants == disabled.invariants);
+    assert(run.free_rank == disabled.free_rank);
+    assert(run.regulator.has_value() && disabled.regulator.has_value());
+    assert(::arb_overlaps(run.regulator->raw(),
+                          disabled.regulator->raw()) != 0);
+    assert(run.class_group_certification ==
+           disabled.class_group_certification);
+    assert(run.audit.class_group_certification ==
+           disabled.audit.class_group_certification);
+    assert(run.audit.unit_group_certification ==
+           disabled.audit.unit_group_certification);
+
+    const std::vector<std::pair<std::vector<slong>, slong>> fields = {
+            {{-210, 0, 1}, 13},
+            {{-7, 0, 0, 1}, 9},
+            {{16, -5, -11, 1}, 19}};
+    for (const auto& [coefficients, limc] : fields) {
+        grh_bounds(coefficients, minimum_bound, grh_bound, small_field);
+        assert(small_field.selected && small_field.have_requirement);
+        assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound),
+                                     limc));
+        assert(sflint::fmpz_cmp(
+                       sflint::FmpzConstRef(small_field.bound),
+                       sflint::FmpzConstRef(small_field.requirement)) < 0);
+        assert(sflint::fmpz_cmp(sflint::FmpzConstRef(small_field.bound),
+                                sflint::FmpzConstRef(minimum_bound)) < 0);
+    }
+    return 0;
+}
+
+// Above degree 8 (kGrhSmallFieldUnflooredMaxDegree) the small-field bound
+// is still floored at the proven generation requirement R when R <= B_min.
+// x^12 - x - 1: the GRH bound is 25, R = 27 (Zimmert's twin-class bound)
+// and the minimum-size bound is 200, so the base is built at 27, and the
+// transaction publishes on it with generation verified to 27 (basis
+// zimmert_twin_class).
+int test_grh_small_field_base_floored_above_degree_eight() {
+    const std::vector<slong> duodecic = {-1, -1, 0, 0, 0, 0, 0,
+                                         0,  0,  0, 0, 0, 1};
+    sflint::Fmpz minimum_bound;
+    sflint::Fmpz grh_bound;
+    silex::detail::GrhSmallFieldBase small_field;
+    grh_bounds(duodecic, minimum_bound, grh_bound, small_field);
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(grh_bound), 25));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(minimum_bound), 200));
+    assert(small_field.selected && small_field.have_requirement);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(small_field.requirement), 27));
+    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 27));
+
+    const TransactionRun run = run_transaction(
+            duodecic, silex::CertificationMode::grh, 5000, 500);
     assert(run.ok && run.audit.final_result_published);
     assert(sflint::fmpz_equal_si(
             sflint::FmpzConstRef(
                     run.audit.policy.selected_factor_base_bound),
-            15));
-    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.class_order), 16));
-    assert((run.invariants == std::vector<slong>{2, 8}));
+            27));
     assert(run.generation_status == silex::ProofState::verified);
-    assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(run.generation_bound),
-                                 15));
-
-    const std::vector<std::vector<slong>> fields = {
-            {-210, 0, 1}, {-7, 0, 0, 1}, {16, -5, -11, 1}, {-146, 0, 1},
-            {-1, -11, -8, 1}};
-    for (const std::vector<slong>& coefficients : fields) {
-        grh_bounds(coefficients, minimum_bound, grh_bound, small_field);
-        assert(small_field.selected && small_field.have_requirement);
-        assert(sflint::fmpz_cmp(
-                       sflint::FmpzConstRef(small_field.bound),
-                       sflint::FmpzConstRef(small_field.requirement)) >= 0);
-        assert(sflint::fmpz_cmp(sflint::FmpzConstRef(small_field.bound),
-                                sflint::FmpzConstRef(minimum_bound)) < 0);
-    }
+    assert(run.generation_certification == silex::CertificationMode::proven);
+    assert(run.generation_basis ==
+           silex::ClassGroupGenerationBasis::zimmert_twin_class);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(run.generation_certification_bound), 27));
     return 0;
 }
 
@@ -18901,7 +18985,8 @@ int main() {
     test_grh_small_field_guard_up_to_degree_twenty();
     test_grh_small_field_fallback_keeps_results();
     test_grh_small_field_forced_fallback_builds_minimum_base();
-    test_grh_small_field_base_floored_at_generation_requirement();
+    test_grh_small_field_base_unfloored_through_degree_eight();
+    test_grh_small_field_base_floored_above_degree_eight();
     test_grh_small_field_record_matches_disabled_when_requirement_exceeds_minimum();
     test_grh_small_field_base_raised_to_reference_nth_ideal();
     test_relation_refill_target_rule();

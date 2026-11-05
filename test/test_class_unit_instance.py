@@ -352,25 +352,26 @@ def assert_grh_minkowski_equality_boundary(exe: Path, root: Path) -> None:
     # verifies with `>=`, so a GRH-sized factor base that reaches the
     # Minkowski-type bound exactly (not just strictly above it) records
     # unconditional (`verified`) generation, while the published label
-    # stays grh. x^2 - 31333: 31333 is prime and 1 mod 4, so D = 31333
+    # stays grh. x^2 - 2085: 2085 = 3 * 5 * 139 is 1 mod 4, so D = 2085
     # and the real-quadratic branch of factor_base_class_group_bound gives
-    # floor(sqrt(31333) / 2) = 88, exactly the grh policy's selected bound
-    # here (the BDF bound 22, doubled until the base has more than 20 prime
-    # ideals). h = 19, class group Z/19 (GP 2.17 quadclassunit(31333),
-    # bnfinit and bnfcertify).
+    # floor(sqrt(2085) / 2) = 22, exactly the grh policy's selected bound
+    # here (the BDF bound 22, the reference's LIMC: GP 2.17
+    # setdebug("bnf", 1); bnfinit(x^2 - 2085) prints LIMC = 22). h = 2,
+    # class group Z/2 (GP 2.17 quadclassunit(2085), bnfinit and
+    # bnfcertify).
     instance = run_json(
-        [str(exe), "--coeffs", "-31333,0,1", "--mode", "grh"], root
+        [str(exe), "--coeffs", "-2085,0,1", "--mode", "grh"], root
     )
     assert instance["success"] is True
     assert instance["final_result_published"] is True
     assert instance["certification_status"] == "grh"
-    assert instance["factor_base_bound"] == "88"
-    assert instance["requested_factor_base_bound"] == "88"
+    assert instance["factor_base_bound"] == "22"
+    assert instance["requested_factor_base_bound"] == "22"
     assert instance["class_group"]["factor_base_generation_status"] == (
         "verified"
     )
-    assert instance["class_group"]["order"] == "19"
-    assert instance["class_group"]["invariants"] == ["19"]
+    assert instance["class_group"]["order"] == "2"
+    assert instance["class_group"]["invariants"] == ["2"]
     # Generation verified to the Minkowski-type bound is reported proven,
     # which tells this result apart from one whose generation rests on GRH
     # although both carry grh labels.
@@ -378,11 +379,42 @@ def assert_grh_minkowski_equality_boundary(exe: Path, root: Path) -> None:
     assert class_group["factor_base_generation_certification"] == "proven"
     assert class_group["factor_base_generation_basis"] == "minkowski_type"
     assert class_group["generation_different_route"] is None
-    assert class_group["factor_base_generation_certification_bound"] == "88"
+    assert class_group["factor_base_generation_certification_bound"] == "22"
     # Completeness rests on the Belabas-Friedman hR that a grh request
     # takes in every degree.
     assert class_group["class_unit_completeness_certification"] == "grh"
     assert class_group["class_unit_completeness_basis"] == (
+        "belabas_friedman"
+    )
+
+    # Through degree 8 the small-field base is the reference's LIMC, with no
+    # floor at the proven generation requirement. x^2 - 31333 (D = 31333,
+    # prime and 1 mod 4): the base is the BDF bound 22 (GP 2.17
+    # setdebug("bnf", 1); bnfinit(x^2 - 31333) prints LIMC = 22), below the
+    # Minkowski-type bound 88, so generation rests on GRH (basis bdf, bound
+    # 22) and is not `verified`; the class group Z/19 and the grh labels are
+    # those the minimum-size base gives (GP 2.17 quadclassunit(31333),
+    # bnfinit and bnfcertify).
+    below = run_json(
+        [str(exe), "--coeffs", "-31333,0,1", "--mode", "grh"], root
+    )
+    assert below["success"] is True
+    assert below["final_result_published"] is True
+    assert below["certification_status"] == "grh"
+    assert below["factor_base_bound"] == "22"
+    assert below["requested_factor_base_bound"] == "88"
+    assert below["class_group"]["order"] == "19"
+    assert below["class_group"]["invariants"] == ["19"]
+    assert below["class_group"]["certification"] == "grh"
+    assert below["unit_group"]["certification"] == "grh"
+    below_group = below["class_group"]
+    assert below_group["factor_base_generation_status"] == "unavailable"
+    assert below_group["factor_base_generation_certification"] == "grh"
+    assert below_group["factor_base_generation_basis"] == "bdf"
+    assert below_group["generation_different_route"] is None
+    assert below_group["factor_base_generation_certification_bound"] == "22"
+    assert below_group["class_unit_completeness_certification"] == "grh"
+    assert below_group["class_unit_completeness_basis"] == (
         "belabas_friedman"
     )
 
@@ -856,8 +888,12 @@ def main() -> int:
         assert provenance["class_unit_completeness_basis"] == (
             "belabas_friedman"
         )
-    # Each GRH-generation row is below the proven requirement; the
-    # x^2 - 31333 row sits exactly on the Minkowski-type bound.
+    # Each GRH-generation row is below the proven requirement.  Through
+    # degree 8 the small-field base has no floor at the requirement, so the
+    # x^2 - 31333 row (base 22, Minkowski-type bound 88) and the
+    # x^4 - 6x^3 - 4x^2 + 4x + 6 row (base 24, twin-class bound 91) are
+    # among them; assert_grh_minkowski_equality_boundary covers a base on
+    # the Minkowski-type bound exactly.
     for field_id in (
         "cubic_x3_x_200_grh",
         "real_quadratic_100003_grh",
@@ -865,16 +901,11 @@ def main() -> int:
         "quintic_disc401370255_grh",
         "real_quadratic_10007_grh",
         "imaginary_quadratic_100003_grh",
+        "real_quadratic_31333_grh",
+        "quartic_disc1208000_grh",
     ):
         used, requirement, minkowski = grh_bounds[field_id]
         assert used < requirement
-    used, requirement, minkowski = grh_bounds["real_quadratic_31333_grh"]
-    assert used == requirement == minkowski
-    # The x^4 - 6x^3 - 4x^2 + 4x + 6 row's base (96) is below the
-    # Minkowski-type bound (113) but reaches the twin-class bound (91), so
-    # its generation is proven.
-    used, requirement, minkowski = grh_bounds["quartic_disc1208000_grh"]
-    assert requirement <= used < minkowski
     # The LMFDB 6.6.46411625.1 sextic's base (152) is far above its
     # twin-class bound (25), so its generation is proven.
     used, requirement, minkowski = grh_bounds["lmfdb_6_6_46411625_1_grh"]

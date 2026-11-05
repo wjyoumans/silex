@@ -177,6 +177,44 @@ Changed
   corpus rows are unchanged, from -2.08% to +0.02% per row.  Outputs with
   timing keys removed are identical on all 213 rows.
 
+- A ``grh`` class/unit transaction on a maximal order of degree two to
+  eight first runs on PARI's base (PARI 2.17.3 ``buch2.c:Buchall_param``,
+  lines 3810-3823: the GRH bound raised to ``nthideal(N)``) with no floor at
+  the proven generation requirement; above degree eight the floor stays.
+  Where the floor raised the base, factor-base generation of the result is
+  now recorded under GRH instead of unconditionally:
+  ``factor_base_generation_certification()`` is ``grh`` instead of
+  ``proven``, ``factor_base_generation_basis()`` is ``bdf`` instead of
+  ``minkowski_type`` or ``zimmert_twin_class``,
+  ``factor_base_generation_certification_bound()`` is the GRH bound,
+  ``factor_base_generation_status()`` is ``unavailable`` instead of
+  ``verified``, and ``generation_different_route`` is no longer
+  ``kor1_generation``.  A later zeta promotion of such a result fails
+  closed, as documented for any base that covers only the GRH bound.  Class
+  groups, unit ranks, regulator values, certification labels and failure
+  rules are unchanged.  On the 184 ``grh`` corpus and fixture rows, 24 rows
+  change (all others are identical): ``imaginary_quadratic_185_grh``,
+  ``real_quadratic_31333_grh``, ``real_quadratic_210_proven``,
+  ``pure_x3_minus_7``, ``random_d3_h16_s48_proven``,
+  ``quartic_disc1208000_grh``, ``random_d4_h8_s41_proven``,
+  ``multiquadratic_m5_p13``, ``quartic_disc70640_proven``,
+  ``pure_x4_minus_7``, ``quartic_disc223479_proven``,
+  ``simplest_quartic_t12``, ``simplest_quartic_t7``,
+  ``random_d4_h16_s59_proven``, ``pure_x5_minus_3``, ``pure_x5_minus_7``,
+  ``pure_x6_minus_5``, ``pure_x6_minus_3``, ``lmfdb_6_6_49744125_1``,
+  ``lmfdb_8_0_64000000_3``, ``pure_x8_minus_2``, ``pure_x8_minus_5``,
+  ``lmfdb_8_8_73116160000_2`` and ``lmfdb_8_8_82944000000_1``.  Besides the
+  generation record, ``factor_base_bound`` falls (for example 15 to 10 for
+  ``x^2 + 185`` and 91 to 24 for ``quartic_disc1208000_grh``), the
+  relation, generator and kernel counts and the ``relation_sources`` split
+  change, and on 4 rows ``unit_group.regulator_radius`` changes (by at most
+  2e-34).  Callgrind instruction counts of the transaction (busy machine, no
+  wall-clock claim) fall from 23.6M to 13.6M on ``quartic_disc1208000_grh``
+  and from 62.6M to 39.4M on ``pure_x8_minus_5``, and rise from 20.4M to
+  34.2M on ``pure_x4_minus_7`` and from 15.3M to 17.1M on
+  ``pure_x5_minus_3``.  See "Class groups and order units" in
+  :doc:`../reference/algorithms_and_sources`.
+
 - The residue-degree table behind ``nthideal(N)`` (the ``grh`` small-field
   base bound and the ``proven`` factor-base plan, and the analytic
   class-number finish that reads the same table through

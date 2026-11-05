@@ -2841,6 +2841,21 @@ int test_imaginary_quadratic_grh_lowered_cutoff_boundary() {
 
 }  // namespace
 
+// Runs `test` with the grh small-field bound floored at the proven
+// generation requirement at every degree
+// (TestHookAccess::set_grh_small_field_floor_forced), as it was through
+// degree 8 before kGrhSmallFieldUnflooredMaxDegree.  The tests run this way
+// pin rules (relation budgets, rank-neutral relations, the Galois-image
+// retry, the refill growth) on the floored bases they were written against;
+// without the floor those fields run on the reference's smaller base
+// (t-order-unit, test_grh_small_field_base_unfloored_through_degree_eight).
+int with_grh_small_field_floor_forced(int (*test)()) {
+    silex::detail::TestHookAccess::set_grh_small_field_floor_forced(true);
+    const int status = test();
+    silex::detail::TestHookAccess::set_grh_small_field_floor_forced(false);
+    return status;
+}
+
 // The grh small-field attempt's budgets
 // (grh_small_field_relation_budget, grh_small_field_candidate_budget):
 // max(L_min, 2 KC + 2 RU + 5) relations, after reference buch2.c (2.17.3)
@@ -2855,7 +2870,9 @@ int test_imaginary_quadratic_grh_lowered_cutoff_boundary() {
 // 48.17053361161202165175443634015178917283... and generation verified
 // (the base reaches the Zimmert-type generation bound 57).
 // GP 2.17: bnf = bnfinit(x^3 - 11*x^2 - 5*x + 16, 1); bnf.cyc; bnf.reg;
-// bnfcertify(bnf) (= 1).
+// bnfcertify(bnf) (= 1).  The bound 57 is the floor at the twin-class
+// requirement; main runs this test with the floor forced
+// (with_grh_small_field_floor_forced).
 int test_grh_small_field_budget_completes_rank_deficient_cubic() {
     namespace detail = silex::detail;
     if (detail::grh_small_field_relation_budget(17, 22, 2) != 45 ||
@@ -2956,7 +2973,9 @@ int test_grh_small_field_budget_completes_rank_deficient_cubic() {
 // transaction fell back to bound 100.  Now it publishes on the small base,
 // bound 49: trivial class group, unit rank 4, regulator
 // 49.17218820648522678837446370955154812..., generation verified.
-// GP 2.17: bnf = bnfinit(x^8 - 2, 1); bnf.cyc; bnf.reg.
+// GP 2.17: bnf = bnfinit(x^8 - 2, 1); bnf.cyc; bnf.reg.  The bound 49 is
+// the floor at the twin-class requirement; main runs this test with the
+// floor forced (with_grh_small_field_floor_forced).
 int test_grh_small_field_budget_skips_rank_neutral_relations() {
     namespace detail = silex::detail;
     const slong coefficients[] = {-2, 0, 0, 0, 0, 0, 0, 0};
@@ -3281,8 +3300,10 @@ int test_grh_small_field_galois_image_retry() {
     // on the small base stalls below full unit rank; the transaction skips
     // the retry, which would only repeat the first attempt, and falls back to
     // the minimum-size bound 112.  With the default limit the first attempt
-    // reaches full unit rank and publishes on the small base (bound 25),
-    // also without a retry.  Class group C2, regulator
+    // reaches full unit rank and publishes on the small base (bound 25, the
+    // floor at the twin-class requirement; main runs this test with the
+    // floor forced, with_grh_small_field_floor_forced), also without a
+    // retry.  Class group C2, regulator
     // 14.229975145405511722395637833443108790...
     // GP 2.17: bnf = bnfinit(x^4 - 7, 1); bnf.cyc; bnf.reg;
     // bnfcertify(bnf) (= 1); nfgaloisconj(x^4 - 7); idealprimedec(nf, 3).
@@ -3334,7 +3355,9 @@ int test_grh_small_field_galois_image_retry() {
 // attempt reaches full rank and publishes with 35 relations, no early
 // stall, no retry and no images.
 // x^4 - 7 (h = 2, unit rank 2): the first attempt publishes on the small
-// base (bound 25) either way, with 34 relations from 2-relation refills and
+// base (bound 25, the floor at the twin-class requirement; main runs this
+// test with the floor forced, with_grh_small_field_floor_forced) either
+// way, with 34 relations from 2-relation refills and
 // 36 with the growth.  Its relation budget is close: starting the growth at
 // the third such round, or stopping it at 4 or 6, made this attempt run
 // into the budget below full rank and leave the small base, so the row
@@ -4792,17 +4815,25 @@ int main() {
     status |= test_imaginary_quadratic_grh_lowered_cutoff_boundary();
     status |= test_imaginary_quadratic_grh_refine_uses_exact_index();
     status |= test_grh_generation_below_minkowski_bound();
-    status |= test_grh_small_field_budget_completes_rank_deficient_cubic();
-    status |= test_grh_small_field_budget_skips_rank_neutral_relations();
+    status |= with_grh_small_field_floor_forced(
+            test_grh_small_field_budget_completes_rank_deficient_cubic);
+    status |= with_grh_small_field_floor_forced(
+            test_grh_small_field_budget_skips_rank_neutral_relations);
     status |= test_grh_small_field_saturation_publishes_small_base();
-    status |= test_grh_small_field_galois_image_retry();
-    status |= test_grh_rank_stall_refill_growth();
+    status |= with_grh_small_field_floor_forced(
+            test_grh_small_field_galois_image_retry);
+    status |= with_grh_small_field_floor_forced(
+            test_grh_rank_stall_refill_growth);
     status |= test_proven_finish_refinement_growth();
     status |= test_proven_finish_refinement_empty_pass();
-    status |= test_grh_small_field_rank_neutral_relation_limit();
+    // Assumes the floored grh base (floor forced).
+    status |= with_grh_small_field_floor_forced(
+            test_grh_small_field_rank_neutral_relation_limit);
     status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_grh_unit_rank_precheck_wrong_deficit_at_early_stall();
-    status |= test_real_quadratic_h_gt_one_proven_saturation();
+    // Assumes the floored grh base (floor forced).
+    status |= with_grh_small_field_floor_forced(
+            test_real_quadratic_h_gt_one_proven_saturation);
     status |= test_quintic_disc11119_proven_prepass_route();
     status |= test_real_quadratic_proven_saturation_aux_prime_above_1000();
     status |= test_real_quadratic_proven_d100000005();

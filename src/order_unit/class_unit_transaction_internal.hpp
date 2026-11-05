@@ -367,6 +367,16 @@ inline constexpr slong kGrhSmallFieldMaxDegree = 20;
 // has two or more distinct prime factors keeps the minimum-size base.
 inline constexpr slong kGrhSmallFieldUnguardedMaxDegree = 12;
 
+// Largest degree on which the small-field bound is not floored at the proven
+// generation requirement (see GrhSmallFieldBase): through it the base is the
+// reference's (Buchall_param, buch2.c 2.17.3:3810-3823), so a result on it
+// records GRH generation at the GRH bound where the minimum-size base would
+// have verified generation unconditionally.  Above it, up to
+// kGrhSmallFieldMaxDegree, the floor keeps the minimum-size base's
+// generation record.  Silex's limit, not the reference's, which has no
+// floor at any degree.
+inline constexpr slong kGrhSmallFieldUnflooredMaxDegree = 8;
+
 // True when the maximal order `order`, of degree above
 // kGrhSmallFieldUnguardedMaxDegree, keeps the minimum-size base instead of
 // a smaller small-field base: the field looks Galois and its discriminant
@@ -408,10 +418,13 @@ bool grh_small_field_guard_keeps_minimum_base(const Order& order) noexcept;
 // field of degree 2 to 20 (kGrhSmallFieldMaxDegree): the reference's
 // factor-base size rule (Buchall_param, buch2.c 2.17.3:3810-3823: the GRH
 // bound LIMC2, raised to nthideal of the degree, :603-637), with no minimum
-// ideal count, floored at the proven generation requirement when that
-// requirement is at most B_min, so that the generation record matches the
-// base built under the minimum-size rule.  `bound` is
-//   min(B_min, max(B_grh, R', N_n)),  R' = R if R <= B_min, else 0,
+// ideal count.  Above kGrhSmallFieldUnflooredMaxDegree it is also floored
+// at the proven generation requirement when that requirement is at most
+// B_min, so that the generation record matches the base built under the
+// minimum-size rule; through that degree it is not, and a result on a base
+// below R records GRH generation at B_grh.  `bound` is
+//   min(B_min, max(B_grh, R', N_n)),
+//   R' = R if n > kGrhSmallFieldUnflooredMaxDegree and R <= B_min, else 0,
 // where B_grh is the GRH generation bound, B_min the bound
 // grh_factor_base_bound selects (B_grh doubled until the base has more than
 // 20 prime ideals), R the proven generation requirement
@@ -425,7 +438,9 @@ bool grh_small_field_guard_keeps_minimum_base(const Order& order) noexcept;
 // measured guard, not the reference's; it only chooses the base, see
 // grh_small_field_guard_keeps_minimum_base).  When R > B_min neither
 // base reaches R, so both record unconditional generation as unavailable
-// and GRH generation at B_grh; the floor is then dropped.
+// and GRH generation at B_grh; the floor is then dropped.  Above
+// kGrhSmallFieldUnflooredMaxDegree no attempt is made when R cannot be
+// computed.
 //
 // `base` is FactorBase::build_prime_ideal_norm_bounded(bound), every prime
 // ideal in it checked to have positive residue degree.
