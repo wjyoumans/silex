@@ -4670,7 +4670,8 @@ Changed
   equation order is written in closed form, as the HNF of ``a O + (theta - r)
   O`` with ``a`` the prime power and ``r`` the lifted root, when the second
   generator vanishes at the root modulo ``p`` (then ``P^k`` lies in that
-  ideal and both have index ``a``); otherwise the power is formed as before.
+  ideal and both have index ``a``); otherwise the second generator is powered modulo ``p^m``, which
+  gives the same HNF.
   Results are unchanged: ``cyclotomic_52_phi24`` ``proven`` gives the same
   output as before and dropped from 55.5 s to 17.1 s on a busy machine, a
   measurement that has not been repeated on an idle one.

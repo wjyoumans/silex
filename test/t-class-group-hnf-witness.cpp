@@ -3167,51 +3167,59 @@ int test_saturate_full_row_rank_lattice_matches_general_solve() {
 }
 
 // prime_ideal_power_for_test (compact_de_evaluate's prime power) takes the
-// closed form for a degree-one prime of an equation order; it must equal the
-// repeated product of the prime ideal.  Q(zeta_13), p = 53 and 79 (1 mod 13,
-// so every prime above p has e = f = 1), exponents 0..6.
-int test_degree_one_prime_power_closed_form() {
+// closed form for a degree-one prime of an equation order and powers any
+// other prime modulo p^m; both must equal the repeated product of the prime
+// ideal.  Exponents 0..6.
+int check_prime_powers(const std::vector<slong>& coefficients,
+                       slong p,
+                       slong primes_above,
+                       slong ramification,
+                       slong residue_degree) {
     sflint::FmpqPoly polynomial;
-    for (slong i = 0; i <= 12; ++i) {
-        sflint::fmpq_poly_set_coeff_si(polynomial, i, 1);
+    for (std::size_t i = 0; i < coefficients.size(); ++i) {
+        sflint::fmpq_poly_set_coeff_si(
+                polynomial, static_cast<slong>(i), coefficients[i]);
     }
     const silex::NumberField field = silex::test::field_by_polynomial(
             sflint::FmpqPolyConstRef(polynomial));
     const silex::Order order = silex::test::equation_order(field);
-    const slong primes[] = {53, 79};
-    slong closed_forms = 0;
-    for (const slong p : primes) {
-        sflint::Fmpz prime_value;
-        sflint::fmpz_set_si(sflint::FmpzRef(prime_value), p);
-        silex::PrimeIdealList factors;
-        assert(silex::decompose_prime(
-                factors, order, sflint::FmpzConstRef(prime_value)));
-        assert(factors.size() == 12);
-        for (slong k = 0; k < factors.size(); ++k) {
-            const silex::PrimeIdeal& prime = *factors.at(k);
-            assert(prime.ramification_index() == 1 &&
-                   prime.residue_degree() == 1);
-            silex::Ideal base(order);
-            assert(prime.get_ideal(base));
-            silex::Ideal expected(order);
-            assert(expected.one());
-            for (slong exponent = 0; exponent <= 6; ++exponent) {
-                silex::Ideal actual(order);
-                bool handled = false;
-                assert(silex::detail::prime_ideal_power_for_test(
-                        actual, handled, prime, exponent));
-                assert(handled);
-                assert(actual.equal(expected));
-                if (exponent >= 2) {
-                    ++closed_forms;
-                }
-                silex::Ideal next(order);
-                assert(next.multiply(expected, base));
-                assert(expected.set(next));
-            }
+    sflint::Fmpz prime_value;
+    sflint::fmpz_set_si(sflint::FmpzRef(prime_value), p);
+    silex::PrimeIdealList factors;
+    assert(silex::decompose_prime(
+            factors, order, sflint::FmpzConstRef(prime_value)));
+    assert(factors.size() == primes_above);
+    for (slong k = 0; k < factors.size(); ++k) {
+        const silex::PrimeIdeal& prime = *factors.at(k);
+        assert(prime.ramification_index() == ramification);
+        assert(prime.residue_degree() == residue_degree);
+        silex::Ideal base(order);
+        assert(prime.get_ideal(base));
+        silex::Ideal expected(order);
+        assert(expected.one());
+        for (slong exponent = 0; exponent <= 6; ++exponent) {
+            silex::Ideal actual(order);
+            bool handled = false;
+            assert(silex::detail::prime_ideal_power_for_test(
+                    actual, handled, prime, exponent));
+            assert(handled);
+            assert(actual.equal(expected));
+            silex::Ideal next(order);
+            assert(next.multiply(expected, base));
+            assert(expected.set(next));
         }
     }
-    assert(closed_forms == 24 * 5);
+    return 0;
+}
+
+// Q(zeta_13): p = 53 and 79 (1 mod 13, e = f = 1, the closed form), p = 5
+// (f = 4).  Q(i): p = 2 (e = 2).
+int test_degree_one_prime_power_closed_form() {
+    const std::vector<slong> cyclotomic(13, 1);
+    assert(check_prime_powers(cyclotomic, 53, 12, 1, 1) == 0);
+    assert(check_prime_powers(cyclotomic, 79, 12, 1, 1) == 0);
+    assert(check_prime_powers(cyclotomic, 5, 3, 1, 4) == 0);
+    assert(check_prime_powers({1, 0, 1}, 2, 1, 2, 1) == 0);
     return 0;
 }
 

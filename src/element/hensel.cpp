@@ -4870,7 +4870,8 @@ FactoredNoLiftPowerResult factored_power_test_without_lift(
     if (!disproved && (abandoned || !nonconstant)) {
         return FactoredNoLiftPowerResult::unknown;
     }
-    // The evaluated test would have reached step 2 and skipped its lift.
+    // Count one skipped lift (test-only; see the header for when the evaluated
+    // test would not have counted it).
     (void)pure_power_lift_skipped(degree, exponent);
     if (disproved) {
         SILEX_PROFILE_EVENT(

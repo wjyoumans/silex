@@ -323,8 +323,9 @@ enum class FactoredNoLiftPowerResult : unsigned char {
 // residue at a prime where every factor is p-integral proves the product is
 // not rational.  Every other case,
 // including an abandoned scan (a factor that is not p-integral), is
-// `unknown`.  A decisive answer counts the skipped lift the evaluated test
-// would have counted.
+// `unknown`.  A decisive answer counts one skipped lift.  The evaluated
+// test counts it only when its first-prime screen does not decide first, so
+// this test-only count can be higher for leftovers that screen disproves.
 FactoredNoLiftPowerResult factored_power_test_without_lift(
         const NumberField& parent,
         std::span<const FactorPower<Element>> factors,

@@ -4355,7 +4355,11 @@ bool order_element_integral_polynomial(flint::FmpqPoly& out,
 // beta = beta(r_a) mod L with p | beta(r_a), so beta^exponent lies in L,
 // and P^exponent = a O + beta^exponent O (the two-element form the general
 // route uses) lies in L.  Both have index a = N(P)^exponent in O, so they
-// are equal, and the HNF is the one the general route computes.
+// are equal, and the HNF is the one the general route computes.  The index
+// of P^exponent needs P invertible, which the order's maximality does not
+// give (it may be an equation order of unknown maximality); it comes from the
+// simple-root check in the lift (F'(r) != 0 mod p makes Z[theta] regular at
+// (p, theta - r)), so N(P^exponent) = a.
 bool degree_one_prime_power_closed_form(
         Ideal& out,
         const Order& order,
