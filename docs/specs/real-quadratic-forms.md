@@ -44,28 +44,31 @@ own backend), degree three and up, public API changes.
    factor-base bound (`grh_factor_base_bound`), a `norm_bounded` factor
    base, `lll` relations, `class_relation` units and `lll` continuation.
    The `quadratic_rank_one` / `relation_completion_table` branch at
-   `class_unit_transaction.cpp:291-295` and the generic plan call at
-   `class_unit_transaction.cpp:302-317` are reached only by `proven`
+   `class_unit_transaction.cpp:292-295` and the generic plan call at
+   `class_unit_transaction.cpp:303-318` are reached only by `proven`
    requests. The comment at
-   `src/class_group/relation_factor_base_plan.cpp:880-886` ("Silex routes
+   `src/class_group/relation_factor_base_plan.cpp:881-887` ("Silex routes
    real quadratic orders through the generic plan", the PARI floor applied
    to imaginary orders only) therefore describes the proven path; on the grh
    path a real quadratic order uses the GRH norm-bounded base and the LLL
-   relation route.
-2. Dispatch. `compute.cpp:6072-6075` sends the `lll` relation policy to
+   relation route. (`quadratic_working_bound_floor` follows the comment, at
+   `relation_factor_base_plan.cpp:888`.)
+2. Dispatch. `compute.cpp:6073-6077` sends the `lll` relation policy to
    `OrderUnitGroup::compute_with_relation_class_group_`
    (`src/order_unit/compute.cpp:5151`).
-3. Relations. `compute_tentative_candidate_` builds the class relations
-   (`compute.cpp:5197-5208`); the relation-production route first offers
-   the order to the imaginary form backend
-   (`src/class_group/relation_production.cpp:68-85`), which declines real
-   orders (signature and discriminant-sign checks,
+3. Relations. `compute_tentative_candidate_`
+   (`src/class_group/lll_relation_search.cpp:2054`, called at
+   `compute.cpp:5200-5211`) runs the LLL relation route
+   (`run_lll_relation_route_`, `lll_relation_search.cpp:1545`). The
+   imaginary form backend is not on this path: it is reached only under the
+   `relation_completion_table` policy
+   (`src/class_group/native_relation_search.cpp:1343-1351`, then
+   `src/class_group/relation_production.cpp:68-85`), and its guard declines
+   real orders anyway (signature and discriminant-sign checks,
    `src/class_group/maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`).
-   For rank one the relation target is the rank plus a surplus of five
-   (`relation_production.cpp:47-53`).
 4. Units. Because `transaction && rank > 0`, the refresh options set
    `use_class_relation_units` and `require_source_units`
-   (`compute.cpp:5306-5317`); units come from `set_class_relation_units`
+   (`compute.cpp:5307-5317`); units come from `set_class_relation_units`
    (relation-kernel linear algebra). The continued-fraction shortcut for
    degree two is excluded on the transaction path
    (`compute.cpp:5394-5396`, `!transaction`).
@@ -83,7 +86,7 @@ own backend), degree three and up, public API changes.
    Theorem 7) accepts the candidate pair; `publish_grh_labels`
    (`src/class_group/class_group.cpp:7031-7053`) sets both labels to `grh`
    after checking computed torsion, called from
-   `compute.cpp:5727-5745`.
+   `compute.cpp:5728-5745`.
 
 ## 3. Sources
 
@@ -423,14 +426,14 @@ All paths at `38757bf4`.
 | Place | Today | Change |
 |---|---|---|
 | `src/order_unit/class_unit_transaction.cpp:258-281` | grh policy: GRH bound, `norm_bounded` base, `lll` relations, `class_relation` units | For degree 2, rank 1, maximal order: keep the GRH bound and base; select a new relation/unit strategy for the form route (new values in `NativeRelationStrategy` / `NativeUnitStrategy`, `src/order_unit/class_unit_transaction_internal.hpp:54-68`; audit names are Q-L2) |
-| `src/order_unit/compute.cpp:6072-6075` | `lll` relations go to `compute_with_relation_class_group_` | Dispatch the new strategy to the form route before this branch |
+| `src/order_unit/compute.cpp:6073-6077` | `lll` relations go to `compute_with_relation_class_group_` | Dispatch the new strategy to the form route before this branch |
 | new `src/class_group/maximal_real_quadratic_relation_backend.cpp` | none | Indefinite reduction, rho with multipliers and Arb distances, composition with distance, cycle-walk relation search, kernel and real gcd, epsilon |
 | `src/class_group/maximal_imaginary_quadratic_relation_backend.cpp:574-1062` | prime forms, orientation, sub-factor-base, random forms, form factorization (definite) | Share the sign-independent helpers (orientation `:623`, prime identification `:682`, sub-factor-base `:846`, factorization `:979`, row building `:1039`) by moving them to an internal header; the definite reduction and generator reconstruction (`principal_generator_from_factor_base_row`, `:1064`) stay imaginary-only |
 | `src/class_group/quadratic_form_reduction.cpp:464-474` | `quadratic_form_reduce` rejects a <= 0 or c <= 0 (definite only) | unchanged; the indefinite reduction is new code |
 | `src/order_unit/order_unit.cpp:1228` | `OrderUnitGroupAccess::set_units`, trusted or validated copy | the route publishes epsilon through the trusted path after the Section 6.4 check (or the validated path if Q-U1 picks (A)) |
 | `src/order_unit/validation.cpp:1726`, `:1771-1892` | acceptance inside the refine loop | shared acceptance helper or no-refine option (Section 7.2) |
-| `src/order_unit/compute.cpp:5727-5745` | `publish_certified` with `publish_grh_labels` | the route publishes through the same function |
-| `src/class_group/relation_factor_base_plan.cpp:880-886` | comment on the PARI floor, proven path | unchanged by this spec; the grh route uses the GRH base, not this plan |
+| `src/order_unit/compute.cpp:5728-5745` | `publish_certified` with `publish_grh_labels` | the route publishes through the same function |
+| `src/class_group/relation_factor_base_plan.cpp:881-887` | comment on the PARI floor, proven path | unchanged by this spec; the grh route uses the GRH base, not this plan |
 
 Eligibility mirrors the imaginary backend's guard
 (`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`) with the
