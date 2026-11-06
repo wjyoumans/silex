@@ -145,6 +145,18 @@ Added
 
 Changed
 -------
+- The ramification index of a prime above a ramified index divisor is now
+  v_P(p) from the anti-uniformizer coordinate-divisibility valuation, with
+  the ideal-power containment valuation kept as the fallback when that
+  route does not apply (p beyond a word, no anti-uniformizer condition).
+  Both give the largest k with p in P^k, so the indices are unchanged.  The
+  Belabas-Friedman residue-degree context reads the cached equation-order
+  index of the maximal order instead of rebuilding the equation order on
+  every call.  On ``pure_x12_plus_7`` the timed region of ``grh``
+  (``compute_class_unit_transaction``, ``profile-release``) drops by 13.6%
+  Ir (callgrind, busy machine); the other 15 rows checked drop by 1.0% to
+  8.9%, and all 16 have identical outputs.
+
 - Relation admission copies the factor base less often.  Initializing the
   admission cache reuses one ``Relation`` for every complete rational-prime
   block instead of defining a new one, with its own copy of the factor
