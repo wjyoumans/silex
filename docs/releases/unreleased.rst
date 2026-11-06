@@ -4663,6 +4663,16 @@ Changed
 Fixed
 -----
 
+- A ``proven`` class/unit computation of a real quadratic field whose
+  initial factor base has no prime ideal eligible for the sub-factor base
+  (every rational prime up to the bound ramified or inert, as for
+  ``x^2 - 3``, ``x^2 - 195`` and ``x^2 - 255``) no longer fails with
+  ``class_unit_computation_failed``.  The relation search now enlarges the
+  factor base and starts again, as PARI 2.17.3 ``bnfinit`` does, and the
+  computation publishes the ``proven`` class group and units (``[2, 2]`` for
+  ``x^2 - 255``).  Labels and failure reasons are unchanged.  See
+  :doc:`../reference/algorithms_and_sources`.
+
 - Reducing relation-kernel unit candidates modulo the current unit group no
   longer fails when a scaled exponent of a stored generator overflows a
   machine word.  The reduced value is formed with arbitrary-size exponents

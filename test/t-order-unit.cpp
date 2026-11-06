@@ -3032,6 +3032,72 @@ int test_nonmaximal_quadratic_pair_rejection_preserves_output() {
     return 0;
 }
 
+// In Q(sqrt3) and Q(sqrt255) every rational prime up to the default
+// factor-base bound (7 and 15) is ramified or inert, so every prime ideal of
+// the initial base is the only one above its rational prime and none can
+// enter the sub-factor base.  Reference buch2.c (2.17.3), Buchall_param then
+// enlarges the bound and starts again ("if (lg(F.subFB) == 1) goto START",
+// with bnf_increase_LIMC); a proven compute must do the same, not fail.
+// Reference (GP 2.17.4): bnfinit(x^2-3).cyc = [], bnfinit(x^2-255).cyc =
+// [2, 2], bnfcertify = 1 for both; quadunit(12) = 2 + w and
+// quadunit(1020) = 16 + w with w = sqrt3 and sqrt255.
+int test_compute_with_class_group_real_quadratic_empty_subfactor_base() {
+    struct Case {
+        slong radicand;
+        slong unit_rational;
+        slong class_order;
+        slong invariant_count;
+    };
+    const Case cases[] = {{3, 2, 1, 0}, {255, 16, 4, 2}};
+    for (const Case& c : cases) {
+        silex::NumberField field = quadratic_field(c.radicand);
+        silex::Order equation = silex::test::equation_order(field);
+        silex::Order order(field);
+        assert(order.maximal_order(equation));
+        assert(order.is_maximal());
+
+        sflint::Fmpz bound;
+        assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                    order));
+        if (sflint::fmpz_cmp_ui(sflint::FmpzConstRef(bound), 2) < 0) {
+            sflint::fmpz_set_ui(sflint::FmpzRef(bound), 2);
+        }
+
+        silex::ClassGroupComputeOptions options;
+        options.requested_certification = silex::CertificationMode::proven;
+
+        silex::ClassGroupContext class_group;
+        silex::OrderUnitGroup units;
+        assert(units.compute_with_class_group(class_group, order,
+                                              sflint::FmpzConstRef(bound),
+                                              options, 128));
+        assert(class_group.has_presentation());
+        assert(class_group.certification_status() ==
+               silex::CertificationMode::proven);
+        assert(class_group.relation_saturation_status() ==
+               silex::ProofState::verified);
+        assert(class_group.unit_proof_status() ==
+               silex::ProofState::verified);
+        assert(class_group.regulator_proof_status() ==
+               silex::ProofState::verified);
+
+        sflint::Fmpz class_order;
+        sflint::Fmpz invariant;
+        assert(class_group.order(sflint::FmpzRef(class_order)));
+        assert(sflint::fmpz_equal_si(class_order, c.class_order));
+        assert(class_group.invariant_count() == c.invariant_count);
+        for (slong i = 0; i < c.invariant_count; ++i) {
+            assert(class_group.invariant(sflint::FmpzRef(invariant), i));
+            assert(sflint::fmpz_equal_si(invariant, 2));
+        }
+
+        silex::Element expected_unit(field);
+        assert(set_quadratic_coeffs(expected_unit, c.unit_rational, 1, 1, 1));
+        assert(check_real_quadratic_group(units, order, expected_unit));
+    }
+    return 0;
+}
+
 int test_compute_with_class_group_quintic_proven() {
     silex::NumberField field = quintic_field(0, 0, -1, -1);
     silex::Order equation;
@@ -19031,6 +19097,7 @@ int main() {
     test_compute_with_class_group_real_quadratic();
     test_compute_with_class_group_proven_saturated_generator();
     test_compute_with_class_group_real_quadratic_210();
+    test_compute_with_class_group_real_quadratic_empty_subfactor_base();
     test_nonmaximal_quadratic_pair_rejection_preserves_output();
     test_compute_with_class_group_quintic_proven();
     test_compute_with_class_group_quintic_small_bf_budget_trivial();

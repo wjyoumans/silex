@@ -1309,6 +1309,26 @@ did not report a relation defect; this is a cost choice, not from a source,
 and any such choice is sound.  The ``12`` extra relations are also a cost
 choice.  ``grh`` computations do not use the subset check.
 
+The quadratic relation search takes its sub-factor base as PARI 2.17.3
+``src/basemath/buch2.c:subFBgen`` takes ``subFB``: prime ideals by
+increasing norm, skipping a prime ideal that is the last one above a
+rational prime all of whose prime ideals are in the base (``bad_subFB``).
+When no prime ideal qualifies, for example when every rational prime up to
+the bound is ramified or inert (``x^2 - 3`` at bound 7, ``x^2 - 255`` at
+bound 15), ``Buchall_param`` goes back to ``START`` (line 3858), which
+raises the bound with ``src/basemath/buch1.c:bnf_increase_LIMC`` (double
+it while it is at most ``LIMCMAX / 13.333``, otherwise add
+``LIMCMAX / 20``) up to ``LIMCMAX = 4 log^2 |D|`` (``buch2.c`` lines 3774
+and 3836).  Silex does the same: it rebuilds the factor base at the next
+bound of that schedule, with the same limit, until the sub-factor base is
+not empty, and the search fails as before when the limit is reached first.
+Only the factor base of the relation search grows; every finish, honesty
+and certification check is the same.  Before, such fields ended in
+``class_unit_computation_failed``; among the squarefree ``n`` up to 1200,
+``x^2 - n`` failed this way in ``proven`` mode for 22 values, and all 729
+now publish the class group that PARI/GP 2.17.4 ``bnfinit`` gives
+(``bnfcertify`` returns 1 for ``x^2 - 3`` and ``x^2 - 255``).  The ``grh`` results did not change on the rows checked.
+
 When a ``proven`` finish check reports a relation defect, the class/unit
 relation prepass adds relations and checks again, as PARI 2.17.3
 ``src/basemath/buch2.c:Buchall_param`` does: ``compute_R`` returning

@@ -504,9 +504,12 @@ bool ClassGroupContext::run_relation_search_route_(
             return false;
         }
     }
-    if (subfb_state.subfactor_base.empty()) {
-        return false;
-    }
+    // An empty sub-factor base (every prime ideal in the base is the last
+    // one above a rational prime whose primes are all in the base, e.g. a
+    // quadratic base of ramified primes only) is not a failure: reference
+    // buch2.c (2.17.3), Buchall_param enlarges LIMC and starts again ("if
+    // (lg(F.subFB) == 1) goto START", line 3858).  The restart is performed
+    // below, once the relation cache it rebuilds exists.
 
     detail::RelationAdmissionCache cache;
     if (relation_kernel_units_target >
@@ -596,63 +599,86 @@ bool ClassGroupContext::run_relation_search_route_(
         if (!route_state.bounded_full_factor_base_restart_pending) {
             return true;
         }
-        const bool allow_past_half =
+        bool allow_past_half =
                 route_state.bounded_full_factor_base_restart_allow_past_half;
         route_state.bounded_full_factor_base_restart_pending = false;
         route_state.bounded_full_factor_base_restart_allow_past_half = false;
 
-        flint::Fmpz next_bound;
-        const bool have_next = have_restart_max_bound &&
-                (allow_past_half
-                         ? next_relation_factor_base_bound_to_limit(
-                                   next_bound,
-                                   flint::FmpzConstRef(
-                                           active_factor_base_bound),
-                                   flint::FmpzConstRef(
-                                           restart_max_bound))
-                         : next_relation_factor_base_bound(
-                                   next_bound,
-                                   flint::FmpzConstRef(
-                                           active_factor_base_bound),
-                                   flint::FmpzConstRef(
-                                           restart_max_bound)));
-        if (!have_next) {
+        for (;;) {
+            flint::Fmpz next_bound;
+            const bool have_next = have_restart_max_bound &&
+                    (allow_past_half
+                             ? next_relation_factor_base_bound_to_limit(
+                                       next_bound,
+                                       flint::FmpzConstRef(
+                                               active_factor_base_bound),
+                                       flint::FmpzConstRef(
+                                               restart_max_bound))
+                             : next_relation_factor_base_bound(
+                                       next_bound,
+                                       flint::FmpzConstRef(
+                                               active_factor_base_bound),
+                                       flint::FmpzConstRef(
+                                               restart_max_bound)));
+            if (!have_next) {
+                if (subfb_state.subfactor_base.empty()) {
+                    SILEX_LOG(active_diagnostics,
+                              DiagnosticsModule::class_group,
+                              LogLevel::detail,
+                              "factor-base restart cap reached with an "
+                              "empty sub-factor base");
+                    return false;
+                }
+                SILEX_LOG(active_diagnostics, DiagnosticsModule::class_group,
+                          LogLevel::detail,
+                          "factor-base restart skipped at bound cap");
+                return true;
+            }
+
+            if (!detail::rebuild_relation_factor_base_and_replay(
+                        *this, cache, order, flint::FmpzConstRef(next_bound),
+                        add_need)) {
+                return false;
+            }
+            if (detail::HnfFinishWorkspace* workspace =
+                        finish_workspace();
+                workspace != nullptr) {
+                workspace->clear();
+            }
+            flint::fmpz_set(flint::FmpzRef(active_factor_base_bound),
+                            flint::FmpzConstRef(next_bound));
+            configure_partial_relations_(options);
+            if (!build_initial_subfactor_base(
+                        subfb_state, base_,
+                        flint::FmpzConstRef(active_factor_base_bound))) {
+                return false;
+            }
+            if (subfb_state.subfactor_base.empty()) {
+                // The reference's START again (buch2.c:3858), with
+                // bnf_increase_LIMC up to LIMCMAX and no LIMCMAX / 2 test
+                // on this path.
+                SILEX_LOG(active_diagnostics, DiagnosticsModule::class_group,
+                          LogLevel::detail,
+                          "factor-base restart gave an empty sub-factor base; "
+                          "enlarging again");
+                allow_past_half = true;
+                continue;
+            }
+            if (!build_norm_prefilter(
+                        norm_prefilter, base_,
+                        flint::FmpzConstRef(active_factor_base_bound), false,
+                        &private_storage_->split_prime_search_memo)) {
+                return false;
+            }
+            small_multiplier.assign(
+                    static_cast<std::size_t>(base_.length()), 0);
+            reset_route_after_factor_base_restart(route_state, *this, base_);
+            goal_reached = false;
             SILEX_LOG(active_diagnostics, DiagnosticsModule::class_group,
                       LogLevel::detail,
-                      "factor-base restart skipped at bound cap");
+                      "factor-base restart rebuilt and replayed relations");
             return true;
         }
-
-        if (!detail::rebuild_relation_factor_base_and_replay(
-                    *this, cache, order, flint::FmpzConstRef(next_bound),
-                    add_need)) {
-            return false;
-        }
-        if (detail::HnfFinishWorkspace* workspace =
-                    finish_workspace();
-            workspace != nullptr) {
-            workspace->clear();
-        }
-        flint::fmpz_set(flint::FmpzRef(active_factor_base_bound),
-                        flint::FmpzConstRef(next_bound));
-        configure_partial_relations_(options);
-        if (!build_initial_subfactor_base(
-                    subfb_state, base_,
-                    flint::FmpzConstRef(active_factor_base_bound)) ||
-            subfb_state.subfactor_base.empty() ||
-            !build_norm_prefilter(
-                    norm_prefilter, base_,
-                    flint::FmpzConstRef(active_factor_base_bound), false,
-                    &private_storage_->split_prime_search_memo)) {
-            return false;
-        }
-        small_multiplier.assign(static_cast<std::size_t>(base_.length()), 0);
-        reset_route_after_factor_base_restart(route_state, *this, base_);
-        goal_reached = false;
-        SILEX_LOG(active_diagnostics, DiagnosticsModule::class_group,
-                  LogLevel::detail,
-                  "factor-base restart rebuilt and replayed relations");
-        return true;
     };
 
     auto apply_finish_checkpoint = [&]() noexcept {
@@ -725,6 +751,22 @@ bool ClassGroupContext::run_relation_search_route_(
         return compute_relation_need(
                 decision, *this, base_, relation_kernel_units_target);
     };
+
+    if (subfb_state.subfactor_base.empty()) {
+        // Reference buch2.c (2.17.3), Buchall_param line 3858: an empty subFB
+        // goes back to START, which raises LIMC by bnf_increase_LIMC
+        // (buch1.c) up to LIMCMAX = 4 log^2 |D| (lines 3774 and 3836).
+        // Without a larger bound, the route fails as before.
+        SILEX_LOG(active_diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail,
+                  "empty sub-factor base requested factor-base restart");
+        route_state.bounded_full_factor_base_restart_pending = true;
+        route_state.bounded_full_factor_base_restart_allow_past_half = true;
+        if (!perform_factor_base_restart() ||
+            subfb_state.subfactor_base.empty()) {
+            return false;
+        }
+    }
 
     for (;;) {
         RelationNeedDecision need_decision;
