@@ -885,15 +885,15 @@ if(SILEX_BUILD_TESTS)
     silex_apply_target_warnings(t-silex-field-family)
     add_test(NAME silex-field-family
         COMMAND t-silex-field-family
-                ${CMAKE_CURRENT_SOURCE_DIR}/test/data/field_family_pari.txt)
+                ${CMAKE_CURRENT_SOURCE_DIR}/test/data/field_family_reference.txt)
     list(APPEND SILEX_TEST_NAMES silex-field-family)
-    # The PARI comparison for Q(zeta_n), n <= 200, split into ranges of
+    # The GP-reference comparison for Q(zeta_n), n <= 200, split into ranges of
     # similar cost (dominated by the equation order of degree phi(n)).
     foreach(cyclotomic_range IN ITEMS 1-130 131-160 161-180 181-192 193-200)
         string(REPLACE "-" ";" cyclotomic_bounds "${cyclotomic_range}")
         add_test(NAME silex-field-family-cyclotomic-${cyclotomic_range}
             COMMAND t-silex-field-family
-                    ${CMAKE_CURRENT_SOURCE_DIR}/test/data/field_family_pari.txt
+                    ${CMAKE_CURRENT_SOURCE_DIR}/test/data/field_family_reference.txt
                     ${cyclotomic_bounds})
         list(APPEND SILEX_TEST_NAMES
             silex-field-family-cyclotomic-${cyclotomic_range})

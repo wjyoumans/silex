@@ -64,7 +64,7 @@ QuadraticField QuadraticField::by_discriminant(
         return {};
     }
 
-    // PARI quadpoly(D): x^2 - x + (1 - D)/4 when D = 1 mod 4, else x^2 - D/4.
+    // GP quadpoly(D): x^2 - x + (1 - D)/4 when D = 1 mod 4, else x^2 - D/4.
     flint::Fmpz constant;
     flint::FmpqPoly polynomial;
     fmpq_poly_set_coeff_si(polynomial.raw(), 2, 1);

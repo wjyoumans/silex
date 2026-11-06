@@ -43,6 +43,16 @@ Each factory returns an undefined ``NumberField`` on invalid input, including
 a constant or reducible polynomial.  Call ``is_defined()`` before building
 dependent objects when input validity is not already known.
 
+Every construction also records the field's family, read with
+``NumberField::family()``: ``quadratic`` for any monic integral quadratic
+defining polynomial, ``cyclotomic`` for a polynomial exactly equal to
+``Phi_n`` of degree greater than two, and ``generic`` otherwise.  Recognition
+is by exact inspection of the polynomial, with no isomorphism test, and it
+does not change ``backend_kind()``.  ``by_polynomial`` therefore also runs the
+cyclotomic-polynomial test and, for quadratics, factors the discriminant.
+:doc:`quadratic_fields` and :doc:`cyclotomic_fields` describe the typed
+handles built on this metadata.
+
 The mutating ``define_by_polynomial`` and ``define_quadratic`` methods remain
 available as compatibility and scratch-object helpers.  They apply the same
 validity rules, return ``false`` on invalid input, and leave the object

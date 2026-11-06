@@ -29,6 +29,12 @@ details even though they may be present in a source or installed tree.
        ``silex/signature.hpp``
      - Fields, elements, and signatures
      - :doc:`number_fields`
+   * - ``silex/quadratic_field.hpp``
+     - Quadratic field handle and metadata
+     - :doc:`quadratic_fields`
+   * - ``silex/cyclotomic_field.hpp``
+     - Cyclotomic field handle and metadata
+     - :doc:`cyclotomic_fields`
    * - ``silex/embedding.hpp``, ``silex/archimedean.hpp``,
        ``silex/unit.hpp``
      - Embeddings and field-level unit helpers

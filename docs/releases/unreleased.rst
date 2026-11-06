@@ -12,6 +12,19 @@ that release is prepared.
 Added
 -----
 
+- ``NumberField::family()`` reports ``NumberFieldFamily`` (``generic``,
+  ``quadratic`` or ``cyclotomic``), and the new typed handles
+  ``QuadraticField`` (``by_radicand``, ``by_discriminant``, ``from_field``;
+  radicand, discriminant and generator accessors) and ``CyclotomicField``
+  (``by_order``, ``from_field``; order, conductor, degree, torsion order and
+  ``apply_automorphism``) expose that metadata.  Every field constructor
+  records the family from the defining polynomial, so ``by_polynomial`` now
+  also runs the cyclotomic-polynomial test and, for quadratic polynomials,
+  factors the discriminant.  ``backend_kind()``, ``quadratic_radicand`` and
+  ``Order::quadratic_conductor`` keep their meaning.  See
+  :doc:`../reference/quadratic_fields` and
+  :doc:`../reference/cyclotomic_fields`.
+
 - ``OrderUnitGroup::compute_from_maximal_order_units(order,
   maximal_order_units)`` publishes the ``proven`` unit group of an order from
   a ``proven`` unit group of the maximal order of the same field, in any

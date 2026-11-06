@@ -20,6 +20,8 @@ throwing exceptions.
    lat
    api_boundary
    number_fields
+   quadratic_fields
+   cyclotomic_fields
    orders_ideals
    local_algebra
    factored_zeta

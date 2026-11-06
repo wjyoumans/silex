@@ -18,7 +18,7 @@ public:
     // sqrt(d): the same field data NumberField::quadratic(d) builds.
     static QuadraticField by_radicand(flint::FmpzConstRef d) noexcept;
     // D a fundamental discriminant other than 1.  Defining polynomial
-    // PARI's quadpoly(D): x^2 - x + (1 - D)/4 when D = 1 mod 4, else
+    // the GP quadpoly(D): x^2 - x + (1 - D)/4 when D = 1 mod 4, else
     // x^2 - D/4, so the equation order is the maximal order.  The same field
     // data NumberField::by_polynomial builds for that polynomial.
     static QuadraticField by_discriminant(flint::FmpzConstRef D) noexcept;
