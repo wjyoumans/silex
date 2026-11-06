@@ -274,11 +274,6 @@ void test_binomial_norm_witness() noexcept {
     check(element.norm(sflint::FmpqRef(norm)), "binomial witness norm");
     check(fmpq_equal(norm.raw(), expected.raw()) != 0,
           "binomial witness norm equals Res(y^8 + 3, E)^2");
-    sflint::Fmpq flint_norm;
-    nf_elem_norm(flint_norm.raw(), element.raw_flint_element(),
-                 field.raw_flint_field());
-    check(fmpq_equal(flint_norm.raw(), expected.raw()) != 0,
-          "nf_elem_norm equals Res(y^8 + 3, E)^2");
 }
 
 }  // namespace

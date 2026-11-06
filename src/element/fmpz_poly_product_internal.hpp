@@ -41,7 +41,9 @@ bool fmpz_poly_product_within_bound(const fmpz* res,
                                     flint_bitcnt_t bound) noexcept;
 
 // res[0, len1 + len2 - 1) = poly1 * poly2, as _fmpz_poly_mul, with
-// len1 >= len2 >= 1 and res not overlapping either input.
+// len1 >= len2 >= 1 and res not overlapping either input. Precondition: poly1
+// and poly2 are not the same pointer with len1 != len2 (FLINT 3.6.0 mulmid_SS
+// double-frees on that call); use checked_fmpz_poly_sqr_raw for a square.
 void checked_fmpz_poly_mul_raw(fmpz* res,
                                const fmpz* poly1,
                                slong len1,
