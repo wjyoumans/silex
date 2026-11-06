@@ -3166,6 +3166,55 @@ int test_saturate_full_row_rank_lattice_matches_general_solve() {
     return 0;
 }
 
+// prime_ideal_power_for_test (compact_de_evaluate's prime power) takes the
+// closed form for a degree-one prime of an equation order; it must equal the
+// repeated product of the prime ideal.  Q(zeta_13), p = 53 and 79 (1 mod 13,
+// so every prime above p has e = f = 1), exponents 0..6.
+int test_degree_one_prime_power_closed_form() {
+    sflint::FmpqPoly polynomial;
+    for (slong i = 0; i <= 12; ++i) {
+        sflint::fmpq_poly_set_coeff_si(polynomial, i, 1);
+    }
+    const silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    const silex::Order order = silex::test::equation_order(field);
+    const slong primes[] = {53, 79};
+    slong closed_forms = 0;
+    for (const slong p : primes) {
+        sflint::Fmpz prime_value;
+        sflint::fmpz_set_si(sflint::FmpzRef(prime_value), p);
+        silex::PrimeIdealList factors;
+        assert(silex::decompose_prime(
+                factors, order, sflint::FmpzConstRef(prime_value)));
+        assert(factors.size() == 12);
+        for (slong k = 0; k < factors.size(); ++k) {
+            const silex::PrimeIdeal& prime = *factors.at(k);
+            assert(prime.ramification_index() == 1 &&
+                   prime.residue_degree() == 1);
+            silex::Ideal base(order);
+            assert(prime.get_ideal(base));
+            silex::Ideal expected(order);
+            assert(expected.one());
+            for (slong exponent = 0; exponent <= 6; ++exponent) {
+                silex::Ideal actual(order);
+                bool handled = false;
+                assert(silex::detail::prime_ideal_power_for_test(
+                        actual, handled, prime, exponent));
+                assert(handled);
+                assert(actual.equal(expected));
+                if (exponent >= 2) {
+                    ++closed_forms;
+                }
+                silex::Ideal next(order);
+                assert(next.multiply(expected, base));
+                assert(expected.set(next));
+            }
+        }
+    }
+    assert(closed_forms == 24 * 5);
+    return 0;
+}
+
 int main() {
     assert(test_witnessed_hnf_basis() == 0);
     assert(test_zero_row_unit_consumer_shares_transform() == 0);
@@ -3193,5 +3242,6 @@ int main() {
     assert(test_unit_candidate_kernel_lll_matches_fmpz_lll() == 0);
     assert(test_unit_candidate_system_dixon_cache() == 0);
     assert(test_saturate_full_row_rank_lattice_matches_general_solve() == 0);
+    assert(test_degree_one_prime_power_closed_form() == 0);
     return 0;
 }

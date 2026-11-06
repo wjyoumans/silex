@@ -16,6 +16,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -413,6 +414,107 @@ void check_definite_non_powers() noexcept {
     assert(input.is_power_si(is_power, root, 3,
                              silex::FactoredRootStrategy::reduced));
     assert(!is_power);
+}
+
+// detail::factored_power_test_without_lift answers from the factors' residues
+// exactly where element_is_power on the evaluated product would, inside a
+// SaturationLiftLimit scope.  Over Q(zeta_25), exponent 3: a non-cube is
+// `not_power` (evaluated: "not a power"); a nonrational cube the lift cannot
+// root is `undecided` (evaluated: the test fails); a rational cube is
+// `unknown` (evaluated: a power); outside a scope every case is `unknown`.
+void check_factored_power_test_without_lift() noexcept {
+    using silex::detail::FactoredNoLiftPowerResult;
+
+    sflint::FmpqPoly polynomial;
+    for (slong i = 0; i <= 20; i += 5) {
+        sflint::fmpq_poly_set_coeff_si(polynomial, i, 1);
+    }
+    const silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    silex::Element zeta(field);
+    silex::Element one_plus_zeta(field);
+    silex::Element two(field);
+    assert(zeta.gen());
+    assert(one_plus_zeta.set_si(1));
+    assert(one_plus_zeta.add(one_plus_zeta, zeta));
+    assert(two.set_si(2));
+
+    using Factors = std::vector<silex::FactorPower<silex::Element>>;
+    const auto make = [&](std::initializer_list<
+                                  std::pair<const silex::Element*, slong>>
+                                  entries) {
+        Factors out;
+        for (const auto& entry : entries) {
+            silex::Element copy(field);
+            assert(copy.set(*entry.first));
+            out.push_back({std::move(copy), entry.second});
+        }
+        return out;
+    };
+    const Factors non_cube = make({{&two, 3}, {&one_plus_zeta, 1}});
+    const Factors cube = make({{&one_plus_zeta, 1}, {&one_plus_zeta, 2}});
+    const Factors rational = make({{&two, 4}});
+
+    const auto evaluated_is_undecided = [&](const Factors& factors) {
+        silex::FactoredElement product(field);
+        for (const auto& entry : factors) {
+            assert(product.push(entry.factor, entry.exponent));
+        }
+        silex::Element value(field);
+        assert(product.evaluate(value));
+        bool is_power = false;
+        silex::Element root(field);
+        sflint::Fmpz exponent;
+        sflint::fmpz_set_si(sflint::FmpzRef(exponent), 3);
+        const bool decided = silex::detail::element_is_power(
+                is_power, root, value, sflint::FmpzConstRef(exponent),
+                nullptr, nullptr);
+        return std::pair<bool, bool>(decided, is_power);
+    };
+
+    {
+        silex::detail::SaturationLiftLimit limit(
+                silex::detail::SaturationLiftExponents::all);
+        assert(silex::detail::factored_power_test_without_lift(
+                       field, non_cube, 3, nullptr) ==
+               FactoredNoLiftPowerResult::not_power);
+        const auto non_cube_answer = evaluated_is_undecided(non_cube);
+        assert(non_cube_answer.first && !non_cube_answer.second);
+
+        assert(silex::detail::factored_power_test_without_lift(
+                       field, cube, 3, nullptr) ==
+               FactoredNoLiftPowerResult::undecided);
+        assert(!evaluated_is_undecided(cube).first);
+
+        // A rational non-cube 2^4: whatever the result, it agrees with the
+        // evaluated test.
+        {
+            const auto answer = evaluated_is_undecided(rational);
+            const FactoredNoLiftPowerResult result =
+                    silex::detail::factored_power_test_without_lift(
+                            field, rational, 3, nullptr);
+            assert(result != FactoredNoLiftPowerResult::not_power ||
+                   (answer.first && !answer.second));
+            assert(result != FactoredNoLiftPowerResult::undecided ||
+                   !answer.first);
+        }
+
+        // A rational cube 2^3 (1 + zeta)^0 is a power: unknown, never
+        // not_power or undecided.
+        const Factors rational_cube = make({{&two, 3}});
+        assert(silex::detail::factored_power_test_without_lift(
+                       field, rational_cube, 3, nullptr) ==
+               FactoredNoLiftPowerResult::unknown);
+        const auto rational_answer = evaluated_is_undecided(rational_cube);
+        assert(rational_answer.first && rational_answer.second);
+    }
+    // No scope: the evaluated test may lift, so nothing is decided here.
+    assert(silex::detail::factored_power_test_without_lift(
+                   field, non_cube, 3, nullptr) ==
+           FactoredNoLiftPowerResult::unknown);
+    assert(silex::detail::factored_power_test_without_lift(
+                   field, cube, 3, nullptr) ==
+           FactoredNoLiftPowerResult::unknown);
 }
 
 // detail::factored_element_is_power_si tells rejected arguments (`error`)
@@ -1256,6 +1358,7 @@ int main() {
     check_definite_non_powers();
     check_reduced_root_factored_norm();
     check_reduced_root_high_degree_screen();
+    check_factored_power_test_without_lift();
     check_three_way_power_result();
 
     silex::NumberField field = degree_one_field();

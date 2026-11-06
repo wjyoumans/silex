@@ -4660,6 +4660,21 @@ Changed
   ``random_d4_h16_s59_proven`` +1.63% and ``quartic_disc223479_proven`` +1.06%
   Ir; no other row rises by more than 0.86%.  No timing has been measured.
 
+- The ``proven`` saturation proof of high-degree fields no longer forms two
+  large objects.  The kernel-row root tests of the leftover of a factored
+  element, which cannot lift in degree 10 and higher, now take their answer
+  from the residues of the factors where the evaluated test would answer
+  "not a power" or fail (the same 40-prime residue scan, run on the factor
+  residues), so the product is not evaluated; a product the scan does not
+  decide is evaluated as before.  The power of a degree-one prime ideal of an
+  equation order is written in closed form, as the HNF of ``a O + (theta - r)
+  O`` with ``a`` the prime power and ``r`` the lifted root, when the second
+  generator vanishes at the root modulo ``p`` (then ``P^k`` lies in that
+  ideal and both have index ``a``); otherwise the power is formed as before.
+  Results are unchanged: ``cyclotomic_52_phi24`` ``proven`` gives the same
+  output as before and dropped from 55.5 s to 17.1 s on a busy machine, a
+  measurement that has not been repeated on an idle one.
+
 Fixed
 -----
 

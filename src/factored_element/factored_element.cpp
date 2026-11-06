@@ -1365,9 +1365,29 @@ detail::FactoredPowerResult detail::FactoredElementAccess::is_power_si(
     // disproves only where the scan would, so every answer is unchanged and
     // only the product is saved.  When the screen decides nothing, the
     // leftover is evaluated and tested as before.
+    //
+    // Where the evaluated test cannot lift (a SaturationLiftLimit scope
+    // covers the exponent, as in the kernel-row root tests of the saturation
+    // proofs), it answers "not a power" only from the full residue scan and
+    // "power" only for a rational leftover, so
+    // detail::factored_power_test_without_lift runs that whole scan on the
+    // factors' residues and decides "not a power" or "undecided" exactly
+    // where the evaluated test would, without forming the product.  Its
+    // `unknown` falls through to the evaluation below.
     {
         SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::element,
                             "factored.reduced_leftover_residue_screen");
+        switch (detail::factored_power_test_without_lift(
+                input.parent_, leftover.stored_factors(), exponent,
+                diagnostics)) {
+            case detail::FactoredNoLiftPowerResult::not_power:
+                is_power = false;
+                return FactoredPowerResult::decided;
+            case detail::FactoredNoLiftPowerResult::undecided:
+                return FactoredPowerResult::undecided;
+            case detail::FactoredNoLiftPowerResult::unknown:
+                break;
+        }
         bool screened_power = true;
         if (detail::factored_power_residue_disproves(
                     screened_power, input.parent_, leftover.stored_factors(),

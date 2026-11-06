@@ -4267,29 +4267,155 @@ bool adjust_prime_two_generator(OrderElement& out,
     return add_fmpz_to_order_element(out, input, flint::FmpzConstRef(p));
 }
 
-bool order_element_positive_power_slong(OrderElement& out,
-                                        const OrderElement& input,
-                                        slong exponent) noexcept {
-    const Order* order = input.parent();
-    const NumberField* field = order == nullptr ? nullptr : order->parent();
-    if (field == nullptr || !same_order_parent(out.parent(), order) ||
-        exponent < 0) {
+// Sets `element` to the order element whose coordinates are those of
+// `element` reduced into [0, modulus).  The difference lies in modulus * O.
+bool reduce_order_element_coordinates(OrderElement& element,
+                                      flint::FmpzConstRef modulus,
+                                      flint::FmpzMat& coordinates) noexcept {
+    if (!element.get_coordinates(flint::FmpzMatRef(coordinates))) {
         return false;
     }
-    if (exponent == 0) {
-        return out.one();
+    fmpz_mat_scalar_mod_fmpz(coordinates.raw(), coordinates.raw(),
+                             modulus.raw());
+    return element.set_coordinates(flint::FmpzMatConstRef(coordinates));
+}
+
+// `out` = an element congruent to input^exponent modulo modulus * O
+// (modulus >= 2, exponent >= 1), with coordinates in [0, modulus).  Binary
+// powering with the coordinates reduced after every product: reduction
+// modulo modulus * O is a ring homomorphism O -> O / modulus O, so the
+// result is congruent to the exact power, whose generator reference
+// 2.17.3 src/basemath/base4.c `idealpowprime` reduces the same way at the
+// end (`FpC_red(gen, q)`).
+bool order_element_positive_power_mod(OrderElement& out,
+                                      const OrderElement& input,
+                                      slong exponent,
+                                      flint::FmpzConstRef modulus) noexcept {
+    const Order* order = input.parent();
+    if (order == nullptr || !same_order_parent(out.parent(), order) ||
+        exponent < 1 || fmpz_cmp_ui(modulus.raw(), 2) < 0) {
+        return false;
+    }
+    flint::FmpzMat coordinates(1, order->degree());
+    OrderElement base(*order);
+    OrderElement power(*order);
+    OrderElement product(*order);
+    if (!base.is_defined() || !power.is_defined() || !product.is_defined() ||
+        !base.set(input) ||
+        !reduce_order_element_coordinates(base, modulus, coordinates) ||
+        !power.set(base)) {
+        return false;
+    }
+    ulong remaining = static_cast<ulong>(exponent);
+    int bit = FLINT_BIT_COUNT(remaining) - 1;
+    while (bit > 0) {
+        --bit;
+        if (!product.multiply(power, power) ||
+            !reduce_order_element_coordinates(product, modulus,
+                                              coordinates)) {
+            return false;
+        }
+        power.swap(product);
+        if (((remaining >> bit) & 1U) != 0) {
+            if (!product.multiply(power, base) ||
+                !reduce_order_element_coordinates(product, modulus,
+                                                  coordinates)) {
+                return false;
+            }
+            power.swap(product);
+        }
+    }
+    return out.set(power);
+}
+
+// Integer coefficients of the power-basis polynomial of `element`; false
+// when it has a denominator.
+bool order_element_integral_polynomial(flint::FmpqPoly& out,
+                                       const OrderElement& element,
+                                       const NumberField& field) noexcept {
+    Element value(field);
+    return value.is_defined() && element.get_element(value) &&
+           value.get_fmpq_poly(flint::FmpqPolyRef(out)) &&
+           fmpz_is_one(fmpq_poly_denref(out.raw())) != 0;
+}
+
+// P^exponent (exponent >= 2) for a prime P of residue degree and
+// ramification index one on an equation order Z[theta], with Kummer
+// generator `kummer_generator` = c_1 theta + c_0 and second two-element
+// generator `beta`, written to `out` without the modular HNF of
+// set_known_two_generator_ideal.  `modulus` is a = p^exponent.  True only
+// when `out` was set; false leaves `out` unchanged and the caller takes the
+// general route.
+//
+// With r = -c_0 / c_1 mod p lifted to the root r_a of F modulo a
+// (detail::lift_simple_root_mod_prime_power), L = a O + (theta - r_a) O is
+// the kernel of Z[theta] -> Z / a, g(theta) -> g(r_a), of index a, and
+// set_known_linear_two_generator_ideal writes its HNF in closed form (it
+// checks F(r_a) = 0 mod a itself).  If beta(r) = 0 mod p, then
+// beta = beta(r_a) mod L with p | beta(r_a), so beta^exponent lies in L,
+// and P^exponent = a O + beta^exponent O (the two-element form the general
+// route uses) lies in L.  Both have index a = N(P)^exponent in O, so they
+// are equal, and the HNF is the one the general route computes.
+bool degree_one_prime_power_closed_form(
+        Ideal& out,
+        const Order& order,
+        const OrderElement& kummer_generator,
+        const OrderElement& beta,
+        flint::FmpzConstRef p,
+        flint::FmpzConstRef modulus) noexcept {
+    const NumberField* field = order.parent();
+    if (field == nullptr || !order.is_equation_order() ||
+        fmpz_abs_fits_ui(p.raw()) == 0) {
+        return false;
+    }
+    const fmpq_poly_struct* polynomial = field->raw_flint_field()->pol;
+    const slong n = order.degree();
+    if (n < 2 || fmpq_poly_degree(polynomial) != n ||
+        !fmpz_is_one(fmpq_poly_denref(polynomial)) ||
+        !fmpz_is_one(fmpq_poly_numref(polynomial) + n)) {
+        return false;
+    }
+    flint::FmpqPoly generator_polynomial;
+    flint::FmpqPoly beta_polynomial;
+    if (!order_element_integral_polynomial(generator_polynomial,
+                                           kummer_generator, *field) ||
+        fmpq_poly_degree(generator_polynomial.raw()) != 1 ||
+        !order_element_integral_polynomial(beta_polynomial, beta, *field)) {
+        return false;
+    }
+    flint::Fmpz root;
+    flint::Fmpz inverse;
+    const fmpz* g = fmpq_poly_numref(generator_polynomial.raw());
+    if (fmpz_invmod(inverse.raw(), g + 1, p.raw()) == 0) {
+        return false;
+    }
+    fmpz_mul(root.raw(), g, inverse.raw());
+    fmpz_neg(root.raw(), root.raw());
+    fmpz_mod(root.raw(), root.raw(), p.raw());
+
+    // beta(r) mod p.
+    flint::Fmpz value;
+    const fmpz* b = fmpq_poly_numref(beta_polynomial.raw());
+    for (slong i = fmpq_poly_length(beta_polynomial.raw()) - 1; i >= 0; --i) {
+        fmpz_mul(value.raw(), value.raw(), root.raw());
+        fmpz_add(value.raw(), value.raw(), b + i);
+        fmpz_mod(value.raw(), value.raw(), p.raw());
+    }
+    if (!fmpz_is_zero(value.raw())) {
+        return false;
     }
 
-    Element base(*field);
-    Element power(*field);
-    flint::Fmpz exponent_fmpz;
-    if (!base.is_defined() || !power.is_defined() ||
-        !input.get_element(base)) {
+    flint::FmpzModCtx ctx(modulus.raw());
+    flint::Fmpz lifted;
+    Ideal candidate(order);
+    if (ctx.raw() == nullptr || !candidate.is_defined() ||
+        !detail::lift_simple_root_mod_prime_power(
+                lifted, polynomial, root.raw(), p.raw(), ctx) ||
+        !detail::set_known_linear_two_generator_ideal(
+                candidate, modulus, flint::FmpzConstRef(lifted))) {
         return false;
     }
-    flint::fmpz_set_si(flint::FmpzRef(exponent_fmpz), exponent);
-    return power.pow_fmpz(base, flint::FmpzConstRef(exponent_fmpz)) &&
-           out.set_element(power);
+    return out.set(candidate);
 }
 
 bool prime_ideal_power_positive_slong(
@@ -4347,8 +4473,22 @@ bool prime_ideal_power_positive_slong(
     flint::fmpz_pow_ui(flint::FmpzRef(first_generator_integer),
                        flint::FmpzConstRef(p),
                        static_cast<ulong>(minimum_exponent));
-    if (!order_element_positive_power_slong(
-                second_generator_power, second_generator, exponent) ||
+    if (ramification == 1 && prime.residue_degree() == 1 &&
+        degree_one_prime_power_closed_form(
+                out, *order, raw_second_generator, second_generator,
+                flint::FmpzConstRef(p),
+                flint::FmpzConstRef(first_generator_integer))) {
+        handled = true;
+        return true;
+    }
+    // P^exponent = p^m O + beta^exponent O for m = ceil(exponent / e), and
+    // set_known_two_generator_ideal stores the HNF of that lattice, which
+    // depends on the second generator only modulo p^m O.  So the power is
+    // taken modulo p^m O (order_element_positive_power_mod), giving the same
+    // ideal without forming beta^exponent.
+    if (!order_element_positive_power_mod(
+                second_generator_power, second_generator, exponent,
+                flint::FmpzConstRef(first_generator_integer)) ||
         !detail::set_known_two_generator_ideal(
                 out, flint::FmpzConstRef(first_generator_integer),
                 second_generator_power)) {
@@ -5604,6 +5744,13 @@ bool compact_infinite_reduction(
 }  // namespace
 
 namespace detail {
+
+bool prime_ideal_power_for_test(Ideal& out,
+                                bool& handled,
+                                const PrimeIdeal& prime,
+                                slong exponent) noexcept {
+    return prime_ideal_power_positive_slong(out, handled, prime, exponent);
+}
 
 bool DirectPartialRelationTestEntry::row(
         flint::FmpzMat& out_row,

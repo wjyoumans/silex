@@ -293,6 +293,44 @@ bool factored_power_residue_disproves(
         slong exponent,
         const DiagnosticsContext* diagnostics) noexcept;
 
+// Whether pure_power_hensel_root returns "unsupported" for `exponent` in a
+// field of degree `degree` without reading its input: under the test seam
+// of ElementPowerTestSeams (degree kHighDegreeResidueScanDegree and higher),
+// or for an exponent a SaturationLiftLimit scope on this thread covers
+// (degree kSaturationLiftDegree and higher).  The latter counts one skipped
+// lift (SaturationLiftLimit::count_skipped_lift), as pure_power_hensel_root
+// did.
+bool pure_power_lift_skipped(slong degree, slong exponent) noexcept;
+
+// What factored_power_test_without_lift learned about prod factor^exponent.
+enum class FactoredNoLiftPowerResult : unsigned char {
+    not_power,  // element_is_power on the product would answer "not a power"
+    undecided,  // element_is_power on the product would fail (undecided)
+    unknown     // nothing learned; evaluate the product and test it
+};
+
+// element_is_power on the product prod factor^exponent of `factors`
+// (nonzero elements of `parent`, positive exponents) for an `exponent` >= 3,
+// answered from the residues of the factors without forming the product,
+// where that test cannot lift: in degree kHighDegreeResidueScanDegree and
+// higher, with a monic integral f, while a SaturationLiftLimit scope covers
+// `exponent` (and the test seam is off).  There the evaluated test answers
+// "not a power" only from the full residue scan of
+// pure_power_residue_disproves and "power" only for a rational product.
+// `not_power` and `undecided` are returned only where the evaluated test
+// would give that answer: `not_power` when the same full scan on the factor
+// residues disproves, `undecided` when it ends without disproof and a nonconstant
+// residue at a prime where every factor is p-integral proves the product is
+// not rational.  Every other case,
+// including an abandoned scan (a factor that is not p-integral), is
+// `unknown`.  A decisive answer counts the skipped lift the evaluated test
+// would have counted.
+FactoredNoLiftPowerResult factored_power_test_without_lift(
+        const NumberField& parent,
+        std::span<const FactorPower<Element>> factors,
+        slong exponent,
+        const DiagnosticsContext* diagnostics) noexcept;
+
 // A root in `field` of the cyclotomic polynomial Phi_m (m >= 3), that is, a
 // primitive m-th root of unity, found by Hensel lifting from a good prime as
 // in reference v0.38.6 `_roots_hensel(Phi_m, max_roots = 1, is_normal = true,

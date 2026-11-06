@@ -330,6 +330,14 @@ enum class CompactPowerRootResult : unsigned char {
     decided,
 };
 
+// The prime-ideal power of compact_de_evaluate, for tests: out = prime^exponent
+// (exponent >= 0); `handled` is false where that route defers to the generic
+// ideal power.
+bool prime_ideal_power_for_test(Ideal& out,
+                                bool& handled,
+                                const PrimeIdeal& prime,
+                                slong exponent) noexcept;
+
 class TestHookAccess;
 
 // Switch that only detail::TestHookAccess (test/test_hook_access.hpp) can

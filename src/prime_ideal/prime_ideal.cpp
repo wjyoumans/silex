@@ -4026,6 +4026,16 @@ bool PrimeIdeal::valuation(
 
 namespace detail {
 
+bool lift_simple_root_mod_prime_power(
+        flint::Fmpz& out,
+        const fmpq_poly_t field_polynomial,
+        const fmpz_t root_mod_prime,
+        const fmpz_t prime,
+        const flint::FmpzModCtx& target_ctx) noexcept {
+    return lift_simple_root_to_precision(out, field_polynomial,
+                                         root_mod_prime, prime, target_ctx);
+}
+
 bool PrimeIdealAccess::hensel_valuation_cache_state(
         bool& degree_one,
         slong& exponent,

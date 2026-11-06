@@ -3165,6 +3165,36 @@ bool high_degree_residue_scan(slong degree,
     return false;
 }
 
+// The residue modulo f mod p of prod g_i^(e_i) (nonzero g_i, e_i > 0), of
+// degree below n, for the word prime p of `product`, computed from the
+// residues of the g_i; false when f or some g_i is not p-integral.
+bool factored_residue_product(
+        flint::NmodPoly& product,
+        const nf_struct* raw_field,
+        std::span<const FactorPower<Element>> factors) noexcept {
+    const ulong p = product.raw()->mod.n;
+    flint::NmodPoly modulus(p);
+    flint::NmodPoly residue(p);
+    if (!fmpq_poly_reduce_nmod(modulus, raw_field->pol)) {
+        return false;
+    }
+    nmod_poly_one(product.raw());
+    for (const auto& entry : factors) {
+        if (!fmpq_poly_reduce_nmod(
+                    residue, NF_ELEM(entry.factor.raw_flint_element()))) {
+            return false;
+        }
+        if (entry.exponent > 1) {
+            nmod_poly_powmod_ui_binexp(residue.raw(), residue.raw(),
+                                       static_cast<ulong>(entry.exponent),
+                                       modulus.raw());
+        }
+        nmod_poly_mulmod(product.raw(), product.raw(), residue.raw(),
+                         modulus.raw());
+    }
+    return true;
+}
+
 // One prime of the degree >= 10 scan for the radicand prod g_i^(e_i) given
 // by its factors, all of them nonzero with e_i > 0, without forming the
 // product.  If every g_i is p-integral, so is the product (f is monic
@@ -3175,13 +3205,18 @@ bool high_degree_residue_scan(slong degree,
 // evaluated product.  If some g_i is not p-integral, the product may or may
 // not be, so admissibility for the product is unknown: the scan is abandoned
 // rather than counted, so that it never examines a prime the evaluated scan
-// would not reach.
+// would not reach.  When `nonconstant` is given and p is admissible, it is
+// set if the product's residue modulo f mod p (of degree below n) is not a
+// constant.  The residue is then the reduction of the product's power-basis
+// coordinates, so a rational product, being p-integral, would have a
+// constant residue: a set flag proves the product is not rational.
 HighDegreeResidueStep factored_residue_step(
         const nf_struct* raw_field,
         slong degree,
         const fmpz_t prime,
         std::span<const FactorPower<Element>> factors,
-        slong exponent) noexcept {
+        slong exponent,
+        bool* nonconstant = nullptr) noexcept {
     HighDegreeResidueStep step = HighDegreeResidueStep::inadmissible;
     with_residue_field_setup(
             raw_field->pol, degree, fmpz_get_ui(prime),
@@ -3189,30 +3224,14 @@ HighDegreeResidueStep factored_residue_step(
                 if (!setup.usable) {
                     return false;
                 }
-                const ulong p = setup.prime;
-                flint::NmodPoly modulus(p);
-                flint::NmodPoly product(p);
-                flint::NmodPoly residue(p);
-                if (!fmpq_poly_reduce_nmod(modulus, raw_field->pol)) {
+                flint::NmodPoly product(setup.prime);
+                if (!factored_residue_product(product, raw_field, factors)) {
                     step = HighDegreeResidueStep::abandon;
                     return false;
                 }
-                nmod_poly_one(product.raw());
-                for (const auto& entry : factors) {
-                    if (!fmpq_poly_reduce_nmod(
-                                residue,
-                                NF_ELEM(entry.factor.raw_flint_element()))) {
-                        step = HighDegreeResidueStep::abandon;
-                        return false;
-                    }
-                    if (entry.exponent > 1) {
-                        nmod_poly_powmod_ui_binexp(
-                                residue.raw(), residue.raw(),
-                                static_cast<ulong>(entry.exponent),
-                                modulus.raw());
-                    }
-                    nmod_poly_mulmod(product.raw(), product.raw(),
-                                     residue.raw(), modulus.raw());
+                if (nonconstant != nullptr &&
+                    nmod_poly_degree(product.raw()) > 0) {
+                    *nonconstant = true;
                 }
                 step = residue_disproves_power_with_residue(setup, product,
                                                             exponent)
@@ -4490,6 +4509,23 @@ bool is_power_rational_constant(bool& is_power,
     return true;
 }
 
+bool pure_power_lift_skipped(slong degree, slong exponent) noexcept {
+    if (degree >= kHighDegreeResidueScanDegree &&
+        ElementPowerTestSeams::high_degree_lift_off()) {
+        return true;
+    }
+    // The power tests of the saturation consumers named at
+    // kSaturationLiftDegree keep the degree limit the lift had before it ran
+    // in every degree; "unsupported" leaves them to the residue disproof, as
+    // before.
+    if (degree >= kSaturationLiftDegree &&
+        SaturationLiftLimit::covers(exponent)) {
+        SaturationLiftLimit::count_skipped_lift();
+        return true;
+    }
+    return false;
+}
+
 bool pure_power_hensel_root(bool& is_power,
                                   Element& root,
                                   const Element& input,
@@ -4509,18 +4545,10 @@ bool pure_power_hensel_root(bool& is_power,
     // is published only after exact verification; unported cases remain
     // unsupported.
     const NumberField* parent = input.parent();
-    if (parent == nullptr || parent->degree() <= 1 || exponent <= 1 ||
-        (parent->degree() >= kHighDegreeResidueScanDegree &&
-         ElementPowerTestSeams::high_degree_lift_off())) {
+    if (parent == nullptr || parent->degree() <= 1 || exponent <= 1) {
         return false;
     }
-    // The power tests of the saturation consumers named at
-    // kSaturationLiftDegree keep the degree limit the lift had before it ran
-    // in every degree; "unsupported" leaves them to the residue disproof, as
-    // before.
-    if (parent->degree() >= kSaturationLiftDegree &&
-        SaturationLiftLimit::covers(exponent)) {
-        SaturationLiftLimit::count_skipped_lift();
+    if (pure_power_lift_skipped(parent->degree(), exponent)) {
         return false;
     }
 
@@ -4741,6 +4769,119 @@ bool factored_power_residue_disproves(
                         "element.factored_power_residue_disproof.nonpower");
     is_power = false;
     return true;
+}
+
+FactoredNoLiftPowerResult factored_power_test_without_lift(
+        const NumberField& parent,
+        std::span<const FactorPower<Element>> factors,
+        slong exponent,
+        const DiagnosticsContext* diagnostics) noexcept {
+    SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::element,
+                        "element.factored_power_test_without_lift");
+    // The evaluated test this replaces is element_is_power on the product,
+    // for exponent >= 3 in degree kHighDegreeResidueScanDegree and higher
+    // with a monic integral f.  It runs, in order:
+    //   1. is_power_rational_constant, which decides only a rational product
+    //      (in degree > 1 it answers only "power");
+    //   2. pure_power_hensel_root, which returns "unsupported" before reading
+    //      the input when pure_power_lift_skipped holds;
+    //   3. pure_power_residue_disproves, whose degree >= 10 branch is the
+    //      scan of kHighDegreeDisproofPrimes admissible primes
+    //      (high_degree_residue_scan_disproves);
+    // and is undecided otherwise.  Here the same scan runs on the residues
+    // of the factors (factored_residue_step): at every prime it does not
+    // abandon it sees the residues and admissibility of the evaluated
+    // product, so with the same bound it ends where the evaluated scan ends,
+    // with the same answer.  A disproof is step 3's "not a power"; step 1
+    // cannot have answered "power" first, since a rational r^n, p-integral
+    // with r at an admissible p, has n-th power residues.  A full
+    // scan without disproof, together with a nonconstant residue at some
+    // prime where every factor is p-integral (which shows the product is not
+    // rational, so step 1 decides nothing), means the evaluated test is
+    // undecided.  Any other case (an abandoned scan, or no nonconstant
+    // residue found) is `unknown`, and the caller evaluates the product as
+    // before.
+    const slong degree = parent.degree();
+    if (degree < kHighDegreeResidueScanDegree || exponent <= 2 ||
+        factors.empty()) {
+        return FactoredNoLiftPowerResult::unknown;
+    }
+    const nf_struct* raw_field = parent.raw_flint_field();
+    if (raw_field == nullptr ||
+        (raw_field->flag & (NF_LINEAR | NF_QUADRATIC)) != 0 ||
+        !fmpq_poly_is_monic_integral(raw_field->pol)) {
+        return FactoredNoLiftPowerResult::unknown;
+    }
+    if (ElementPowerTestSeams::high_degree_lift_off() ||
+        !(degree >= kSaturationLiftDegree &&
+          SaturationLiftLimit::covers(exponent))) {
+        // Step 2 might lift (or, under the test seam, the caller keeps its
+        // evaluated path).
+        return FactoredNoLiftPowerResult::unknown;
+    }
+    for (const auto& entry : factors) {
+        if (entry.exponent <= 0 || !entry.factor.has_parent(parent) ||
+            entry.factor.equal_si(0)) {
+            return FactoredNoLiftPowerResult::unknown;
+        }
+    }
+    bool abandoned = false;
+    bool nonconstant = false;
+    const bool disproved = high_degree_residue_scan(
+            degree, exponent, kHighDegreeDisproofPrimes,
+            [&](const flint::Fmpz& prime) noexcept {
+                const HighDegreeResidueStep step = factored_residue_step(
+                        raw_field, degree, prime.raw(), factors, exponent,
+                        &nonconstant);
+                if (step == HighDegreeResidueStep::abandon) {
+                    abandoned = true;
+                }
+                return step;
+            });
+    if (!disproved && !abandoned && !nonconstant) {
+        // No admissible residue was examined, or each was a constant (a
+        // large exponent can leave no prime of the scan admissible: see
+        // residue_degree_can_disprove_power).  Rationality needs no
+        // admissibility: at any p where every factor is p-integral, the
+        // residue modulo f mod p is the reduction of the product's
+        // coordinates, f being monic integral, so a nonconstant one proves
+        // the product is not rational.  The bound on primes is a resource
+        // bound; a product without such a witness is evaluated as before.
+        constexpr slong kRationalityWitnessPrimes = 4;
+        flint::Fmpz prime;
+        fmpz_set_ui(prime.raw(), 3);
+        slong tried = 0;
+        for (slong attempt = 0; attempt < kResidueDisproofPrimeAttempts &&
+                                tried < kRationalityWitnessPrimes &&
+                                !nonconstant;
+             ++attempt) {
+            fmpz_nextprime(prime.raw(), prime.raw(), 1);
+            if (fmpz_abs_fits_ui(prime.raw()) == 0) {
+                break;
+            }
+            flint::NmodPoly product(fmpz_get_ui(prime.raw()));
+            if (!factored_residue_product(product, raw_field, factors)) {
+                continue;
+            }
+            ++tried;
+            nonconstant = nmod_poly_degree(product.raw()) > 0;
+        }
+    }
+    if (!disproved && (abandoned || !nonconstant)) {
+        return FactoredNoLiftPowerResult::unknown;
+    }
+    // The evaluated test would have reached step 2 and skipped its lift.
+    (void)pure_power_lift_skipped(degree, exponent);
+    if (disproved) {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::element,
+                "element.factored_power_test_without_lift.nonpower");
+        return FactoredNoLiftPowerResult::not_power;
+    }
+    SILEX_PROFILE_EVENT(
+            diagnostics, DiagnosticsModule::element,
+            "element.factored_power_test_without_lift.undecided");
+    return FactoredNoLiftPowerResult::undecided;
 }
 
 bool cyclotomic_root_hensel(Element& root,

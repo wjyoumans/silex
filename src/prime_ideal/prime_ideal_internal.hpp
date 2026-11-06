@@ -383,4 +383,16 @@ private:
 
 };
 
+// Lifts the simple root `root_mod_prime` of the monic integral
+// `field_polynomial` modulo p to its root modulo the modulus q = p^k of
+// `target_ctx` by Newton steps (Hensel's lemma; Cohen, GTM 138, Section
+// 3.5).  False, with `out` unspecified, when the residue is not a simple
+// root modulo p.  The caller checks that the polynomial is monic integral.
+bool lift_simple_root_mod_prime_power(
+        flint::Fmpz& out,
+        const fmpq_poly_t field_polynomial,
+        const fmpz_t root_mod_prime,
+        const fmpz_t prime,
+        const flint::FmpzModCtx& target_ctx) noexcept;
+
 }  // namespace silex::detail
