@@ -3846,6 +3846,27 @@ int test_valuation_anti_uniformizer_matches_containment() {
 // anti-uniformizer loop, with power containment as the fallback.  It must
 // equal the power-containment value v_P(p) (bound n) that the route used
 // before, and the anti-uniformizer valuation of p must answer and agree.
+// Counts the monogenic generator search, which decompose_prime enters only
+// after both bounded index-divisor routes (unramified and ramified) decline.
+struct MonogenicSearchCounter {
+    slong count = 0;
+};
+
+void monogenic_search_callback(void* user,
+                               silex::DiagnosticsModule,
+                               silex::ProfileEvent event,
+                               const char*,
+                               const char* label) noexcept {
+    MonogenicSearchCounter* counter =
+            static_cast<MonogenicSearchCounter*>(user);
+    if (event == silex::ProfileEvent::begin_scope && label != nullptr &&
+        std::strcmp(label,
+                    "prime_ideal.decompose_prime.find_monogenic_generator") ==
+                0) {
+        ++counter->count;
+    }
+}
+
 int test_index_divisor_ramification_index_matches_containment() {
     const std::vector<std::vector<slong>> fields = {
             // x^3 - 10: 3 = P^2 Q divides the index.
@@ -3865,6 +3886,14 @@ int test_index_divisor_ramification_index_matches_containment() {
     };
     slong checked = 0;
     slong checked_ramified = 0;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    MonogenicSearchCounter search_counter;
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::prime_ideal),
+            monogenic_search_callback, &search_counter);
     for (const std::vector<slong>& coefficients : fields) {
         sflint::FmpqPoly polynomial;
         for (std::size_t i = 0; i < coefficients.size(); ++i) {
@@ -3891,8 +3920,10 @@ int test_index_divisor_ramification_index_matches_containment() {
                 continue;
             }
             silex::PrimeIdealList primes;
+            search_counter = MonogenicSearchCounter{};
             assert(silex::decompose_prime(primes, maximal,
-                                          sflint::FmpzConstRef(p)));
+                                          sflint::FmpzConstRef(p), 0,
+                                          &diagnostics));
             slong degree_sum = 0;
             for (slong k = 0; k < primes.size(); ++k) {
                 const silex::PrimeIdeal* prime = primes.at(k);
@@ -3915,6 +3946,13 @@ int test_index_divisor_ramification_index_matches_containment() {
                 ++checked;
                 checked_ramified += prime->ramification_index() > 1 ? 1 : 0;
             }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+            // A bounded index-divisor route built the primes: neither the
+            // monogenic search nor (which follows it) the recursive split
+            // ran.  The unramified route declines a ramified p, so a ramified
+            // fixture here came from ramified_maximal_index_divisor_prime_data.
+            assert(search_counter.count == 0);
+#endif
             assert(degree_sum == n);
         }
     }

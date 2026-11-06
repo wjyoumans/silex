@@ -146,7 +146,9 @@ Added
 Changed
 -------
 - The ramification index of a prime above a ramified index divisor is now
-  v_P(p) from the anti-uniformizer coordinate-divisibility valuation, with
+  v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
+  2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the
+  anti-uniformizer t, which is the same number), with
   the ideal-power containment valuation kept as the fallback when that
   route does not apply (p beyond a word, no anti-uniformizer condition).
   Both give the largest k with p in P^k, so the indices are unchanged.  The

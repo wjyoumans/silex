@@ -2764,8 +2764,11 @@ bool ramification_index_from_containment(slong& out,
                                          const Ideal& prime_ideal,
                                          const Order& order,
                                          flint::FmpzConstRef p) noexcept {
-    // e(P/p) = v_P(p).  Reference 2.17.3 `base2.c:primedec_aux` likewise
-    // recovers ramification indices from valuations.  The first route values
+    // e(P/p) = v_P(p).  Reference 2.17.3 `base2.c:get_pr` (line 2220) also
+    // recovers e from a valuation, but of the anti-uniformizer t:
+    // e = 1 + v_P(t) when ramified.  Silex values p instead; since
+    // t = p (t/p) with v_P(t/p) = -1, v_P(p) = 1 + v_P(t), the same number,
+    // for one more loop step.  The first route values
     // p by the anti-uniformizer loop (anti_uniformizer_multiplier_matrix,
     // valuation_by_coordinate_divisibility); the power-containment
     // computation is the fallback whenever that route declines, fails, or
