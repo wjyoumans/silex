@@ -450,7 +450,8 @@ attribution there and in `docs/algorithms_and_sources.rst`.
 - interface: internal only. The imaginary form backend's eligibility
   (`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`), the
   quadratic element fast paths (`src/element/element.cpp:386, 505, 651, 680`)
-  and the factor-base plan (`relation_factor_base_plan.cpp:1005, 1226`)
+  the factor-base plan (`src/class_group/relation_factor_base_plan.cpp:1005, 1226`)
+  and the transaction (`src/order_unit/class_unit_transaction.cpp:306`)
   test `family() == quadratic` instead of `backend_kind() == quadratic`,
   translating through `generator_in_radicand` where they assume the
   generator sqrt(d).
@@ -561,3 +562,91 @@ attribution there and in `docs/algorithms_and_sources.rst`.
   check of `notes/research/T-1266/hminus.out` (14 conductors n <= 64)
   reproduced exactly; diagnostics preset tests; math review.
 - guarantees: diagnostic only; never changes a result or a label.
+
+## 9. Questions for the user
+
+Each is the user's under Silex `AGENTS.md` (public behavior or scope,
+normalization, parent identity, proof or certification rules, failure
+semantics). The spec as written follows the recommendation of each; a
+different answer changes the named component before it is planned.
+
+**A1 · Public API shape** (blocks C1). The approval question in Section 10.
+
+**N1 · Defining polynomial of `QuadraticField::by_discriminant`** (blocks C1)
+a. `x^2 - d` for every D, generator sqrt(d), the same field data as
+   `by_radicand(d)` and `NumberField::quadratic(d)`.
+b. PARI's `quadpoly(D)`: `x^2 - x + (1-D)/4` when D = 1 mod 4, else
+   `x^2 - D/4`; generator (D + sqrt(D))/2 up to an integer shift, so the
+   equation order is the maximal order.
+Recommended: b, because it gives the two factories distinct uses and
+matches PARI's convention for quadratic fields; `by_radicand` keeps today's
+`x^2 - d`.
+
+**N2 · Cyclotomic orders n <= 2, n = 2 mod 4, and degree 2** (blocks C1)
+a. Keep n as given: Phi_n, generator zeta_n, `order()` = n, `conductor()`
+   the conductor; n = 1, 2 give Q (degree 1) with `family()` generic;
+   n = 3, 4, 6 give degree 2 with `family()` quadratic (quadratic routes
+   apply) while `CyclotomicField::from_field` also accepts them.
+b. Normalize n = 2 mod 4 to n/2 (polynomial Phi_{n/2}), and reject n <= 2.
+Recommended: a, because it never changes the user's generator and keeps
+the stronger quadratic routes on degree 2.
+
+**R1 · Imaginary quadratic form backend on grh requests** (blocks C3;
+T-1266 question 1)
+a. Run the form backend on grh requests under Silex's GRH bound and
+   index-one test: relation sets and routes change for every imaginary row.
+b. Keep it proven-only and only widen the polynomial gate (C2).
+c. Both, C2 first.
+Recommended: c, because the grh route is the larger lever for G1 and C2
+is needed by it; C3's value check runs before any grh route code.
+
+**P1 · Cyclotomic h^- and cyclotomic units as proof input** (blocks
+nothing planned; T-1266 question 2)
+a. Diagnostic only (C7 as written).
+b. Also plan proven units from [E^+ : C^+] = h^+ (Washington Thm 8.2,
+   Sinnott), after a source check with exact hypotheses.
+Recommended: a, because the theorem numbers are unverified and b is a new
+certification rule.
+
+**P2 · Labels of family routes** (blocks C2-C6)
+a. A family route publishes the certification mode and completeness basis
+   today's route publishes for the same request; a new label would be a
+   new question.
+b. Family routes get their own completeness basis values.
+Recommended: a, because no family route here adds a proof step that the
+existing labels do not describe.
+
+**F1 · Failure of a family route** (blocks C2-C6)
+a. An ineligible field keeps today's route (as the imaginary backend's
+   guard does); a family route that fails at run time falls back to the
+   generic route within the same request, so a family never adds a
+   failure.
+b. A family route failure fails the request as the generic route's
+   failure does today.
+Recommended: a, because it keeps every request's failure set no larger
+than today's; the fallback is counted by profiling counters so it is
+visible.
+
+**S1 · Norm relations for abelian fields** (blocks nothing planned;
+T-1267 and T-1268 questions)
+a. Defer (Section 2.2 item 4).
+b. Plan the route (about four absent components).
+c. A class-group-only check (BFHP Alg 4.20/4.23).
+Recommended: a, because Hecke's route is 2-95x slower than generic routes
+and PARI, and Silex already leads on the covered large rows.
+
+**T1 · Family of a bench row** (silex-bench, outside this spec)
+a. Assign rows by Silex's recognition of the defining polynomial
+   (Section 3.2), which moves cyclotomic_3_phi2 and cyclotomic_4_phi2 to
+   imaginary quadratic and quartic_x4_plus_1 to cyclotomic.
+b. Keep name prefixes.
+Recommended: a, because the sub-columns should compare the rows the
+family route actually runs on.
+
+## 10. Approval
+
+**T-1269 · Approve the field-family spec and its public API** (blocks C1, C2, C3, C4, C5, C6, C7)
+Today Silex has one `NumberField` type with a quadratic backend only for `x^2-d` and no cyclotomic type; G3 needs family types and routes, and public API is yours: the spec adds `enum class NumberFieldFamily {generic, quadratic, cyclotomic}`, `NumberField::family()`, `QuadraticField::{by_radicand(d), by_discriminant(D), from_field(K), field(), radicand(), discriminant(), is_imaginary(), generator_in_radicand(u,v,w)}` and `CyclotomicField::{by_order(n), from_field(K), field(), order(), conductor(), degree(), torsion_order(), apply_automorphism(out,x,k)}`, as handles over a shared `NumberField` (no subclass, no interning, `backend_kind()` unchanged), with exact-polynomial recognition so `by_polynomial(Phi_n)` takes the same routes.
+a. yes, approve it as written (with the recommendations of N1, N2, R1, P1, P2, F1, S1, T1): it merges as it is, and C1, C2, C4, C5, C6, C7 are planned wave by wave, C3 after its value check.
+b. no, change it: the next round makes the changes you name (for example metadata accessors on `NumberField` only, with no family classes), then this is asked again.
+Recommended: a, because the handles add family types without a second parent type, so every existing API keeps working and recognized generic fields get the same routes.
