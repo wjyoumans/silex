@@ -148,3 +148,123 @@ No gain below is a measured Silex speedup: the measured numbers are the
 references' ratios. Each route component therefore starts with a value
 check (Section 7): profile its family rows and state the share of time the
 component replaces, before writing the route.
+
+## 3. Public API
+
+Everything in this section is public and is the user's to approve
+(Section 9). Names follow the existing factory style of `NumberField`
+(`include/silex/number_field.hpp:39-50`): static factories, `noexcept`,
+invalid input returns an undefined object, `is_defined()` reports it.
+
+### 3.1 Relation to the generic type
+
+- `NumberField` stays the one parent type. Elements, orders, ideals, class
+  groups and unit groups keep taking `const NumberField&` / `const Order&`;
+  no algorithm gets a family overload.
+- Family metadata lives in the field's shared data
+  (`detail::NumberFieldData`), set once at construction. A family class is
+  a typed handle over a `NumberField`: it holds one, exposes it by
+  `field()`, and adds family accessors. Copying a handle shares the data,
+  as copying a `NumberField` does today.
+- No subclassing of `NumberField`: the core has no RTTI and passes fields
+  by value and reference, so a derived class would slice on copy.
+- Parent identity is unchanged: the handle's `field()` is the parent of
+  everything built from it, and two handles built by two factory calls
+  with the same input are two parents, as two `by_polynomial` calls are
+  today (`src/element/element.cpp:90-97`). No interning.
+
+### 3.2 Recognition: a generic field takes the family route
+
+- `NumberField::by_polynomial` recognizes a family by exact inspection of
+  the defining polynomial at construction, and records the same metadata
+  the family factory records:
+  - cyclotomic: the polynomial is exactly Phi_n (FLINT
+    `fmpz_poly_is_cyclotomic`, already used at
+    `src/unit/roots_of_unity.cpp:115-119`);
+  - quadratic: any monic integral quadratic with nonsquare discriminant
+    (today only `x^2-d`; the extension is T-1266 list 2 b and T-1027).
+- Routes read the metadata, never the constructor that set it, so a
+  recognized `by_polynomial` field and a family-constructed field take the
+  same route and give the same results.
+- No isomorphism test: a polynomial defining Q(zeta_n) that is not Phi_n
+  (for example a reduced polynomial) is not recognized and takes the
+  generic route.
+- `NumberField::backend_kind()` keeps its present meaning (generator shape
+  `x^2-d`). The family is a separate accessor, so no existing return value
+  changes.
+
+### 3.3 Declarations
+
+```cpp
+namespace silex {
+
+enum class NumberFieldFamily {
+    generic = 0,
+    quadratic = 1,
+    cyclotomic = 2,
+};
+
+class NumberField {
+public:
+    // ... existing members unchanged ...
+    NumberFieldFamily family() const noexcept;  // generic if undefined
+};
+
+class QuadraticField {
+public:
+    QuadraticField() noexcept = default;      // undefined
+    // d squarefree, d != 0, 1. Defining polynomial x^2 - d, generator
+    // sqrt(d): the same field data NumberField::quadratic(d) builds today.
+    static QuadraticField by_radicand(flint::FmpzConstRef d) noexcept;
+    // D a fundamental discriminant != 1; same field as by_radicand of the
+    // squarefree part of D (polynomial: Section 9, question N1).
+    static QuadraticField by_discriminant(flint::FmpzConstRef D) noexcept;
+    // A handle on `field` when field.family() == quadratic, else undefined.
+    // The handle shares `field`'s data (same parent).
+    static QuadraticField from_field(const NumberField& field) noexcept;
+
+    bool is_defined() const noexcept;
+    const NumberField& field() const noexcept;
+    void radicand(flint::FmpzRef out) const noexcept;      // squarefree d
+    void discriminant(flint::FmpzRef out) const noexcept;  // fundamental D
+    bool is_imaginary() const noexcept;                   // D < 0
+    // The defining polynomial's root in terms of sqrt(d):
+    // generator = (u + v sqrt(d)) / w, with u, v, w integers, w > 0.
+    void generator_in_radicand(flint::FmpzRef u, flint::FmpzRef v,
+                               flint::FmpzRef w) const noexcept;
+};
+
+class CyclotomicField {
+public:
+    CyclotomicField() noexcept = default;     // undefined
+    // n >= 1 (Section 9, question N2 for n <= 2 and n = 2 mod 4).
+    // Defining polynomial Phi_n, generator zeta_n.
+    static CyclotomicField by_order(ulong n) noexcept;
+    static CyclotomicField from_field(const NumberField& field) noexcept;
+
+    bool is_defined() const noexcept;
+    const NumberField& field() const noexcept;
+    ulong order() const noexcept;           // n, the order of the generator
+    ulong conductor() const noexcept;       // n/2 if n = 2 mod 4, else n
+    slong degree() const noexcept;          // phi(n)
+    ulong torsion_order() const noexcept;   // w = lcm(2, n)
+    // sigma_k: zeta_n -> zeta_n^k for gcd(k, n) = 1; false otherwise.
+    bool apply_automorphism(Element& out, const Element& x,
+                            ulong k) const noexcept;
+};
+
+}  // namespace silex
+```
+
+Metadata per family:
+
+| family | metadata | source of the fact |
+|---|---|---|
+| quadratic | d, D, sign, generator in terms of sqrt(d); maximal order Z[(D+sqrt(D))/2] | Cohen GTM 138, Section 5.1 (Prop 5.1.1, Cor 5.1.2) |
+| cyclotomic | n, conductor, phi(n), w, Galois group (Z/n)^x acting by zeta -> zeta^k, maximal order Z[zeta_n], signature (0, phi(n)/2) for n > 2 | Washington GTM 83, Ch. 2 (Thm 2.6 ring of integers); citations to be checked in math review (T-1263 could not verify its Washington citations: scan without text layer) |
+
+Orders: the maximal order of a cyclotomic field is its equation order, so
+building it can set the existing `CyclotomicOrderData{n}`
+(`include/silex/order.hpp:60-62`), which today is never set. Real
+cyclotomic fields Q(zeta_n)^+ (psi_n, already recognized inside the unit
+code) are not a public family in this spec (Section 2.2, item 3).
