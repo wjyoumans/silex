@@ -97,9 +97,11 @@ Hecke and Magma have no family method faster than PARI for any family
 group is the closest at 1.0-4.8x PARI on imaginary quadratic fields, class
 group only). So every family reference is a PARI function.
 
-Implied distance to the family reference (arithmetic on the two cited
-figures, not a measurement): imaginary quadratic about 1.09/0.168 = 6.5x;
-cyclotomic about 0.715/0.156 = 4.6x on G1. T-1265 marks the factors
+Implied distance to the family reference (not a measurement): imaginary
+quadratic about 1.09/0.168 = 6.5x (the per-row recomputation,
+`notes/research/T-1265/est.out:3`, gives 6.44 without PARI's 1 ms floor);
+cyclotomic 2.4-3.2x on G1, per row (`notes/research/T-1265/est.out:8-11`:
+2.44 with the 1 ms floor, 3.16 without). T-1265 marks the factors
 themselves as estimates (busy-machine ratios, PARI's 1 ms floor on small
 rows, single-process ordering).
 
@@ -121,7 +123,7 @@ rows, single-process ordering).
      with `relation_completion_table`, `native_relation_search.cpp:1346-1350`).
      The gain is unprofiled (T-1266, question 1).
 2. **Cyclotomic fields Q(zeta_n).** Silex already beats `bnfinit` (0.715x
-   G1, 0.32x G2), but the K+ route is faster still (about 4.6x on G1,
+   G1, 0.32x G2), but the K+ route is faster still (2.4-3.2x on G1,
    estimate), and 37 rows is the largest family after generic. The levers
    are cheaper element operations (Hecke computes conjugates as roots of
    unity, automorphisms as x -> x^k, torsion directly: `Hecke.jl:306-318`,
@@ -135,10 +137,10 @@ rows, single-process ordering).
    strategy, not to this spec.
 4. **Norm relations (abelian fields via subfields) are not planned.** The
    method is sourced (BFHP 2022, Thms 2.11, 2.28, Props 3.7, 4.28;
-   `notes/reviews/T-1267-research.md`), but Hecke's implementation is
-   2-95x slower than Hecke's generic route and than PARI on every timed row,
-   and Silex already leads PARI on the covered large rows (cyc84 49 ms vs
-   PARI 281 ms; real136 435 vs 1962;
+   `notes/reviews/T-1267-research.md`), but on every timed row Hecke's
+   implementation is 1.0-14x slower than Hecke's generic route and 2-95x
+   slower than PARI, and Silex already leads PARI on the covered large
+   rows (cyc84 49 ms vs PARI 281 ms; real136 435 vs 1962; both from
    `notes/reviews/T-1268-research.md` table in 2). It needs about four
    absent components (Aut(K) subgroups and fixed fields, relative ideal
    norms, ideal extension, Q[G] relation search; T-1267 "What Silex has").
@@ -191,9 +193,24 @@ invalid input returns an undefined object, `is_defined()` reports it.
 - No isomorphism test: a polynomial defining Q(zeta_n) that is not Phi_n
   (for example a reduced polynomial) is not recognized and takes the
   generic route.
-- `NumberField::backend_kind()` keeps its present meaning (generator shape
-  `x^2-d`). The family is a separate accessor, so no existing return value
-  changes.
+- Existing public accessors keep their present meaning for every field:
+  `NumberField::backend_kind()` (quadratic only for the generator shape
+  `x^2-d`), `NumberField::quadratic_radicand` (false unless the backend
+  kind is quadratic, `src/number_field/number_field.cpp:248-251`) and
+  `Order::quadratic_conductor` (set only under the quadratic backend kind,
+  `src/order/order.cpp:847-858, 1155-1159`). An `x^2-x+c` field therefore
+  has `family() == quadratic` while `backend_kind()` stays `generic` and
+  `quadratic_radicand` stays false; its radicand is read through
+  `QuadraticField::radicand`. The family is a separate accessor, so no
+  existing accessor's return value changes. The internal consumers C2
+  moves to the family are listed in C2; every other consumer of the
+  backend kind keeps today's test and today's generic path for
+  `x^2-x+c` fields.
+- What can change for existing inputs is the published class group
+  presentation, not an accessor: when C2 or C3 sends an existing request
+  to the form backend, its relation set differs, so the published class
+  group generators and presentation can differ while the invariants stay
+  equal (C2, C3, question R1).
 
 ### 3.3 Declarations
 
@@ -240,8 +257,13 @@ class CyclotomicField {
 public:
     CyclotomicField() noexcept = default;     // undefined
     // n >= 1 (Section 9, question N2 for n <= 2 and n = 2 mod 4).
-    // Defining polynomial Phi_n, generator zeta_n.
+    // Defining polynomial Phi_n, generator zeta_n.  Under N2 a, n = 1, 2
+    // return a defined handle on Q (Phi_1 = x - 1, Phi_2 = x + 1).
     static CyclotomicField by_order(ulong n) noexcept;
+    // A handle on `field` when its defining polynomial is exactly Phi_n
+    // (the field data records n, whatever family() reports), else
+    // undefined.  The handle shares `field`'s data (same parent); order()
+    // is the recorded n.  Under N2 b, undefined where by_order rejects.
     static CyclotomicField from_field(const NumberField& field) noexcept;
 
     bool is_defined() const noexcept;
@@ -262,7 +284,7 @@ Metadata per family:
 
 | family | metadata | source of the fact |
 |---|---|---|
-| quadratic | d, D, sign, generator in terms of sqrt(d); maximal order Z[(D+sqrt(D))/2] | Cohen GTM 138, Section 5.1 (statement numbers to be checked in math review) |
+| quadratic | d, D, sign, generator in terms of sqrt(d); maximal order Z[(D+sqrt(D))/2] | Cohen GTM 138, Prop 5.1.1 |
 | cyclotomic | n, conductor, phi(n), w, Galois group (Z/n)^x acting by zeta -> zeta^k, maximal order Z[zeta_n], signature (0, phi(n)/2) for n > 2 | Washington GTM 83, Ch. 2 (Thm 2.6 ring of integers); citations to be checked in math review (T-1263 could not verify its Washington citations: scan without text layer) |
 
 Orders: the maximal order of a cyclotomic field is its equation order, so
@@ -284,10 +306,10 @@ check (Section 7) decides.
 |---|---|---|---|---|
 | class group and units, real | indefinite-form route: relations from reduced forms with certified distances, regulator as a real gcd, unit checked at publish | Cohen GTM 138 Algs 5.9.2-5.9.3; Jacobson-Williams 2009 Alg 13.3; spec `docs/specs/real-quadratic-forms.md` | gate passed on the middle split, 67% of summed Ir replaced (decision on T-1260, `notes/reviews/T-1260-run2-research.md`) | C4 |
 | class group, imaginary, grh | run the existing form backend on `grh` requests, under Silex's own GRH bound and index-one test (not PARI's 0.8-1.3 window, `buch1.c:950-952`, which rests on a truncated Euler product) | PARI `buch1.c` `Buchquad_i` 969-1161, `imag_relations` 625-692 (T-1266 list 1) | none; d10000000799 at 2.08x of `bnfinit` on G1 runs the generic LLL route (T-1266) | C3 |
-| recognition | every monic quadratic gets quadratic metadata, so the form backends and element fast paths reach `x^2-x+c` | T-1266 list 2 b; T-1027 | small apart from routing (T-1266 list 2 b) | C2 |
+| recognition | every monic quadratic gets quadratic metadata, so the imaginary form backend and the element fast paths reach `x^2-x+c` (C4 decides from the order and needs no recognition) | T-1266 list 2 b; T-1027 | small apart from routing (T-1266 list 2 b) | C2 |
 | element arithmetic | the existing quadratic fast paths (`src/element/element.cpp:386, 505, 651, 680`) follow the family, not the generator shape | as above | small (T-1266) | C2 |
 | ideals | none: no quadratic-specific ideal code upstream beyond forms (Hecke `QuadBin.jl` forms only, T-1266) | - | - | - |
-| certification | none new: Silex already has the exact reduced-form count (`reduced_form_count.cpp:170`) and the sqrt(abs(d)/3) bound (Louboutin Lemma 3.2, `factor_base.cpp:2295`); PARI has no proven quadratic mode (T-1266) | - | - | - |
+| certification | none new: Silex already has the exact reduced-form count (`reduced_form_count.cpp:170`) and the sqrt(abs(d)/3) bound (Cohen GTM 138 Prop 5.3.3 and Lemma 5.3.4(1), `factor_base.cpp:2295`); PARI has no proven quadratic mode (T-1266) | - | - | - |
 
 ### 4.2 Cyclotomic
 
@@ -295,16 +317,21 @@ check (Section 7) decides.
 |---|---|---|---|---|
 | element arithmetic | embeddings as powers of roots of unity; automorphisms zeta -> zeta^k; torsion zeta_n directly | Hecke `Hecke.jl:306-318`, `Map/automorphisms.jl:29-35`, `TorsionUnits.jl:416-424` (T-1266 list 1); Silex has Phi_n Galois images (`src/class_group/cyclotomic_galois_images.cpp:30-73`) but no embedding shortcut (grep of `src/embedding`, T-1266) | none; profile first | C5 |
 | units (seeds) | cyclotomic-unit seeds from the field's own roots of unity in any field with w > 6, not only Phi_m polynomials | PARI `buch2.c:3589-3594` (called at 3873), `nfcyclotomicunits`; Silex seeds only on Phi_m and psi_n (`src/unit/cyclotomic_units.cpp:79-85`, `compute.cpp:5318-5345`); T-1266 list 2 a, checked | none; profile first | C6 |
-| class number | exact h^- of an abelian CM field from generalized Bernoulli numbers B_{1,chi}, as a cross-check of the computed h first | PARI `pclgp.c` `subcyclohminus` 4081 (doc `functions/number_fields/subcyclohminus`); floating check: equals h/h^+ on 14 conductors n <= 64 (`notes/research/T-1266/hminus.out`) | diagnostic; no time gain at this stage | C7 |
+| class number | exact h^- of an abelian CM field from generalized Bernoulli numbers B_{1,chi}, as a cross-check of the computed h first | PARI `pclgp.c` `subcyclohminus` 4081 (doc `functions/number_fields/subcyclohminus`); GRH-conditional check: equals h/h^+ from uncertified `bnfinit` on 14 conductors n <= 64 (`notes/research/T-1266/hminus.out`) | diagnostic; no time gain at this stage | C7 |
 | regulator | Hecke `cyclotomic_regulator` (`Cyclotomic.jl:144-175`) | T-1266 list 1 | unchecked; not planned until C5's profile shows the regulator matters | - |
 | class and unit groups | not planned in this spec: see Section 4.3 | - | - | - |
 
 ### 4.3 Not planned (each needs a source, a check or a user decision first)
 
 - **Proven units from cyclotomic units.** For prime-power n,
-  [E^+ : C^+] = h^+ (Washington Thm 8.2; Sinnott for general n), so with
-  h^+ known the seeds would be a proven unit system (T-1266 list 1). The
-  theorem numbers are unverified and using it is a certification-rule
+  [E^+ : C^+] = h^+ (Washington Thm 8.2). For general n, Sinnott 1978
+  (Ann. of Math. 108, main theorem p. 107) gives [E^+ : C^+] = 2^b h^+,
+  where g is the number of primes dividing n, b = 0 when g = 1 and
+  b = 2^(g-2) + 1 - g when g >= 2, and C = P ∩ E with P generated by the
+  1 - zeta^a. So with h^+ known, and the seeds shown to generate
+  Sinnott's C^+, the index is known and the seeds give a proven unit system
+  up to it (T-1266 list 1). Washington's theorem number is unverified (scan
+  without text layer), and using either statement is a certification-rule
   change: question P1 in Section 9.
 - **Using h^- as proof input** (an index aid in the proven route): a
   certification-rule change, question P1.
@@ -336,7 +363,11 @@ new answer.
     `include/silex/class_group.hpp:480`) generate it, and the induced map
     is an isomorphism of the published presentations;
   - unit rank and torsion order (equal); regulator to relative 1e-9; each
-    published unit is a unit (exact norm check) and the family unit
+    published unit is a unit (exact check that it is integral, with
+    integer coordinates in the power basis, and has norm +-1, as the seeds
+    are checked, `docs/reference/algorithms_and_sources.rst:1080-1081`;
+    norm +-1 alone does not prove a unit: (3+4i)/5 has norm 1) and the
+    family unit
     group's regulator equals the generic one, so the two full-rank groups
     have index 1;
   - the certification mode and completeness basis the request asks for:
@@ -448,14 +479,41 @@ attribution there and in `docs/algorithms_and_sources.rst`.
 ### C2 · Quadratic routes follow the family
 - after: C1
 - compare: pari
-- interface: internal only. The imaginary form backend's eligibility
-  (`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`), the
-  quadratic element fast paths (`src/element/element.cpp:386, 505, 651, 680`)
-  the factor-base plan (`src/class_group/relation_factor_base_plan.cpp:1005, 1226`)
-  and the transaction (`src/order_unit/class_unit_transaction.cpp:306`)
-  test `family() == quadratic` instead of `backend_kind() == quadratic`,
-  translating through `generator_in_radicand` where they assume the
-  generator sqrt(d).
+- interface: internal only. No public accessor changes meaning:
+  `backend_kind()`, `NumberField::quadratic_radicand` and
+  `Order::quadratic_conductor` keep today's values (Section 3.2). C2
+  changes exactly these consumers so that they read the order and the
+  family metadata instead:
+  - the imaginary form backend's eligibility
+    (`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`, today
+    `backend_kind()` and `Order::quadratic_conductor`), which decides from
+    the order as C4's spec does for real fields
+    (`docs/specs/real-quadratic-forms.md` Section 8: degree 2, maximal,
+    discriminant from `Order::discriminant`), here with D < 0;
+  - the backend's omega and prime identification (`:698`, today
+    `NumberField::quadratic_radicand`; prime residue roots,
+    `src/prime_ideal/prime_ideal.cpp:4762-4785`), which build omega from
+    the order's discriminant and the defining polynomial and identify
+    primes by comparing ideals, with the helpers taking omega as a
+    parameter, the move C4's spec Section 8 describes (whichever of C2 and
+    C4 lands first makes it);
+  - the factor-base plan
+    (`src/class_group/relation_factor_base_plan.cpp:1005, 1226`) and the
+    transaction (`src/order_unit/class_unit_transaction.cpp:306-307`),
+    which take the same order-based test;
+  - the quadratic element fast paths
+    (`src/element/element.cpp:386, 505, 651, 680`), which test
+    `family() == quadratic` and read the radicand from the family
+    metadata, translating through `generator_in_radicand` where they
+    assume the generator sqrt(d).
+  Unchanged (backend-kind test and generic path kept for `x^2-x+c`):
+  `src/order/order.cpp:847-858, 1028-1060, 1155-1159, 1316`,
+  `src/prime_ideal/prime_ideal.cpp:3672, 4777-4784, 5137, 5308, 5505`,
+  `src/residue_field/degree_one_helpers.cpp:404`,
+  `src/signature/signature.cpp:25`, `src/unit/unit.cpp:151`,
+  `src/unit/roots_of_unity.cpp:686`, `src/zeta/zeta.cpp:1484`,
+  `src/class_group/class_group.cpp:5804`,
+  `src/class_group/class_group_internal.hpp:438`.
 - algorithm: unchanged algorithms (PARI-style form backend, `buch1.c`
   Buchquad as already ported) reached from any monic quadratic; the
   change of generator is an exact Q-linear change of basis. Source:
@@ -465,12 +523,17 @@ attribution there and in `docs/algorithms_and_sources.rst`.
   the canonical radicand only where translated.
 - acceptance: proven requests on `x^2-x+c` imaginary fields take the form
   backend (profiling-counter assertions under the diagnostics preset);
-  Section 5 differential tests against the generic route; native rows for
-  quadratic element ops on `x^2-x+c` fields; math review (relation sets
-  and possibly generator order change, T-1027); G2 imaginary rows timed by
-  silex-perf.
+  the existing accessors return today's values on `x^2-x+c` fields (unit
+  tests); Section 5 differential tests against the generic route; native
+  rows for quadratic element ops on `x^2-x+c` fields; math review
+  (relation sets and generator change, T-1027); G2 imaginary rows timed
+  by silex-perf.
 - guarantees: proof rules and labels unchanged; proven results stay
-  proven; only which existing route a field reaches changes.
+  proven; class number, invariants, units and regulator unchanged. Public
+  behavior change: existing proven requests on `by_polynomial(x^2-x+c)`
+  imaginary fields move from the generic route to the form backend, so
+  their published class group generators and presentation can change
+  (the invariants stay equal); release notes name it (questions R1, A1).
 
 ### C3 · Imaginary quadratic form backend on grh requests
 - after: C2
@@ -483,15 +546,25 @@ attribution there and in `docs/algorithms_and_sources.rst`.
 - algorithm: PARI `quadclassunit`'s relation search as Silex already ports
   it for proven requests (`buch1.c` `Buchquad_i` 969-1161,
   `imag_relations` 625-692, `factorquad` 216-258, large primes 263;
-  T-1266 list 1), under Silex's GRH factor-base bound and the BF
-  index-one test (Belabas-Friedman 2015, Thm 1). PARI's 0.8-1.3 window
+  T-1266 list 1), under Silex's GRH factor-base bound and the index-one
+  acceptance grh requests on imaginary quadratic fields use today, kept
+  as it is: the exact class number counted from reduced forms when
+  |D| < 2^34 (completeness basis `exact_class_number`) and the
+  Belabas-Friedman analytic index-one test (Belabas-Friedman 2015, Thm 1;
+  basis `belabas_friedman`) at |D| >= 2^34
+  (`include/silex/class_group.hpp:108-114`). PARI's 0.8-1.3 window
   (`buch1.c:950-952`) is not adopted: it rests on a truncated Euler
   product (`compute_invresquad` 338-361) and is heuristic (T-1266).
 - acceptance: value check first (Section 7) on the 13 imaginary rows,
   d10000000799 included; Section 5 differential tests; G1 imaginary
   sub-column vs `quadclassunit` re-read; math review; blocked on question
   R1.
-- guarantees: grh, conditional on GRH as today; labels per question P2.
+- guarantees: grh, conditional on GRH as today; labels per question P2
+  (under P2 a, the `exact_class_number` / `belabas_friedman` split above).
+  Public behavior change: every existing grh request on an imaginary
+  quadratic field gets a new relation set, so its published class group
+  generators and presentation can change (the invariants stay equal);
+  release notes name it (question R1).
 
 ### C4 · Real quadratic indefinite-form route
 - after: none
@@ -501,9 +574,11 @@ attribution there and in `docs/algorithms_and_sources.rst`.
   `maximal_real_quadratic_relation_backend.cpp`).
 - algorithm: as that spec: Cohen GTM 138 Algs 5.9.2-5.9.3,
   Jacobson-Williams 2009 Alg 13.3, publish-time unit check (decisions on
-  T-1260). Not redesigned here. Its eligibility requires the quadratic
-  backend kind (that spec, Section 8), so C2 widens it to `x^2-x+c`
-  real fields once both land.
+  T-1260). Not redesigned here. Its eligibility is decided from the order
+  (degree 2, maximal, signature (2, 0), D > 0 within the route's integer
+  types; that spec, Section 8), not from the backend kind, so it covers
+  `x^2-x+c` and every other monic quadratic real field by itself; it does
+  not depend on C2.
 - acceptance: that spec's Sections 11 and 13; the G1/G2 real quadratic
   sub-column vs `quadclassunit` (labelled "no unit") re-read after it
   merges.
@@ -520,11 +595,18 @@ attribution there and in `docs/algorithms_and_sources.rst`.
   unity zeta_n^k, gcd(k,n) = 1 (`Hecke.jl:306-318`); automorphisms
   zeta -> zeta^k as an index permutation before reduction mod Phi_n
   (`Map/automorphisms.jl:29-35`); torsion generated by +-zeta_n
-  (`TorsionUnits.jl:416-424`).
+  (`TorsionUnits.jl:416-424`). Contracts the family embeddings keep:
+  - the roots of unity zeta_n^k are certified Arb balls, computed with
+    certified error bounds as Hecke computes them with `sincospi`
+    (`Hecke.jl:318-330`), never rounded floating values;
+  - they are stored in `EmbeddingContext` order
+    (`include/silex/embedding.hpp:43-47`): real places first, then each
+    complex place as the root with positive imaginary part followed by
+    its conjugate, and refinement keeps each root at its index.
 - acceptance: value check first (Section 7): profile the 37 cyclotomic
   rows and report the share in embeddings, Galois images and torsion;
-  Section 5 element-layer tests (ball overlap with the generic embeddings,
-  exact Galois images); native rows per operation; cyclotomic sub-column
+  Section 5 element-layer tests (ball overlap with the generic embeddings
+  index by index, before and after refinement, exact Galois images); native rows per operation; cyclotomic sub-column
   re-read.
 - guarantees: exact and Arb-ball results as today; no certification
   change.
@@ -554,14 +636,18 @@ attribution there and in `docs/algorithms_and_sources.rst`.
   context; no public accessor (question P1 for any use beyond this).
 - algorithm: h^- of Q(zeta_n) from the generalized Bernoulli numbers
   B_{1,chi} of the odd characters mod n, as PARI `subcyclohminus`
-  (`pclgp.c:4081`, doc `functions/number_fields/subcyclohminus`), with the
-  Hasse unit index Q in the cases that doc lists and both values Q = 1, 2
-  otherwise; the formula's statement (Washington GTM 83, Ch. 4) is to be
-  checked in math review (T-1263, T-1266 could not verify it). The check:
-  some admissible h^- divides the computed h.
-- acceptance: equals PARI `subcyclohminus` for n <= 200; the floating
-  check of `notes/research/T-1266/hminus.out` (14 conductors n <= 64)
-  reproduced exactly; diagnostics preset tests; math review.
+  (`pclgp.c:4081`, doc `functions/number_fields/subcyclohminus`). The
+  Hasse unit index Q is always known for Q(zeta_n): with f the conductor
+  (f = n/2 when n = 2 mod 4, else n), Q = 1 if and only if f is a prime
+  power, else Q = 2 (that doc), so n = 2p^a has Q = 1. The formula's
+  statement (Washington GTM 83, Ch. 4) is to be checked in math review
+  (T-1263, T-1266 could not verify it). The check is exact: the h^- so
+  computed divides the computed h.
+- acceptance: equals PARI `subcyclohminus` for n <= 200; the 14 conductors
+  n <= 64 of `notes/research/T-1266/hminus.out` reproduced. That file
+  compares `subcyclohminus` with h/h^+ from `bnfinit(.,1)` without
+  certification (`hminus.gp`), so its agreement is GRH-conditional, not an
+  exact check; diagnostics preset tests; math review.
 - guarantees: diagnostic only; never changes a result or a label.
 
 ## 9. Questions for the user
@@ -585,18 +671,30 @@ matches PARI's convention for quadratic fields; `by_radicand` keeps today's
 
 **N2 · Cyclotomic orders n <= 2, n = 2 mod 4, and degree 2** (blocks C1)
 a. Keep n as given: Phi_n, generator zeta_n, `order()` = n, `conductor()`
-   the conductor; n = 1, 2 give Q (degree 1) with `family()` generic;
-   n = 3, 4, 6 give degree 2 with `family()` quadratic (quadratic routes
-   apply) while `CyclotomicField::from_field` also accepts them.
-b. Normalize n = 2 mod 4 to n/2 (polynomial Phi_{n/2}), and reject n <= 2.
+   the conductor. `by_order(1)` and `by_order(2)` return defined handles
+   on Q (degree 1, `conductor()` 1, `torsion_order()` 2) with `family()`
+   generic. n = 3, 4, 6 give degree 2 (x^2+x+1, x^2+1, x^2-x+1): the
+   field data stores both the quadratic metadata and the cyclotomic n,
+   `family()` reports quadratic (quadratic routes apply), and
+   `CyclotomicField::from_field` reads the stored n, so it accepts them
+   (and `by_polynomial(x^2+1)` gets both, as both recognizers match). The
+   Phi_n are pairwise distinct, so the recorded n is unique.
+b. Normalize n = 2 mod 4 to n/2 (polynomial Phi_{n/2}), and reject n <= 2
+   (`by_order` and `from_field` return undefined there); degree 2 as in a.
 Recommended: a, because it never changes the user's generator and keeps
 the stronger quadratic routes on degree 2.
 
 **R1 · Imaginary quadratic form backend on grh requests** (blocks C3;
 T-1266 question 1)
 a. Run the form backend on grh requests under Silex's GRH bound and
-   index-one test: relation sets and routes change for every imaginary row.
-b. Keep it proven-only and only widen the polynomial gate (C2).
+   today's index-one acceptance (`exact_class_number` below |D| = 2^34,
+   `belabas_friedman` above): relation sets and routes change for every
+   imaginary row, so existing grh requests on imaginary quadratic fields
+   can publish different class group generators and presentations (the
+   invariants stay equal).
+b. Keep it proven-only and only widen the polynomial gate (C2), which
+   changes the published generators only for proven requests on
+   `x^2-x+c` imaginary fields.
 c. Both, C2 first.
 Recommended: c, because the grh route is the larger lever for G1 and C2
 is needed by it; C3's value check runs before any grh route code.
@@ -604,10 +702,14 @@ is needed by it; C3's value check runs before any grh route code.
 **P1 · Cyclotomic h^- and cyclotomic units as proof input** (blocks
 nothing planned; T-1266 question 2)
 a. Diagnostic only (C7 as written).
-b. Also plan proven units from [E^+ : C^+] = h^+ (Washington Thm 8.2,
-   Sinnott), after a source check with exact hypotheses.
-Recommended: a, because the theorem numbers are unverified and b is a new
-certification rule.
+b. Also plan proven units from the index of the cyclotomic units:
+   [E^+ : C^+] = h^+ for prime-power n (Washington Thm 8.2), and
+   [E^+ : C^+] = 2^b h^+ with b = 2^(g-2) + 1 - g for g >= 2 primes
+   dividing n (Sinnott 1978, main theorem), after a source check with
+   exact hypotheses.
+Recommended: a, because Washington's statement is unverified, the seeds
+are not yet shown to generate Sinnott's C^+, and b is a new certification
+rule.
 
 **P2 · Labels of family routes** (blocks C2-C6)
 a. A family route publishes the certification mode and completeness basis
@@ -621,7 +723,9 @@ existing labels do not describe.
 a. An ineligible field keeps today's route (as the imaginary backend's
    guard does); a family route that fails at run time falls back to the
    generic route within the same request, so a family never adds a
-   failure.
+   failure. The fallback discards all family-route state and the generic
+   route runs from scratch, so publication stays atomic
+   (`include/silex/order_unit.hpp:178`).
 b. A family route failure fails the request as the generic route's
    failure does today.
 Recommended: a, because it keeps every request's failure set no larger
@@ -633,8 +737,8 @@ T-1267 and T-1268 questions)
 a. Defer (Section 2.2 item 4).
 b. Plan the route (about four absent components).
 c. A class-group-only check (BFHP Alg 4.20/4.23).
-Recommended: a, because Hecke's route is 2-95x slower than generic routes
-and PARI, and Silex already leads on the covered large rows.
+Recommended: a, because Hecke's route is 1.0-14x slower than Hecke's
+generic route and 2-95x slower than PARI, and Silex already leads on the covered large rows.
 
 **T1 · Family of a bench row** (silex-bench, outside this spec)
 a. Assign rows by Silex's recognition of the defining polynomial
@@ -647,7 +751,15 @@ family route actually runs on.
 ## 10. Approval
 
 **T-1269 · Approve the field-family spec and its public API** (blocks C1, C2, C3, C4, C5, C6, C7)
-Today Silex has one `NumberField` type with a quadratic backend only for `x^2-d` and no cyclotomic type; G3 needs family types and routes, and public API is yours: the spec adds `enum class NumberFieldFamily {generic, quadratic, cyclotomic}`, `NumberField::family()`, `QuadraticField::{by_radicand(d), by_discriminant(D), from_field(K), field(), radicand(), discriminant(), is_imaginary(), generator_in_radicand(u,v,w)}` and `CyclotomicField::{by_order(n), from_field(K), field(), order(), conductor(), degree(), torsion_order(), apply_automorphism(out,x,k)}`, as handles over a shared `NumberField` (no subclass, no interning, `backend_kind()` unchanged), with exact-polynomial recognition so `by_polynomial(Phi_n)` takes the same routes.
-a. yes, approve it as written (with the recommendations of N1, N2, R1, P1, P2, F1, S1, T1): it merges as it is, and C1, C2, C4, C5, C6, C7 are planned wave by wave, C3 after its value check.
+Today Silex has one `NumberField` type with a quadratic backend only for `x^2-d` and no cyclotomic type; G3 needs family types and routes, and public API is yours: the spec adds `enum class NumberFieldFamily {generic, quadratic, cyclotomic}`, `NumberField::family()`, `QuadraticField::{by_radicand(d), by_discriminant(D), from_field(K), is_defined(), field(), radicand(out), discriminant(out), is_imaginary(), generator_in_radicand(u,v,w)}` and `CyclotomicField::{by_order(n), from_field(K), is_defined(), field(), order(), conductor(), degree(), torsion_order(), apply_automorphism(out,x,k)}`, as handles over a shared `NumberField` (no subclass, no interning), with exact-polynomial recognition (exactly Phi_n, and every monic integral quadratic) so `by_polynomial` fields take the same routes. `backend_kind()`, `NumberField::quadratic_radicand` and `Order::quadratic_conductor` keep today's values; what existing requests can see is a different published class group presentation (generators, relations; invariants equal) where C2 or C3 moves them to the form backend.
+a. yes, approve it as written, with these recommendations; it merges as it is, and C1, C2, C4, C5, C6, C7 are planned wave by wave, C3 after its value check:
+   - N1 b: `QuadraticField::by_discriminant(D)` uses PARI's `quadpoly(D)` (`x^2-x+(1-D)/4` when D = 1 mod 4, else `x^2-D/4`); `by_radicand(d)` keeps `x^2-d`.
+   - N2 a: `CyclotomicField::by_order(n)` keeps n as given (Phi_n); `by_order(1)`, `by_order(2)` are defined handles on Q with `family()` generic; n = 3, 4, 6 have `family()` quadratic and `from_field` still accepts them.
+   - R1 c: the imaginary form backend reaches `x^2-x+c` fields on proven requests (C2), then grh requests (C3, after its value check, keeping `exact_class_number` below |D| = 2^34 and `belabas_friedman` above); those requests can publish different class group generators.
+   - P1 a: the exact h^- of Q(zeta_n) is a diagnostic only (C7); no new proof input from h^- or cyclotomic units.
+   - P2 a: family routes publish the certification mode and completeness basis today's route publishes for the same request.
+   - F1 a: an ineligible field keeps today's route; a family route failing at run time falls back to the generic route from scratch in the same request, so no new failure.
+   - S1 a: norm relations for abelian fields are deferred.
+   - T1 a: silex-bench assigns rows to families by Silex's recognition of the defining polynomial, not by name prefix.
 b. no, change it: the next round makes the changes you name (for example metadata accessors on `NumberField` only, with no family classes), then this is asked again.
-Recommended: a, because the handles add family types without a second parent type, so every existing API keeps working and recognized generic fields get the same routes.
+Recommended: a, because the handles add family types without a second parent type, so every existing accessor keeps its values and recognized generic fields get the same routes; the one visible change for existing inputs is the class group presentation of the requests C2 and C3 move.
