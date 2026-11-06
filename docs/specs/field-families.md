@@ -4,8 +4,9 @@ status: draft
 # Specialized field families
 
 Status: design, not implemented. Nothing public is built before the user
-approves this spec. Base: Silex `38757bf4`; every `file:line` below refers
-to that commit unless it names an upstream system.
+approves this spec. Base: Silex `38757bf4`; every Silex `file:line` below
+refers to that commit (those taken from T-1266, written at `c642bb47`, were
+spot-checked there) unless it names an upstream system.
 
 This spec plans goal G3 (specialized field families): public field types
 that carry family metadata, and routes specialized by family from element
@@ -314,3 +315,96 @@ check (Section 7) decides.
   abelian fields, outside the families of this spec.
 - **A compact unit representation** for the real quadratic route: only if
   the factor count proves costly (decision on T-1260; T-1292 Section 13).
+
+## 5. Agreement with the generic route
+
+Every family route is checked against the generic route on the same field
+object, and against PARI. A family route that disagrees is a bug, not a
+new answer.
+
+- **Route override for tests.** An internal, test-only switch (a field of
+  an internal options struct or a `DiagnosticsContext` setting, not a
+  public API) forces the generic route on a field that has family
+  metadata. Each family test computes both routes on one `NumberField`
+  object, so parents are equal and results compare directly.
+- **What is compared** (the quantities G1/G2 judge,
+  `notes/perf/class-unit-baseline.md:15-16` via T-1265-run2):
+  - class number h and the class group invariants (equal);
+  - the family's class group generators: their coordinates in the generic
+    class group (`ClassGroupContext::ideal_class_coordinates`,
+    `include/silex/class_group.hpp:480`) generate it, and the induced map
+    is an isomorphism of the published presentations;
+  - unit rank and torsion order (equal); regulator to relative 1e-9; each
+    published unit is a unit (exact norm check) and the family unit
+    group's regulator equals the generic one, so the two full-rank groups
+    have index 1;
+  - the certification mode and completeness basis the request asks for:
+    the family route publishes the same labels as the generic route
+    unless an approved decision changes them (question P2).
+- **Element layer (C2, C5).** On random elements of each test field:
+  family embeddings overlap the generic Arb embeddings (ball containment);
+  family automorphism images equal the generic Galois images exactly;
+  arithmetic results equal the generic results exactly.
+- **Recognition (C1, C2).** A family-constructed field and
+  `by_polynomial` on the same polynomial give equal metadata, take the
+  same route (asserted with profiling counters under the diagnostics
+  preset), and publish equal invariants.
+- **Against PARI.** Unit tests carry small fixed PARI values
+  (`quadclassunit` for h, invariants and R on quadratic fields;
+  `bnfinit(nf,1)` otherwise; `subcyclohminus` for h^- in C7). The
+  silex-bench class-unit runs check agreement on every row (G1 today: 0
+  disagreements over 184 rows, goals file).
+- **Test fields.** Small fields of each family with nontrivial class
+  groups, every residue of d mod 4 and both signs for quadratic,
+  composite and prime-power n (including n = 2 mod 4) for cyclotomic, plus
+  the corpus rows of the family.
+
+## 6. How timings are compared
+
+- **Headline unchanged.** G1 (grh) and G2 (proven) stay Silex time over
+  PARI `bnfinit(nf,1)` and `bnfinit`+`bnfcertify` on the whole class-unit
+  suite (decision on T-1265).
+- **Per-family sub-columns beside the headline** (same decision), in each
+  G1/G2 report, with row count and geomean, labelled with what the
+  reference omits:
+  - imaginary quadratic vs `quadclassunit` (exact);
+  - real quadratic vs `quadclassunit`, labelled "no unit";
+  - cyclotomic vs the K+ route (`galoissubcyclo` + `nfinit` +
+    `bnfinit(K+,1)` + `subcyclohminus`; proven: `subcyclohminus` +
+    `bnfcertify(K+)`), labelled partial (h only, no structure or
+    generators of K, one unit missing when Q = 2).
+  The quadratic sub-columns are in silex-bench (T-1287, merged: PARI
+  calls under 5 ms re-timed by repetition to 50 ms); the cyclotomic one is
+  T-1288 (in progress).
+- **G3 targets.** A family is met when its sub-column geomean is below 1.0
+  on its rows (goals file, G3 target). The sub-column is the G3 measure;
+  the headline is not.
+- **Family membership by metadata, not row name.** Rows should be
+  assigned to a family by Silex's recognition of the defining polynomial
+  (Section 3.2), since name prefixes misfile rows: cyclotomic_3_phi2 and
+  cyclotomic_4_phi2 are imaginary quadratic, quartic_x4_plus_1 is
+  Q(zeta_8), cubic_disc81 is Q(zeta_9)^+ (T-1265 "Not verified";
+  T-1265-run2). This is a silex-bench change outside this spec; it is
+  listed as question T1.
+- **Component timing.** Each route component (C3-C7) is a runtime change
+  with a performance claim: silex-perf runs the full comparison of Silex
+  `AGENTS.md` (fresh Release trees, at least nine repetitions, the
+  family's rows plus a control row from another family), and the
+  family's sub-column is re-read on the next G1/G2 run. Busy-machine
+  timings are labelled so; controlled gates for small gains run on an
+  idle machine.
+- **Element layer.** C2 and C5 add native benchmark rows
+  (`tools/bench/native-benchmark.py`) per operation and family: multiply,
+  inverse, embeddings at fixed precision, automorphism image.
+
+## 7. Value checks before each route
+
+No gain in Section 4 is a measured Silex speedup. Each of C3, C5, C6 and
+C7's later stages therefore opens with a value check before route code:
+profile the family's corpus rows on the base commit, state the share of
+row time the component would replace, and compare it with the bar the
+planner sets for that component. Below the bar the component is parked
+with its profile, not built. C4's check was done (decision on T-1260:
+67% of summed Ir on the middle split) and its own spec repeats a value
+check after its relation step (`docs/specs/real-quadratic-forms.md`
+Section 13, step 2).
