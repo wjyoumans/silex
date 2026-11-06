@@ -181,7 +181,8 @@ invalid input returns an undefined object, `is_defined()` reports it.
   the family factory records:
   - cyclotomic: the polynomial is exactly Phi_n (FLINT
     `fmpz_poly_is_cyclotomic`, already used at
-    `src/unit/roots_of_unity.cpp:115-119`);
+    `src/unit/roots_of_unity.cpp:115-119`; degrees 1 and 2 per question
+    N2);
   - quadratic: any monic integral quadratic with nonsquare discriminant
     (today only `x^2-d`; the extension is T-1266 list 2 b and T-1027).
 - Routes read the metadata, never the constructor that set it, so a
