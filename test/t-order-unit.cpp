@@ -3142,6 +3142,22 @@ int test_compute_with_class_group_quartic_empty_subfactor_base() {
     assert(class_group.order(sflint::FmpzRef(class_order)));
     assert(sflint::fmpz_is_one(class_order));
     assert(class_group.invariant_count() == 0);
+
+    // GP 2.17.4: bnf.tu = [2, -1] and bnf.reg =
+    // 1.1654551943241710959402172478247032323 for the three units bnf.fu.
+    // The proven unit group must have the same torsion and regulator.
+    assert(units.free_rank() == 3);
+    sflint::Fmpz torsion_order;
+    assert(units.torsion_order(sflint::FmpzRef(torsion_order)));
+    assert(sflint::fmpz_equal_si(torsion_order, 2));
+    sflint::Arb regulator;
+    sflint::Arb expected_regulator;
+    assert(units.regulator(sflint::ArbRef(regulator)));
+    assert(arb_set_str(expected_regulator.raw(),
+                       "1.1654551943241710959402172478247032323", 160) == 0);
+    // gp printed 38 digits: allow for the rounding of the last one.
+    arb_add_error_2exp_si(expected_regulator.raw(), -120);
+    assert(arb_overlaps(regulator.raw(), expected_regulator.raw()));
     return 0;
 }
 

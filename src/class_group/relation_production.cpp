@@ -295,15 +295,25 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                 };
 
                 RelationNeedDecision need_decision;
-                bool small_norm_attempted = false;
                 bool prepass_ok = compute_need(need_decision);
                 if (prepass_ok) {
                     update_need(need_decision);
                 }
-                if (prepass_ok && !goal_reached &&
-                    route_state.completion.need > 0 &&
-                    route_state.candidates_tried < options.max_candidates &&
-                    route_state.accepted_relations < options.max_relations) {
+                // Reference buch2.c (2.17.3), Buchall_param: the inner
+                // `do { ... } while (need)` loop runs small_norm while
+                // `done_small <= KC + 1 || A`, `small_fail <= fail_limit`
+                // and the relation-count heuristic allow it, and rnd_rel
+                // otherwise, recomputing need from the reduced relation
+                // matrix after each pass until it is zero.  Before the first
+                // class-group/regulator check, A and R are still unset, so
+                // there is no full-rank "lie", the small multiplier filter
+                // applies (`j && !A`), and a pass that adds relations resets
+                // small_fail.  The finish loop below is the same loop
+                // re-entered after a check.
+                while (prepass_ok && !goal_reached &&
+                       route_state.completion.need > 0 &&
+                       route_state.candidates_tried < options.max_candidates &&
+                       route_state.accepted_relations < options.max_relations) {
                     cache.target_relation_count =
                             relation_collection_target_count(
                                     *this, options, route_state.completion);
@@ -312,11 +322,17 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                             2 * base->length() +
                             2 * (relation_kernel_units_target + 1) +
                             kRelationSurplus;
+                    const slong relations_before = relation_count();
+                    const slong candidates_before =
+                            route_state.candidates_tried;
                     if (options.ideal_search_radius > 0 &&
                         order.degree() > 2 &&
+                        route_state.done_small <= base->length() + 1 &&
+                        route_state.small_fail <= route_state.fail_limit &&
                         relation_count() < small_norm_relation_cap) {
-                        small_norm_attempted = true;
-                        const slong before = relation_count();
+                        const slong small_norm_multiplier_index =
+                                route_state.done_small %
+                                (base->length() + 1);
                         SILEX_PROFILE_SCOPE(
                                 active_diagnostics,
                                 DiagnosticsModule::class_group,
@@ -325,8 +341,8 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                                 *this, order, &norm_prefilter,
                                 cache.target_relation_count,
                                 relation_kernel_units_target, options,
-                                cache, subfactor_base_schedule, route_state, 0,
-                                true,
+                                cache, subfactor_base_schedule, route_state,
+                                small_norm_multiplier_index, true,
                                 small_multiplier, true);
                         // Source relation completion (Buchall_param) sets
                         // `cache.end = cache.last` after every small_norm
@@ -336,37 +352,38 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         // the stale target so update_need does not keep
                         // demanding the surplus.
                         cache.target_relation_count = relation_count();
-                        if (relation_count() != before) {
+                        if (relation_count() != relations_before) {
                             route_state.small_fail = 0;
                         } else {
                             ++route_state.small_fail;
                         }
                         ++route_state.done_small;
+                    } else {
+                        SILEX_PROFILE_SCOPE(
+                                active_diagnostics,
+                                DiagnosticsModule::class_group,
+                                "class_group.contract_random_relations_prepass");
+                        prepass_ok = collect_random_relations(
+                                *this, order, &norm_prefilter,
+                                cache.target_relation_count,
+                                relation_kernel_units_target, options, cache,
+                                subfactor_base_schedule, route_state, false,
+                                false, active_diagnostics);
+                        // A random pass that returns before trying any
+                        // candidate (no useful pivot, or no relation room)
+                        // cannot change the need, so repeating it would not
+                        // end; the prepass then stops as before.
+                        if (prepass_ok &&
+                            relation_count() == relations_before &&
+                            route_state.candidates_tried ==
+                                    candidates_before) {
+                            break;
+                        }
                     }
-                }
-                if (prepass_ok && compute_need(need_decision)) {
+                    if (!prepass_ok || !compute_need(need_decision)) {
+                        break;
+                    }
                     update_need(need_decision);
-                }
-                if (prepass_ok && !goal_reached && !small_norm_attempted &&
-                    route_state.completion.need > 0 &&
-                    route_state.candidates_tried < options.max_candidates &&
-                    route_state.accepted_relations < options.max_relations) {
-                    cache.target_relation_count =
-                            relation_collection_target_count(
-                                    *this, options, route_state.completion);
-                    SILEX_PROFILE_SCOPE(
-                            active_diagnostics,
-                            DiagnosticsModule::class_group,
-                            "class_group.contract_random_relations_prepass");
-                    prepass_ok = collect_random_relations(
-                            *this, order, &norm_prefilter,
-                            cache.target_relation_count,
-                            relation_kernel_units_target, options, cache,
-                            subfactor_base_schedule, route_state, false, false,
-                            active_diagnostics);
-                    if (prepass_ok && compute_need(need_decision)) {
-                        update_need(need_decision);
-                    }
                 }
                 slong unit_target_rank = -1;
                 // Source relation-completion setup computes `invhr` before the

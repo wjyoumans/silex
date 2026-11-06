@@ -1329,6 +1329,37 @@ and certification check is the same.  Before, such fields ended in
 now publish the class group that PARI/GP 2.17.4 ``bnfinit`` gives
 (``bnfcertify`` returns 1 for ``x^2 - 3`` and ``x^2 - 255``).  The ``grh`` results did not change on the rows checked.
 
+The class/unit relation prepass of degree 3 and higher follows the same
+rule: when its initial sub-factor base is empty, it rebuilds the factor base
+at the next bound of the ``bnf_increase_LIMC`` schedule, up to the same
+``LIMCMAX``, until the sub-factor base is not empty, and fails as before
+when the limit is reached first.  The real cyclic quartic
+``x^4 - x^3 - 4x^2 + 4x + 1`` (discriminant 1125) is such a field: at the
+default bound 10, 2 and 7 are inert, ``3 = P^2`` with ``N(P) = 9`` and
+``5 = P^4``.  Before its first finish check, the prepass then runs the
+inner ``do { ... } while (need)`` loop of PARI 2.17.3
+``src/basemath/buch2.c:Buchall_param`` (lines 3890-4086): each pass is a
+``small_norm`` pass while ``done_small <= KC + 1``, ``small_fail <=
+fail_limit`` and the ``2 KC + 2 RU + RELSUP`` count allow it (line 3903),
+with the multiplier index ``done_small mod (KC + 1)`` and its filter
+(lines 3922-3935), and an ``rnd_rel`` pass otherwise (lines 3950-3961);
+``need`` is recomputed from the rank and unit deficits after each pass
+(lines 4047-4061), and the loop ends when it is zero.  Before the first
+check ``A`` and ``R`` are not set, so there is no full-rank "lie" and a pass
+that adds relations resets ``small_fail`` (line 3939).  The loop also stops on the
+candidate and relation caps, when a random pass returns without trying a
+candidate, and when the sub-factor base can no longer grow or rotate (the
+prepass has no factor-base restart there), so it can end short of the goal
+and the prepass fails as before.  Before, the prepass ran one small-norm
+pass, or one random pass when no small-norm pass ran, and failed when that
+pass left a deficit; the quartic above then ended in
+``class_unit_computation_failed`` after a small-norm pass that left a
+relation-rank deficit of 2.  It
+now publishes the ``proven`` trivial class group and the regulator
+``1.16545519432417...`` that PARI/GP 2.17.4 ``bnfinit`` gives
+(``bnfcertify`` returns 1).  The finish, honesty and certification checks
+are unchanged.
+
 When a ``proven`` finish check reports a relation defect, the class/unit
 relation prepass adds relations and checks again, as PARI 2.17.3
 ``src/basemath/buch2.c:Buchall_param`` does: ``compute_R`` returning
@@ -4037,7 +4068,7 @@ initial request recorded at line 3872) is not demanded again; the next
 request is the recomputed ``need`` from the current rank and unit deficits
 (lines 4047-4061).  Silex sets
 ``cache.target_relation_count`` to the current relation count after each of
-its two small-norm passes in ``src/class_group/relation_production.cpp``.
+its small-norm passes in ``src/class_group/relation_production.cpp``.
 
 Two exact edge routes have narrower routine-level anchors.  PARI 2.17.3
 ``src/basemath/buch2.c:Buchall_deg1`` and the degree-at-most-one branch in

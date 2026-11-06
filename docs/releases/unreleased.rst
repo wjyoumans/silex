@@ -4689,6 +4689,18 @@ Fixed
   ``x^2 - 255``).  Labels and failure reasons are unchanged.  See
   :doc:`../reference/algorithms_and_sources`.
 
+- A ``proven`` class/unit computation of the real cyclic quartic
+  ``x^4 - x^3 - 4x^2 + 4x + 1``, whose initial factor base has no prime ideal
+  eligible for the sub-factor base, no longer fails with
+  ``class_unit_computation_failed``.  The class/unit relation prepass of
+  degree 3 and higher now enlarges the factor base and starts again in this
+  case, and before its first finish check it keeps alternating small-norm and
+  random relation passes until the rank and unit deficits are met, as PARI
+  2.17.3 ``bnfinit`` does, instead of stopping after one pass.  The
+  computation publishes the ``proven`` trivial class group and the PARI/GP
+  regulator.  Labels and failure reasons are unchanged.  See
+  :doc:`../reference/algorithms_and_sources`.
+
 - Reducing relation-kernel unit candidates modulo the current unit group no
   longer fails when a scaled exponent of a stored generator overflows a
   machine word.  The reduced value is formed with arbitrary-size exponents
