@@ -408,3 +408,156 @@ with its profile, not built. C4's check was done (decision on T-1260:
 67% of summed Ir on the middle split) and its own spec repeats a value
 check after its relation step (`docs/specs/real-quadratic-forms.md`
 Section 13, step 2).
+
+## 8. Components
+
+Upstream code named below is a source of algorithms; Silex is
+GPL-3.0-or-later and records PARI/GP 2.17.3 and Hecke.jl as source
+baselines (`docs/legal_and_provenance.rst:27-50`), so ports keep their
+attribution there and in `docs/algorithms_and_sources.rst`.
+
+### C1 · Family metadata, constructors and recognition
+- after: none
+- compare: pari
+- interface: public: `NumberFieldFamily`, `NumberField::family()`,
+  `QuadraticField` and `CyclotomicField` with the factories and accessors
+  of Section 3.3. Internal: family fields in `detail::NumberFieldData`;
+  `CyclotomicOrderData{n}` set on the maximal order of a cyclotomic field.
+- algorithm: exact inspection of the defining polynomial at construction,
+  no isomorphism test (Section 3.2): Phi_n by FLINT
+  `fmpz_poly_is_cyclotomic` (as `src/unit/roots_of_unity.cpp:115-119`);
+  a monic integral quadratic by the squarefree part of its discriminant
+  (as `canonical_quadratic_radicand`,
+  `src/number_field/number_field.cpp:71-95`, extended from `x^2-d`).
+  Metadata facts: Cohen GTM 138 Section 5.1 (quadratic), Washington GTM 83
+  Ch. 2 (cyclotomic). No route reads the family yet, so no result changes;
+  `backend_kind()` is unchanged. `apply_automorphism` substitutes
+  x -> x^k and reduces mod Phi_n (the generic Galois-image code,
+  `src/class_group/cyclotomic_galois_images.cpp:30-73`).
+- acceptance: unit tests of each factory and accessor, invalid inputs
+  (undefined object), `from_field` on recognized and unrecognized fields,
+  recognition by `by_polynomial`; metadata equal to PARI (`nfinit` disc
+  and signature, `polcyclo`, `eulerphi`) for n <= 200 and |d| <= 1000;
+  default, werror and asan-ubsan presets; docs built with warnings as
+  errors (public reference pages for both classes); installed-consumer
+  check (new public headers). No parity rows (no timed operation).
+- guarantees: exact; changes no published class, unit or certification
+  result; no GRH.
+
+### C2 · Quadratic routes follow the family
+- after: C1
+- compare: pari
+- interface: internal only. The imaginary form backend's eligibility
+  (`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`), the
+  quadratic element fast paths (`src/element/element.cpp:386, 505, 651, 680`)
+  and the factor-base plan (`relation_factor_base_plan.cpp:1005, 1226`)
+  test `family() == quadratic` instead of `backend_kind() == quadratic`,
+  translating through `generator_in_radicand` where they assume the
+  generator sqrt(d).
+- algorithm: unchanged algorithms (PARI-style form backend, `buch1.c`
+  Buchquad as already ported) reached from any monic quadratic; the
+  change of generator is an exact Q-linear change of basis. Source:
+  T-1266 list 2 b; T-1027 / T-983 proposal A (subsumes T-1027). First step:
+  a read-only check that the backend's form/order mapping
+  (`maximal_imaginary_quadratic_relation_backend.cpp:1360-1395`) assumes
+  the canonical radicand only where translated.
+- acceptance: proven requests on `x^2-x+c` imaginary fields take the form
+  backend (profiling-counter assertions under the diagnostics preset);
+  Section 5 differential tests against the generic route; native rows for
+  quadratic element ops on `x^2-x+c` fields; math review (relation sets
+  and possibly generator order change, T-1027); G2 imaginary rows timed by
+  silex-perf.
+- guarantees: proof rules and labels unchanged; proven results stay
+  proven; only which existing route a field reaches changes.
+
+### C3 · Imaginary quadratic form backend on grh requests
+- after: C2
+- compare: pari
+- interface: internal only: the grh policy in
+  `src/order_unit/class_unit_transaction.cpp:257-276` selects the form
+  backend (`relation_completion_table`,
+  `src/class_group/native_relation_search.cpp:1346-1350`) for maximal
+  imaginary quadratic orders.
+- algorithm: PARI `quadclassunit`'s relation search as Silex already ports
+  it for proven requests (`buch1.c` `Buchquad_i` 969-1161,
+  `imag_relations` 625-692, `factorquad` 216-258, large primes 263;
+  T-1266 list 1), under Silex's GRH factor-base bound and the BF
+  index-one test (Belabas-Friedman 2015, Thm 1). PARI's 0.8-1.3 window
+  (`buch1.c:950-952`) is not adopted: it rests on a truncated Euler
+  product (`compute_invresquad` 338-361) and is heuristic (T-1266).
+- acceptance: value check first (Section 7) on the 13 imaginary rows,
+  d10000000799 included; Section 5 differential tests; G1 imaginary
+  sub-column vs `quadclassunit` re-read; math review; blocked on question
+  R1.
+- guarantees: grh, conditional on GRH as today; labels per question P2.
+
+### C4 · Real quadratic indefinite-form route
+- after: none
+- compare: pari
+- interface: internal only; as `docs/specs/real-quadratic-forms.md`
+  Section 8 (new relation/unit strategy values, a new
+  `maximal_real_quadratic_relation_backend.cpp`).
+- algorithm: as that spec: Cohen GTM 138 Algs 5.9.2-5.9.3,
+  Jacobson-Williams 2009 Alg 13.3, publish-time unit check (decisions on
+  T-1260). Not redesigned here. Its eligibility requires the quadratic
+  backend kind (that spec, Section 8), so C2 widens it to `x^2-x+c`
+  real fields once both land.
+- acceptance: that spec's Sections 11 and 13; the G1/G2 real quadratic
+  sub-column vs `quadclassunit` (labelled "no unit") re-read after it
+  merges.
+- guarantees: grh as decided on T-1260; proven requests unchanged.
+
+### C5 · Cyclotomic element layer
+- after: C1
+- compare: hecke, pari
+- interface: internal only: embeddings, Galois images and torsion read
+  `CyclotomicField` metadata; `CyclotomicField::apply_automorphism` (C1)
+  gets the fast path.
+- algorithm: Hecke's cyclotomic specializations (T-1266 list 1):
+  conjugates of a power-basis element as polynomial values at the roots of
+  unity zeta_n^k, gcd(k,n) = 1 (`Hecke.jl:306-318`); automorphisms
+  zeta -> zeta^k as an index permutation before reduction mod Phi_n
+  (`Map/automorphisms.jl:29-35`); torsion generated by +-zeta_n
+  (`TorsionUnits.jl:416-424`).
+- acceptance: value check first (Section 7): profile the 37 cyclotomic
+  rows and report the share in embeddings, Galois images and torsion;
+  Section 5 element-layer tests (ball overlap with the generic embeddings,
+  exact Galois images); native rows per operation; cyclotomic sub-column
+  re-read.
+- guarantees: exact and Arb-ball results as today; no certification
+  change.
+
+### C6 · Cyclotomic-unit seeds from the field's roots of unity
+- after: none
+- compare: pari
+- interface: internal only: `src/unit/cyclotomic_units.cpp:79-85` and the
+  seeding at `src/order_unit/compute.cpp:5318-5345` take the field's
+  torsion order w instead of requiring a Phi_m or psi_n polynomial.
+- algorithm: PARI seeds cyclotomic units from the field's own zu
+  (`buch2.c:3589-3594`, called at 3873, `nfcyclotomicunits`; T-1266
+  list 2 a, checked). Seeds are candidate units; nothing about how units
+  are verified changes.
+- acceptance: value check first (Section 7) on fields with w > 6 that are
+  not given by Phi_m (for example reduced polynomials of cyclotomic
+  fields and the corpus's lmfdb rows that contain them); Section 5
+  differential tests; silex-perf comparison.
+- guarantees: certification unchanged (seeds enter the existing
+  verification); no new proof input.
+
+### C7 · Exact relative class number as a diagnostic
+- after: C1
+- compare: pari
+- interface: internal only: a diagnostics check run after a cyclotomic
+  class group is published, reported through the existing diagnostics
+  context; no public accessor (question P1 for any use beyond this).
+- algorithm: h^- of Q(zeta_n) from the generalized Bernoulli numbers
+  B_{1,chi} of the odd characters mod n, as PARI `subcyclohminus`
+  (`pclgp.c:4081`, doc `functions/number_fields/subcyclohminus`), with the
+  Hasse unit index Q in the cases that doc lists and both values Q = 1, 2
+  otherwise; the formula's statement (Washington GTM 83, Ch. 4) is to be
+  checked in math review (T-1263, T-1266 could not verify it). The check:
+  some admissible h^- divides the computed h.
+- acceptance: equals PARI `subcyclohminus` for n <= 200; the floating
+  check of `notes/research/T-1266/hminus.out` (14 conductors n <= 64)
+  reproduced exactly; diagnostics preset tests; math review.
+- guarantees: diagnostic only; never changes a result or a label.
