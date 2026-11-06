@@ -260,7 +260,7 @@ Metadata per family:
 
 | family | metadata | source of the fact |
 |---|---|---|
-| quadratic | d, D, sign, generator in terms of sqrt(d); maximal order Z[(D+sqrt(D))/2] | Cohen GTM 138, Section 5.1 (Prop 5.1.1, Cor 5.1.2) |
+| quadratic | d, D, sign, generator in terms of sqrt(d); maximal order Z[(D+sqrt(D))/2] | Cohen GTM 138, Section 5.1 (statement numbers to be checked in math review) |
 | cyclotomic | n, conductor, phi(n), w, Galois group (Z/n)^x acting by zeta -> zeta^k, maximal order Z[zeta_n], signature (0, phi(n)/2) for n > 2 | Washington GTM 83, Ch. 2 (Thm 2.6 ring of integers); citations to be checked in math review (T-1263 could not verify its Washington citations: scan without text layer) |
 
 Orders: the maximal order of a cyclotomic field is its equation order, so
@@ -268,3 +268,49 @@ building it can set the existing `CyclotomicOrderData{n}`
 (`include/silex/order.hpp:60-62`), which today is never set. Real
 cyclotomic fields Q(zeta_n)^+ (psi_n, already recognized inside the unit
 code) are not a public family in this spec (Section 2.2, item 3).
+
+## 4. Algorithms per family, in order of expected gain
+
+"Order of gain" is the order of the evidence in Section 2: the size of the
+gap to the family reference, the rows it covers, and whether a profile
+exists. Where no profile exists the order is a judgement and the value
+check (Section 7) decides.
+
+### 4.1 Quadratic
+
+| layer | what changes | source | gain evidence | component |
+|---|---|---|---|---|
+| class group and units, real | indefinite-form route: relations from reduced forms with certified distances, regulator as a real gcd, unit checked at publish | Cohen GTM 138 Algs 5.9.2-5.9.3; Jacobson-Williams 2009 Alg 13.3; spec `docs/specs/real-quadratic-forms.md` | gate passed on the middle split, 67% of summed Ir replaced (decision on T-1260, `notes/reviews/T-1260-run2-research.md`) | C4 |
+| class group, imaginary, grh | run the existing form backend on `grh` requests, under Silex's own GRH bound and index-one test (not PARI's 0.8-1.3 window, `buch1.c:950-952`, which rests on a truncated Euler product) | PARI `buch1.c` `Buchquad_i` 969-1161, `imag_relations` 625-692 (T-1266 list 1) | none; d10000000799 at 2.08x of `bnfinit` on G1 runs the generic LLL route (T-1266) | C3 |
+| recognition | every monic quadratic gets quadratic metadata, so the form backends and element fast paths reach `x^2-x+c` | T-1266 list 2 b; T-1027 | small apart from routing (T-1266 list 2 b) | C2 |
+| element arithmetic | the existing quadratic fast paths (`src/element/element.cpp:386, 505, 651, 680`) follow the family, not the generator shape | as above | small (T-1266) | C2 |
+| ideals | none: no quadratic-specific ideal code upstream beyond forms (Hecke `QuadBin.jl` forms only, T-1266) | - | - | - |
+| certification | none new: Silex already has the exact reduced-form count (`reduced_form_count.cpp:170`) and the sqrt(abs(d)/3) bound (Louboutin Lemma 3.2, `factor_base.cpp:2295`); PARI has no proven quadratic mode (T-1266) | - | - | - |
+
+### 4.2 Cyclotomic
+
+| layer | what changes | source | gain evidence | component |
+|---|---|---|---|---|
+| element arithmetic | embeddings as powers of roots of unity; automorphisms zeta -> zeta^k; torsion zeta_n directly | Hecke `Hecke.jl:306-318`, `Map/automorphisms.jl:29-35`, `TorsionUnits.jl:416-424` (T-1266 list 1); Silex has Phi_n Galois images (`src/class_group/cyclotomic_galois_images.cpp:30-73`) but no embedding shortcut (grep of `src/embedding`, T-1266) | none; profile first | C5 |
+| units (seeds) | cyclotomic-unit seeds from the field's own roots of unity in any field with w > 6, not only Phi_m polynomials | PARI `buch2.c:3589-3594` (called at 3873), `nfcyclotomicunits`; Silex seeds only on Phi_m and psi_n (`src/unit/cyclotomic_units.cpp:79-85`, `compute.cpp:5318-5345`); T-1266 list 2 a, checked | none; profile first | C6 |
+| class number | exact h^- of an abelian CM field from generalized Bernoulli numbers B_{1,chi}, as a cross-check of the computed h first | PARI `pclgp.c` `subcyclohminus` 4081 (doc `functions/number_fields/subcyclohminus`); floating check: equals h/h^+ on 14 conductors n <= 64 (`notes/research/T-1266/hminus.out`) | diagnostic; no time gain at this stage | C7 |
+| regulator | Hecke `cyclotomic_regulator` (`Cyclotomic.jl:144-175`) | T-1266 list 1 | unchecked; not planned until C5's profile shows the regulator matters | - |
+| class and unit groups | not planned in this spec: see Section 4.3 | - | - | - |
+
+### 4.3 Not planned (each needs a source, a check or a user decision first)
+
+- **Proven units from cyclotomic units.** For prime-power n,
+  [E^+ : C^+] = h^+ (Washington Thm 8.2; Sinnott for general n), so with
+  h^+ known the seeds would be a proven unit system (T-1266 list 1). The
+  theorem numbers are unverified and using it is a certification-rule
+  change: question P1 in Section 9.
+- **Using h^- as proof input** (an index aid in the proven route): a
+  certification-rule change, question P1.
+- **K+ seeding on CM fields** (Hecke `cm_field.jl:92-100`, experimental,
+  unexported, fails on Q(zeta_5); T-1264 (1), T-1266 list 2 d, unchecked).
+- **Norm relations** (Section 2.2 item 4): deferred; question S1.
+- **Frobenius-based automorphisms for abelian fields** (Hecke
+  `automorphisms.jl:411`, T-1266 list 2 c, unchecked): a G1 lever for other
+  abelian fields, outside the families of this spec.
+- **A compact unit representation** for the real quadratic route: only if
+  the factor count proves costly (decision on T-1260; T-1292 Section 13).
