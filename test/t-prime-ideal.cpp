@@ -3841,6 +3841,88 @@ int test_valuation_anti_uniformizer_matches_containment() {
     return 0;
 }
 
+// The ramification index decompose_prime records for a prime above an index
+// divisor p (the ramified index-divisor route) comes from v_P(p) by the
+// anti-uniformizer loop, with power containment as the fallback.  It must
+// equal the power-containment value v_P(p) (bound n) that the route used
+// before, and the anti-uniformizer valuation of p must answer and agree.
+int test_index_divisor_ramification_index_matches_containment() {
+    const std::vector<std::vector<slong>> fields = {
+            // x^3 - 10: 3 = P^2 Q divides the index.
+            {-10, 0, 0, 1},
+            // Q(sqrt(2), sqrt(3)): 2 is totally ramified and divides the
+            // index.
+            {1, 0, -10, 0, 1},
+            // x^6 - 5 and x^6 + 7.
+            {-5, 0, 0, 0, 0, 0, 1},
+            {7, 0, 0, 0, 0, 0, 1},
+            // Q(sqrt(-1), sqrt(-3), sqrt(5)).
+            {1, 0, -3, 0, 8, 0, -3, 0, 1},
+            // x^8 - 5.
+            {-5, 0, 0, 0, 0, 0, 0, 0, 1},
+            // x^12 + 7: 2 and 3 divide the index.
+            {7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+    };
+    slong checked = 0;
+    slong checked_ramified = 0;
+    for (const std::vector<slong>& coefficients : fields) {
+        sflint::FmpqPoly polynomial;
+        for (std::size_t i = 0; i < coefficients.size(); ++i) {
+            sflint::fmpq_poly_set_coeff_si(polynomial,
+                                           static_cast<slong>(i),
+                                           coefficients[i]);
+        }
+        silex::NumberField field;
+        silex::Order equation;
+        equation = order_by_polynomial(field, polynomial);
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(equation));
+        const slong n = maximal.degree();
+        sflint::Fmpz index;
+        assert(equation.index_in(sflint::FmpzRef(index), maximal));
+
+        for (slong rational_prime : {2, 3, 5, 7}) {
+            sflint::Fmpz p;
+            assert(set_fmpz_si(p, rational_prime));
+            if (fmpz_divisible(index.raw(), p.raw()) == 0 ||
+                silex::detail::TestHookAccess::decompose_prime_route(
+                        maximal, sflint::FmpzConstRef(p), 0) !=
+                        silex::detail::DecomposePrimeRoute::index_divisor) {
+                continue;
+            }
+            silex::PrimeIdealList primes;
+            assert(silex::decompose_prime(primes, maximal,
+                                          sflint::FmpzConstRef(p)));
+            slong degree_sum = 0;
+            for (slong k = 0; k < primes.size(); ++k) {
+                const silex::PrimeIdeal* prime = primes.at(k);
+                assert(prime != nullptr);
+                silex::OrderElement p_element(maximal);
+                assert(p_element.set_si(rational_prime));
+                slong expected = -1;
+                assert(silex::detail::TestHookAccess::
+                               valuation_by_power_containment(
+                                       expected, *prime, p_element, n));
+                assert(prime->ramification_index() == expected);
+                // No fixture prime is P = pO (p inert), the one prime with
+                // no anti-uniformizer condition, so the route answers.
+                slong value = -1;
+                assert(silex::detail::TestHookAccess::anti_uniformizer_valuation(
+                        value, *prime, p_element, n));
+                assert(value == expected);
+                degree_sum +=
+                        prime->ramification_index() * prime->residue_degree();
+                ++checked;
+                checked_ramified += prime->ramification_index() > 1 ? 1 : 0;
+            }
+            assert(degree_sum == n);
+        }
+    }
+    assert(checked > 0);
+    assert(checked_ramified > 0);
+    return 0;
+}
+
 // The word-size path of the coordinate-divisibility valuation runs on x
 // modulo q = p^k (k = 63 for p = 2; k = 19 for p = 3 in degrees 3 and 8,
 // where n (q - 1)^2 < 2^64), for at most k steps before it advances the
@@ -7405,6 +7487,8 @@ int main(int argc, char** argv) {
     assert(test_valuation_power_containment_matches_definition() == 0);
     assert(test_valuation_power_containment_matches_gp() == 0);
     assert(test_valuation_anti_uniformizer_matches_containment() == 0);
+    assert(test_index_divisor_ramification_index_matches_containment() ==
+           0);
     assert(test_valuation_degree_one_hensel_matches_generic() == 0);
     assert(test_valuation_degree_one_hensel_closed_form() == 0);
     assert(test_coordinate_valuation_word_power_chunks() == 0);

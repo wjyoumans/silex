@@ -2764,11 +2764,57 @@ bool ramification_index_from_containment(slong& out,
                                          const Ideal& prime_ideal,
                                          const Order& order,
                                          flint::FmpzConstRef p) noexcept {
+    // e(P/p) = v_P(p).  Reference 2.17.3 `base2.c:primedec_aux` likewise
+    // recovers ramification indices from valuations.  The first route values
+    // p by the anti-uniformizer loop (anti_uniformizer_multiplier_matrix,
+    // valuation_by_coordinate_divisibility); the power-containment
+    // computation is the fallback whenever that route declines, fails, or
+    // gives v <= 0.
+    //
+    // The two agree whenever the first route answers.  The argument at
+    // anti_uniformizer_multiplier_matrix shows that the loop counts exactly
+    // v_P(x), capped at the bound, which is the largest k <= bound with x in
+    // P^k that valuation_by_ideal_power_containment returns.  It needs:
+    //  - O maximal: checked by both helpers.  The only caller,
+    //    ramified_maximal_index_divisor_prime_data, also refuses an order
+    //    that is not maximal (or is the equation order) on entry, so neither
+    //    call site reaches a non-maximal order.
+    //  - P a prime ideal of O above p, in the basis of O.  The caller builds
+    //    P with parent O (checked below) as the p-radical when O/(p, rad) is
+    //    a field, or as the preimage of all components but one of the etale
+    //    quotient; every split route of components_from_fixed_subspace
+    //    returns exactly `nullity` components (the factor-count and size
+    //    checks of find_separating_fixed_element,
+    //    components_from_fixed_idempotents and
+    //    components_from_recursive_split) of an etale algebra with exactly
+    //    `nullity` field factors, so O/P is the omitted field.  The residue
+    //    degree the caller records from the same component relies on this.
+    //  - The HNF of P, p in a word, and an HNF row of P nonzero mod p:
+    //    checked by anti_uniformizer_multiplier_matrix, which declines
+    //    otherwise.
+    // The bound n caps neither route: e(P/p) f(P/p) <= n with f >= 1.
+    const slong n = order.degree();
     OrderElement p_element(order);
     if (!p_element.is_defined() ||
-        !order_element_set_fmpz(p_element, order, p) ||
-        !valuation_by_ideal_power_containment(
-                out, prime_ideal, p_element, order.degree(), nullptr) ||
+        !order_element_set_fmpz(p_element, order, p)) {
+        return false;
+    }
+    if (same_order_parent(prime_ideal.parent(), &order)) {
+        flint::FmpzMat multiplier(n, n);
+        slong value = 0;
+        if (anti_uniformizer_multiplier_matrix(multiplier, order, prime_ideal,
+                                               p) &&
+            valuation_by_coordinate_divisibility(
+                    value, order, p_element,
+                    flint::FmpzMatConstRef(multiplier), nullptr, p, n,
+                    nullptr) &&
+            value > 0) {
+            out = value;
+            return true;
+        }
+    }
+    if (!valuation_by_ideal_power_containment(out, prime_ideal, p_element, n,
+                                              nullptr) ||
         out <= 0) {
         return false;
     }
@@ -2940,8 +2986,9 @@ bool ramified_maximal_index_divisor_prime_data(
     // decomposes O/(p, pradical); reference `base2.c:primedec_aux` builds the
     // same p-radical, splits the etale quotient, and recovers ramification
     // indices from valuations.  Native uses the existing finite algebra
-    // decomposition helpers for the quotient and exact containment valuation
-    // for v_P(p).
+    // decomposition helpers for the quotient and the exact valuation v_P(p)
+    // of ramification_index_from_containment (anti-uniformizer loop, with
+    // power containment as the fallback).
     if (!order.is_maximal() || order.is_equation_order()) {
         return false;
     }
