@@ -558,3 +558,67 @@ timing): the replaced part is about 67% of summed Ir on the four gate rows,
 so the per-row ceiling is 1.66x to 3.46x faster and a realistic
 gain about 1.4x to 2.1x on those rows. This is an estimate to test, not a
 claim.
+
+## 12. Questions
+
+### 12.1 For the user (labels, records, proof rules, failure semantics)
+
+This spec proposes **no change to the `grh` labels**, to
+`class_unit_completeness_basis`, or to `regulator_proof_status`. The
+questions below are the record and rule changes the route cannot avoid or
+must choose.
+
+- **Q-L1 · Relation record.** The published class relations change for
+  these orders: different count, relations from cycle walks with explicit
+  generators gamma_i instead of LLL-route relations, and a source value for
+  them (`ClassGroupRelationSource::Search` as the imaginary backend uses, or
+  `RandomProduct`; `include/silex/class_group.hpp:146-154`). Changes like
+  these were treated as user-visible before. Accept the new relation set,
+  and which source value?
+- **Q-L2 · Transaction audit names.** The route adds a relation strategy and
+  a unit strategy to the transaction policy
+  (`class_unit_transaction_internal.hpp:54-68`) and new profile scope and
+  event names. Accept new names in the audit and profiling output, or must
+  the route report under today's `lll` / `class_relation` names?
+- **Q-U1 · Publish-time unit check.** Which exact check is the rule:
+  (A) expand epsilon and test that its principal ideal is O_K (existing
+  code, cost grows with R; about 260k bits at D = 1000000000009), or
+  (B) zero valuations of the factored product, computed from the
+  multipliers (cost independent of R)? Recommended: (B), with (A) as the
+  test oracle.
+- **Q-U3 · Failure semantics.** When the route cannot finish before
+  publication (an exponent outside `slong`, the real-gcd precision cap, or
+  generators above a size cap): (a) decline, and today's route runs the
+  order from scratch (as `SpecializedRelationBackendStatus::unavailable`
+  does for the imaginary backend), or (b) fail the transaction. When the
+  candidate or relation caps are exhausted: fail as today (the imaginary
+  backend's `failed`). Recommended: (a) for the first case, fail for caps.
+
+### 12.2 Source questions (settled in math review, not by the user)
+
+- **Q-S1.** The exact statement and number in [C] Section 5.6.1 that the
+  reduced forms of a class form one rho cycle.
+- **Q-S2.** The rho multiplier and its sign convention in [C] Section 5.8.1.
+- **Q-S3.** [PARI] `real_relations` (724-880) and `Buchquad_i`: the walk
+  length per candidate, the random exponent ranges and the
+  sub-factor-base choice, with line numbers, before they are implemented.
+- **Q-S4.** The a-priori real-gcd precision bound (Maurer, cited by [JW]
+  p. 324): exact reference and statement.
+
+No unresolved disagreement between the sources was found: [C], [JW] and
+[PARI] agree on the route; they differ only in that PARI does not build the
+unit and accepts R by a heuristic test, which this spec does not use.
+
+## 13. Implementation order
+
+Each step is one task, validated and committed before the next.
+
+1. Indefinite forms: exact reduction, rho with exact multipliers and Arb
+   distances, composition with distance; tests 1-3. No route change.
+2. Relation search and class group for the form route, behind the policy
+   switch but with today's units; tests 4 and 7 (class part). Value check
+   11.3 (1) here; stop if it fails its bar.
+3. Kernel, real gcd, epsilon, the publish-time check, validation treatment
+   (Section 7.2) and publication; tests 5-9; semantic gate 11.3 (2).
+4. Full timing comparison 11.3 (3) and (4) by silex-perf; the compact
+   representation only if (4) shows the factor count dominates.
