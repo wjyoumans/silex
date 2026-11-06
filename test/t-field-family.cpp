@@ -44,6 +44,8 @@ using silex::QuadraticField;
 struct CyclotomicRecord {
     ulong n = 0;
     slong phi = 0;
+    ulong torsion = 0;    // nfrootsof1(nf)[1]
+    ulong conductor = 0;  // least m with Q(zeta_m) = Q(zeta_n)
     slong r1 = 0;
     slong r2 = 0;
     sflint::Fmpz disc;
@@ -78,8 +80,8 @@ bool read_reference(const char* path,
             CyclotomicRecord record;
             slong sign = 0;
             slong primes = 0;
-            tokens >> record.n >> record.phi >> record.r1 >> record.r2 >> sign >>
-                    primes;
+            tokens >> record.n >> record.phi >> record.torsion >>
+                    record.conductor >> record.r1 >> record.r2 >> sign >> primes;
             fmpz_set_si(record.disc.raw(), sign);
             for (slong i = 0; i < primes; ++i) {
                 std::string prime;
@@ -497,8 +499,8 @@ void test_cyclotomic_against_reference(const std::vector<CyclotomicRecord>& reco
         assert(handle.order() == n);
         assert(handle.degree() == record.phi);
         assert(field.degree() == record.phi);
-        assert(handle.conductor() == (n % 4 == 2 ? n / 2 : n));
-        assert(handle.torsion_order() == (n % 2 == 0 ? n : 2 * n));
+        assert(handle.conductor() == record.conductor);
+        assert(handle.torsion_order() == record.torsion);
         assert(signature_is(field, record.r1, record.r2));
 
         const NumberFieldFamily expected =
