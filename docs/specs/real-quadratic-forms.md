@@ -94,23 +94,34 @@ The route uses only published methods. Reference implementations are read
 for behavior, never copied as certificates.
 
 - [C] H. Cohen, *A Course in Computational Algebraic Number Theory*,
-  GTM 138, Springer. Section 5.2 (ideals and quadratic forms), Section
-  5.6.1 (reduced indefinite forms and the reduction operator rho; the
-  reduction criterion is on p. 257), Section 5.8 (Shanks' infrastructure and
-  the distance function), Section 5.9 (Buchmann's subexponential
-  algorithm): Algorithm 5.9.1 (composition of forms with distance),
-  Algorithm 5.9.2 (the real quadratic class group and regulator; step 9 is
-  the "be honest" check, step 11 the kernel and real gcd), Algorithm 5.9.3
-  (real gcd with a regulator lower bound) and its remark (2) (track absolute
-  errors).
+  GTM 138, Springer. Section 4.8.3 (p. 201 ff.; Algorithm 4.8.17,
+  prime-ideal valuations), Section 5.2 (ideals and quadratic forms;
+  Theorem 5.2.9, the form-ideal correspondence for D > 0), Lemma 5.4.5
+  (composition of ideals; the content d), Section 5.6.1 (reduced
+  indefinite forms and the reduction operator rho; Definition 5.6.2 and
+  Proposition 5.6.3 (3), the reduction criterion, p. 262), Section 5.8
+  (Shanks' infrastructure; Definition 5.8.1, the distance, pp. 279-280;
+  Proposition 5.8.3, the rho step, p. 281), Section 5.9 (Buchmann's
+  subexponential algorithm): Algorithm 5.9.1 (composition of forms with
+  distance; it tracks the distance only and outputs no element),
+  Algorithm 5.9.2 (the real quadratic class group and regulator; step 6
+  orients each prime, step 7 recomputes the distance, step 9 is the "be
+  honest" check, step 11 the kernel and real gcd), Algorithm 5.9.3 (real
+  gcd, p. 294, with the stop bound 0.2 and floor quotients) and the remark
+  (2) after it (track absolute errors).
 - [JW] M. J. Jacobson Jr. and H. C. Williams, *Solving the Pell Equation*,
   CMS Books in Mathematics, Springer 2009. Section 13.4 (pp. 322-331):
-  Proposition 13.13 (the determinant of the extended relation lattice is
-  hR), Algorithm 13.3 (p. 324: relation matrix, HNF, kernel, R as a real gcd
-  of the kernel distances, acceptance when hR < 2h*), p. 324 (a compact
+  Proposition 13.13 (p. 323: the extended relation lattice of pairs
+  (v, log|gamma|), whose determinant is hR), Algorithm 13.3 (p. 324:
+  relation matrix, HNF, kernel, R as a real gcd of the kernel distances,
+  acceptance when hR < 2h*), p. 324 (the real-gcd stop bound
+  log((1 + sqrt 5)/2), the least possible regulator, after Cohen, Diaz y
+  Diaz and Olivier), p. 324 (a compact
   representation of the fundamental unit from R, Chapter 12; the real gcd
   precision can be fixed in advance when the multipliers are explicit),
-  p. 325 (each multiplier stored explicitly or in compact form), p. 329 (the
+  p. 325 (the relation generator is gamma/d, d the denominator of the
+  factored ideal; each generator stored explicitly or in compact form),
+  p. 329 (the
   result is conditional on GRH for factor-base generation and on ERH-type
   assumptions for lattice generation). Chapter 12 (compact representations,
   Section 12.3 for their arithmetic).
@@ -142,13 +153,16 @@ Q-S4 in Section 12).
 Let D > 0 be the discriminant of the maximal order O_K (fundamental, not a
 square). A primitive form f = (a, b, c) with b^2 - 4ac = D corresponds to
 the O_K-ideal a Z + ((-b + sqrt D)/2) Z (scaled by sign of a), and
-composition of forms corresponds to ideal multiplication ([C] Section 5.2).
-Silex's imaginary backend already uses the same lattice for prime ideals in
+composition of forms corresponds to ideal multiplication. For D > 0 this
+is [C] Theorem 5.2.9: a correspondence of narrow classes, with the
+scaling element alpha chosen so that sign N(alpha) = sign a. Silex's
+imaginary backend already uses the same lattice for prime ideals in
 the order basis (1, omega)
 (`maximal_imaginary_quadratic_relation_backend.cpp:361-381`, citing [C]
-Proposition 5.1.4, Proposition 5.2.1, Lemmas 5.4.5 and 5.5.1); those
-statements are made for both signs of D, which the math review confirms
-(MR-2).
+Proposition 5.1.4, Proposition 5.2.1, Lemmas 5.4.5 and 5.5.1). Lemma 5.5.1
+is stated only for positive definite forms (D < 0); for D > 0 the route
+cites Theorem 5.2.9 instead. The backend's lattice checks do not use the
+sign of D, so they carry over once omega is built as in Section 8 (MR-2).
 
 Wide versus narrow. Classes of forms under SL2(Z) give the narrow class
 group. Silex publishes the ordinary (wide) class group of O_K, so the route
@@ -161,12 +175,15 @@ Orientation. Each factor-base prime p = p Z + (omega - r) Z keeps the
 orientation check of the imaginary backend
 (`quadratic_form_prime_orientation_matches`,
 `maximal_imaginary_quadratic_relation_backend.cpp:623`, and
-`identify_quadratic_form_primes`, `:682`), generalized to D > 0.
+`identify_quadratic_form_primes`, `:682`), generalized to D > 0. For
+D > 0 the orientation rule is [C] Algorithm 5.9.2 step 6 (the sign
+epsilon_p of a prime form is fixed by b mod 2p).
 
 ### 4.2 Reduced indefinite forms and the cycle
 
 A form of discriminant D > 0 is reduced when |sqrt D - 2|a|| < b < sqrt D
-([C] Section 5.6.1, p. 257). The reduction operator is
+([C] Definition 5.6.2 and Proposition 5.6.3 (3), p. 262). The reduction
+operator is
 rho(a, b, c) = (c, r(-b, c), (r^2 - D)/(4c)), where r(-b, c) is the
 representative of -b modulo 2c chosen as in [C] Section 5.6.1. Iterating
 rho reduces any form; on reduced forms rho is a permutation whose orbits
@@ -181,20 +198,39 @@ rho step.
 ### 4.3 Multipliers and distance
 
 Each rho step maps the ideal of f to the ideal of rho(f) times an explicit
-element psi of K ([C] Section 5.8; the multiplier of a rho step is
-(b + sqrt D)/(2c) up to the sign convention fixed in [C] Section 5.8.1,
-to confirm, Q-S2). Composition followed by reduction likewise has an
-explicit multiplier ([C] Algorithm 5.9.1). The route keeps:
+element psi of K. For f = (a, b, c) the multiplier is
+psi = (b + sqrt D)/(2a) ([C] Proposition 5.8.3 and the derivation before
+it, p. 281): psi (a Z + ((-b + sqrt D)/2) Z) = c Z + ((b + sqrt D)/2) Z,
+which is the lattice of rho(f) because r(-b, c) = -b mod 2c. The inverse
+step has multiplier -(-b + sqrt D)/(2c). Composition followed by reduction
+likewise has an exact multiplier: the composed ideal is d times the
+ideal of the composed primitive form, d the content of [C] Lemma 5.4.5,
+and each following rho step contributes its Proposition 5.8.3 multiplier.
+([C] Algorithm 5.9.1 tracks only the distance and outputs no element, so
+it is cited for the distance, not the multiplier.) The route keeps:
 
 - the **exact** multiplier of every step, as an `Element` of the parent
-  field (a factor of a `FactoredElement`);
+  field (a factor of a `FactoredElement`), including the rational factors
+  1/d of compositions;
 - the **distance** delta = log|sigma_1(psi)| as an Arb ball, where sigma_1 is
   the real embedding fixed by the parent field's `EmbeddingContext` (the one
   `set_units` uses for the regulator, MR-4).
 
+This distance is the coordinate of [JW]'s extended relation lattice
+(Proposition 13.13, p. 323, pairs (v, log|gamma|)), not Cohen's distance
+(1/2) ln|psi / psi'| ([C] Definition 5.8.1, pp. 279-280; Algorithm 5.9.2
+step 7 halves the sum accordingly), which is defined modulo Q* and ignores
+rational factors. The two agree on units, so the kernel distances d_j of
+Section 6.1 are the same under either. Under log|sigma_1| the rational
+factors change the distance, so they must be carried exactly in the
+multiplier: the content d of [C] Lemma 5.4.5 at each composition, and the
+denominator d of [JW] p. 325, where the relation generator is gamma/d.
+[C] p. 282 (Important Remark, on the distance ln|psi|) says the same:
+"we must subtract ln(d)".
+
 The distance of a product of steps is the sum of the step distances
-([C] Section 5.8). Because each multiplier is exact and of height O(log D)
-(by the reduction criterion of [C] Section 5.6.1, |a|, b and |c| of a
+(log|sigma_1| of a product). Because each multiplier is exact and of
+height O(log D) (by the reduction criterion of [C] Section 5.6.1, |a|, b and |c| of a
 reduced form are below sqrt D), the only error is
 the Arb radius of each logarithm; summing L steps adds L radii, which is the
 absolute-error bookkeeping of [C] Algorithm 5.9.3, remark (2). Arb
@@ -223,7 +259,9 @@ new heuristic (Q-S3 asks for the exact source lines before implementation).
    rational integer p, exact.
 2. Random relations. Form f = prod_i p_i^(e_i) over the sub-factor-base
    with random exponents, times one target prime form, by composition with
-   distance ([C] Algorithm 5.9.1). Reduce, then walk the cycle with rho
+   distance ([C] Algorithm 5.9.1 for the distance; the multiplier as in
+   Section 4.3, [C] Lemma 5.4.5 and Proposition 5.8.3). Reduce, then walk
+   the cycle with rho
    ([C] Algorithm 5.9.2; [PARI] `real_relations`). At each reduced form
    g = (a, b, c), try to factor |a| over the factor base with orientation
    from b modulo 2p (the imaginary backend's `factor_quadratic_form`,
@@ -231,7 +269,9 @@ new heuristic (Q-S3 asks for the exact source lines before implementation).
    a). A smooth g gives the relation
    prod_i p_i^(e_i) = (gamma) prod_j q_j^(v_j), so the row
    x = e - v has (gamma) = prod p^(x), where gamma is the exact product of the
-   composition and rho multipliers of this candidate.
+   composition and rho multipliers of this candidate, rational factors
+   included ([JW] p. 325: the generator is gamma/d). gamma need not be
+   integral.
 3. Large-prime partial relations are optional, as in the imaginary backend
    (`matching_large_prime_partial`, `:1231`).
 
@@ -281,18 +321,46 @@ the balls d_j carry error.
 
 ### 6.2 Real gcd with error bounds ([C] Algorithm 5.9.3; [JW] p. 324)
 
-Run Euclid's algorithm on the balls |d_j|, carrying the integer Bezout
-coefficients c_j alongside:
+Every d_j and every remainder below is an integer multiple of R, and every
+real quadratic order has regulator at least R_min = log((1 + sqrt 5)/2)
+([JW] p. 324, which attributes the Euclid-style real gcd with this stop
+bound to Cohen, Diaz y Diaz and Olivier; [C] Algorithm 5.9.3, p. 294, uses
+the cruder bound 0.2 and remarks there that R >= 1 for D > 8). So a ball
+whose upper bound in absolute value is below R_min is exactly zero.
 
-- At each step the integer quotient q = round(u / v) must be the same for
-  every point of the balls; when the balls do not decide it, raise the Arb
-  precision (all distances are recomputed from the exact multipliers) and
-  restart. A precision cap ends the attempt (failure semantics: Q-U3).
-- Every remainder is an integer multiple of R. Every real quadratic order
-  has regulator at least R_min = log((1 + sqrt 5)/2) ([JW] p. 324; [C]
-  Algorithm 5.9.3's regulator lower bound). A remainder ball whose upper
-  bound is below R_min is therefore exactly zero, and Euclid stops.
-- The result is R_cand = |sum_j c_j d_j| = g R with g = gcd(k_j), and the
+Signs and zero distances, before Euclid:
+
+- A d_j whose |d_j| ball lies below R_min is zero: prod gamma_i^(x_i) is
+  a torsion unit (+1 or -1), and the kernel vector x^(j) is dropped.
+- Otherwise, if the ball still contains 0, raise the precision (below).
+- Otherwise the sign of d_j is decided; when d_j < 0, replace x^(j) by
+  -x^(j) and d_j by -d_j. All remaining d_j are then positive, so the
+  Bezout combination of the d_j and that of the x^(j) below match.
+- If every d_j was dropped, the relations have not yet produced a unit of
+  infinite order (epsilon would be +-1, with R(epsilon) = 0). The route
+  builds no epsilon and adds relations, as for index g > 1 (Section 7.2).
+
+Euclid on the positive balls, carrying for each ball the integer vector of
+coefficients c_j that expresses it as sum_j c_j d_j:
+
+- Step on a pair u >= v > 0: take q = the integer nearest to the midpoint
+  of the ball u / v. Accept the step when the upper bound of |u - q v| is
+  below the lower bound of v; then replace (u, v) by (v, |u - q v|),
+  negating the coefficient vector of the remainder when u - q v < 0 (its
+  sign is decided by its ball, or the remainder is zero by the R_min rule).
+  When the progress test fails, raise the Arb precision (all distances
+  are recomputed from the exact multipliers) and restart. A precision cap
+  ends the attempt (failure semantics: Q-U3).
+- Soundness needs only that q is an integer: u - q v is then again an
+  integer multiple of R. q need not be the same for every point of the
+  balls. Requiring a ball-uniform round(u/v) would never decide an exact
+  half-integer ratio (u = 3R, v = 2R), and [C] Algorithm 5.9.3's
+  floor(u/v) (p. 294) would never decide an exact integer ratio; with the
+  rule above both cases pass at finite precision, because once the ball
+  of u / v has radius below 1/4 the true |u - q v| is below 3v/4.
+- The remainders are strictly decreasing nonnegative integer multiples of
+  R, so Euclid ends; a remainder ball below R_min is zero and stops it.
+- The result is R_cand = sum_j c_j d_j = g R > 0 with g = gcd(k_j), and the
   unit exponent vector y = sum_j c_j x^(j) (exact integers).
 
 [JW] p. 324 notes that the needed precision can be fixed in advance when the
@@ -304,7 +372,10 @@ Soundness note for the review (MR-5): the published regulator is not this
 ball. `set_units` recomputes the regulator of the published unit from its
 own certified logarithmic embedding, and the BF test checks the index of
 the pair. A wrong real gcd could only give a unit of index g > 1, which the
-BF test rejects under GRH. The real-gcd error analysis is needed for the
+BF test rejects under GRH. The other degenerate result, epsilon = +-1 when
+every d_j is zero (R(epsilon) = 0), is never published: the route checks
+it before building epsilon (above) and does not rely on `set_units` to
+reject a torsion generator. The real-gcd error analysis is needed for the
 route to *reach* index one, not for the soundness of what it publishes.
 
 ### 6.3 The unit
@@ -336,11 +407,16 @@ Two exact checks exist or can be built; the choice is Q-U1:
   (about 260k bits at D = 1000000000009, R about 1.8e5), so its cost grows
   with R.
 - (B) Factored test. Compute v_P(epsilon) = sum_i y_i v_P(gamma_i) for every
-  prime ideal P dividing some N(gamma_i), with v_P(gamma_i) computed from the
-  element gamma_i (not read from the stored row), and accept when every
-  valuation is zero; then (epsilon) = O_K and epsilon is a unit ([C]
-  Section 4.8, prime-ideal valuations; exact algorithm number to confirm in
-  review, MR-6). Cost O(relations x primes), independent of R, and still
+  prime ideal P in the support of some gamma_i, with v_P(gamma_i) computed
+  from the element gamma_i (not read from the stored row), and accept when
+  every valuation is zero; then (epsilon) = O_K and epsilon is a unit ([C]
+  Section 4.8.3, p. 201 ff., Algorithm 4.8.17, prime-ideal valuations;
+  MR-6). The gamma_i need not be integral (Section 5.2, [JW] p. 325), so
+  the support is taken from both sides: write gamma_i = alpha_i / m_i with
+  alpha_i in O_K and m_i a positive integer, and take every P above a
+  rational prime dividing N(alpha_i) or m_i. Primes dividing N(gamma_i)
+  alone can miss some: for a split p, v_P(gamma_i) = 1 and
+  v_P'(gamma_i) = -1 leave p out of N(gamma_i). Cost O(relations x primes), independent of R, and still
   independent of the relation rows.
 
 Recommendation: (B) as the publish check, with (A) used in tests as an
@@ -428,24 +504,103 @@ All paths at `38757bf4`.
 | Place | Today | Change |
 |---|---|---|
 | `src/order_unit/class_unit_transaction.cpp:258-281` | grh policy: GRH bound, `norm_bounded` base, `lll` relations, `class_relation` units | For degree 2, rank 1, maximal order: keep the GRH bound and base; select a new relation/unit strategy for the form route (new values in `NativeRelationStrategy` / `NativeUnitStrategy`, `src/order_unit/class_unit_transaction_internal.hpp:54-68`; audit names are Q-L2) |
-| `src/order_unit/compute.cpp:6073-6077` | `lll` relations go to `compute_with_relation_class_group_` | Dispatch the new strategy to the form route before this branch |
+| `src/order_unit/compute.cpp:6073-6077` | `lll` relations go to `compute_with_relation_class_group_` | The new relation strategy is sent to the same method; no separate dispatch (structure below) |
 | new `src/class_group/maximal_real_quadratic_relation_backend.cpp` | none | Indefinite reduction, rho with multipliers and Arb distances, composition with distance, cycle-walk relation search, kernel and real gcd, epsilon |
-| `src/class_group/maximal_imaginary_quadratic_relation_backend.cpp:574-1062` | prime forms, orientation, sub-factor-base, random forms, form factorization (definite) | Share the sign-independent helpers (orientation `:623`, prime identification `:682`, sub-factor-base `:846`, factorization `:979`, row building `:1039`) by moving them to an internal header; the definite reduction and generator reconstruction (`principal_generator_from_factor_base_row`, `:1064`) stay imaginary-only |
+| `src/class_group/maximal_imaginary_quadratic_relation_backend.cpp:574-1062` | prime forms, orientation, sub-factor-base, random forms, form factorization (definite) | Share the helpers (orientation `:623`, prime identification `:682`, sub-factor-base `:846`, factorization `:979`, row building `:1039`) by moving them to an internal header, with omega, its trace and norm passed in as parameters instead of read from `NumberField::quadratic_radicand` (`:694-701`) or a prime's cached residue root (`:630`), and with the D < 0 guard of `quadratic_order_trace_and_norm` (`:135-156`) moved to the imaginary caller (its formulas hold for both signs). The imaginary backend passes the omega it builds today, so its behavior is unchanged. The definite reduction and generator reconstruction (`principal_generator_from_factor_base_row`, `:1064`) stay imaginary-only |
 | `src/class_group/quadratic_form_reduction.cpp:464-474` | `quadratic_form_reduce` rejects a <= 0 or c <= 0 (definite only) | unchanged; the indefinite reduction is new code |
 | `src/order_unit/order_unit.cpp:1228` | `OrderUnitGroupAccess::set_units`, trusted or validated copy | the route publishes epsilon through the trusted path after the Section 6.4 check (or the validated path if Q-U1 picks (A)) |
 | `src/order_unit/validation.cpp:1726`, `:1771-1892` | acceptance inside the refine loop | shared acceptance helper or no-refine option (Section 7.2) |
-| `src/order_unit/compute.cpp:5728-5745` | `publish_certified` with `publish_grh_labels` | the route publishes through the same function |
+| `src/order_unit/compute.cpp:5728-5745` | `publish_certified` with `publish_grh_labels` | unchanged; the form route's branches run inside this method and publish through this lambda |
 | `src/class_group/relation_factor_base_plan.cpp:881-887` | comment on the PARI floor, proven path | unchanged by this spec; the grh route uses the GRH base, not this plan |
 
-Eligibility mirrors the imaginary backend's guard
-(`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`) with the
-signs flipped: degree 2, maximal (conductor one), signature (2, 0), positive
-discriminant that fits the route's integer types, quadratic backend kind,
-positive candidate and relation caps. An order outside these conditions
-keeps today's route. Whether the corpus rows' fields carry
-`NumberFieldBackendKind::quadratic` (set by `set_quadratic_backend`,
-`src/number_field/number_field.cpp:114-118`) or must be detected from a
-monic quadratic polynomial is checked in the implementation task.
+Structure (decided here). The form route is a set of branches inside
+`compute_with_relation_class_group_` (`compute.cpp:5151`), keyed on the
+new relation strategy, not a sibling method dispatched before
+`compute.cpp:6073`:
+
+- relations: the tentative-candidate step (`compute.cpp:5205`) runs the
+  form route's relation search and class group (Section 5) instead of
+  `compute_tentative_candidate_`; the refine loop's relation extension
+  calls the same search;
+- the GRH base hand-off and the fail-closed generation guard
+  (`compute.cpp:5212-5241`) run after it unchanged;
+- refresh options (`compute.cpp:5307-5317`): for the form route they do
+  not set `use_class_relation_units` or `require_source_units`
+  (Section 7.2);
+- units: the unit-extraction chain (scope at `compute.cpp:5382-5385`, the
+  transaction exclusion of the degree-two shortcut at `:5394-5396`) gets a
+  form-route branch that runs Section 6;
+- publication: the local `publish_certified` lambda (`compute.cpp:5728`)
+  unchanged.
+
+Reason: a sibling method would need the GRH base hand-off, the
+generation guard and the publish lambda factored out of a method shared
+with the proven path, while branches reuse them as they are, and they
+match implementation step 2 (Section 13), which runs the form relations
+with today's relation-kernel units before the unit part exists. Orders
+that do not take the new strategy run exactly today's code. Neither
+option changes public behavior.
+
+Eligibility is decided from the order, not from the field's backend
+kind: degree 2, maximal (`Order::is_maximal`), signature (2, 0),
+discriminant D = disc(O_K) > 0 (`Order::discriminant`) that fits the
+route's integer types, positive candidate and relation caps. An order
+outside these conditions keeps today's route. The imaginary backend's
+guard (`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`) also
+requires `NumberFieldBackendKind::quadratic` and reads the conductor from
+`Order::quadratic_conductor`; the form route must not, because:
+
+- `NumberField::by_polynomial` sets the quadratic backend
+  (`set_quadratic_backend`, `src/number_field/number_field.cpp:114-118`)
+  only for x^2 - d with d a squarefree integer
+  (`canonical_quadratic_radicand`, `number_field.cpp:71-95`, applied at
+  `:190-193`), and the suite builds every field with `by_polynomial`
+  (`tools/class_unit_instance.cpp:1530`);
+- so six of the 11 rows of Section 11.2 (disc416012, x^2 + 2x - 104002,
+  and the five d-rows, x^2 - x - c), including the gate rows
+  d1000000000009, d10000000005 and d100000001, have the generic kind;
+  for them `NumberField::quadratic_radicand` returns false
+  (`number_field.cpp:248-254`), `Order::quadratic_conductor` has no
+  quadratic specialization to read (`src/order/order.cpp:1730-1740`; it is
+  set from the radicand at `:1033-1048`), and prime residue roots are not
+  stored in omega
+  (`residue_polynomial_uses_quadratic_integral_generator`,
+  `src/prime_ideal/prime_ideal.cpp:4762-4785`, requires the quadratic
+  kind).
+
+Setting the quadratic backend for every quadratic polynomial in field
+construction would change which backend kind `by_polynomial` reports,
+which is public behavior; this spec does not take that option.
+
+Integral generator and prime lattices for any quadratic field. The route
+builds omega of the basis (1, omega) from the order's discriminant and
+the field's defining polynomial, never from the radicand:
+
+- sqrt D as an exact element: with the defining polynomial made monic,
+  x^2 + b x + c with root theta (b, c rational), (2 theta + b)^2 =
+  b^2 - 4c = s^2 D for a positive rational s, since both square roots
+  generate K. s is the exact rational square root of (b^2 - 4c)/D (the
+  route declines if it is not one, which cannot happen for a maximal
+  order of discriminant D), and sqrt D = +-(2 theta + b)/s, with the sign
+  chosen so that sigma_1(sqrt D) > 0 (an Arb ball that excludes 0), the
+  convention of [C] Proposition 5.8.3, where sqrt D is the positive
+  real root.
+- omega = (t + sqrt D)/2 with t = D mod 2, so trace t and norm
+  (t - D)/4: the formulas of `quadratic_order_trace_and_norm`
+  (`:135-156`). For a quadratic-kind field this is the omega the
+  imaginary backend builds from the radicand
+  (`quadratic_integral_generator`, `:559`), up to the sign of sqrt D.
+- Prime columns: each factor-base prime above p is identified as
+  p Z + (omega - r) Z by comparing Silex ideals built from this omega (as
+  `quadratic_form_prime_ideal`, `:591`, builds them from an explicit
+  omega), not by reading the prime's cached residue root. The column check
+  (`quadratic_prime_column_has_root`, `:657`) and the row HNF builder
+  (`quadratic_factor_base_row_hnf`, `:382`) form their HNFs in the basis
+  (1, omega); when the order's basis is not (1, omega) (for x^2 + 2x - 104002,
+  omega = theta + 1, so a basis (1, theta) differs) the route maps
+  them to the order's basis by the exact unimodular change of basis
+  between the two Z-bases of O_K before comparing. When the bases agree
+  the map is the identity.
 
 ## 9. Non-maximal orders
 
@@ -463,16 +618,16 @@ reviewer checks.
 
 | Id | Claim | Source |
 |---|---|---|
-| MR-1 | The formulas quoted from Cohen Sections 5.6, 5.8 and 5.9 (reduction criterion, rho, multipliers, composition with distance) are read correctly; the source text used for this spec was partly garbled. | [C] Section 5.6.1 (p. 257), Section 5.8, Algorithms 5.9.1-5.9.3, against the page images |
-| MR-2 | The form-ideal map, prime orientation and the prime-ideal lattices used by the imaginary backend hold for D > 0 unchanged; parent identity of the published ideals is that of the factor base. | [C] Section 5.2, Proposition 5.1.4, Proposition 5.2.1, Lemmas 5.4.5 and 5.5.1, as cited at `maximal_imaginary_quadratic_relation_backend.cpp:361-381` |
+| MR-1 | The formulas quoted from Cohen Sections 5.6, 5.8 and 5.9 (reduction criterion, rho, multipliers, composition with distance) are read correctly; the source text used for this spec was partly garbled. | [C] Definition 5.6.2 and Proposition 5.6.3 (3) (p. 262), Proposition 5.8.3 (p. 281), Lemma 5.4.5, Algorithms 5.9.1-5.9.3, against the page images |
+| MR-2 | The form-ideal map, prime orientation and the prime-ideal lattices used by the imaginary backend hold for D > 0 with omega built as in Section 8; parent identity of the published ideals is that of the factor base. | [C] Theorem 5.2.9 (D > 0, narrow, sign N(alpha) = sign a) and Algorithm 5.9.2 step 6 (orientation from b mod 2p); Proposition 5.1.4, Proposition 5.2.1 and Lemma 5.4.5 as cited at `maximal_imaginary_quadratic_relation_backend.cpp:361-381` (Lemma 5.5.1 there is D < 0 only) |
 | MR-3 | Identifying (a, b, c) with (-a, b, -c) yields the ordinary (wide) class group that Silex publishes. | [C] Section 5.9.1 |
-| MR-4 | Distances are logarithms under the same real embedding that `set_units` uses for the regulator; the rho multiplier and its sign convention are as stated. | [C] Section 5.8.1 (Q-S2) |
-| MR-5 | Soundness does not depend on the real-gcd error analysis or on PARI's `0.8 <= hR invhr <= 1.3` test: the chain is Section 7.3. The zero-remainder stop rule is sound because every remainder is an integer multiple of R and R >= log((1 + sqrt 5)/2). | [JW] p. 324; [C] Algorithm 5.9.3 and remark (2) |
-| MR-6 | The publish-time check proves epsilon is a unit: (A) principal ideal of the expanded value is O_K, or (B) all valuations of the factored product vanish. | (A) existing `order_unit.cpp:552-595`; (B) [C] Section 4.8 (prime-ideal valuations; number to confirm) |
+| MR-4 | Distances are logarithms of absolute values under sigma_1, the real embedding that `set_units` uses for the regulator, with the rational factors of the multipliers carried exactly; the rho multiplier is (b + sqrt D)/(2a). | [JW] Proposition 13.13 (p. 323) and p. 325 (gamma/d); [C] Lemma 5.4.5 (content d), Proposition 5.8.3 (p. 281); Cohen's own distance, Definition 5.8.1 (pp. 279-280), differs off units |
+| MR-5 | Soundness does not depend on the real-gcd error analysis or on PARI's `0.8 <= hR invhr <= 1.3` test: the chain is Section 7.3. The zero-remainder stop rule is sound because every remainder is an integer multiple of R and R >= log((1 + sqrt 5)/2); any integer quotient keeps that property (Section 6.2). A wrong real gcd gives index g > 1 (BF test) or epsilon = +-1 (rejected before epsilon is built). | [JW] p. 324 (the bound, after Cohen, Diaz y Diaz and Olivier); [C] Algorithm 5.9.3 (p. 294, bound 0.2) and remark (2) |
+| MR-6 | The publish-time check proves epsilon is a unit: (A) principal ideal of the expanded value is O_K, or (B) all valuations of the factored product vanish. | (A) existing `order_unit.cpp:552-595`; (B) [C] Section 4.8.3, Algorithm 4.8.17 (p. 201 ff.), over the primes dividing the norms of the numerators and the denominators of the gamma_i |
 | MR-7 | For exact relation rows, prod gamma_i^(x_i) is a unit exactly when x A = 0, and its distance is an integer multiple of R. | [JW] Proposition 13.13, Algorithm 13.3 step 5; [C] Algorithm 5.9.2 step 11 |
 | MR-8 | SNF generators are published as products of factor-base ideals through `publish_presentation`, with Silex's normalization, not PARI's `get_clgp` generators. | Existing behavior; [PARI] `get_clgp` is not used |
 | MR-9 | [JW] p. 329 states two conditions (GRH for factor-base generation, an ERH-type condition for the relations generating the lattice). Silex keeps the first as its GRH generation record and replaces the second by the BF index-one test, which bounds the joint index of class relations and units. | [JW] p. 329; [BF] p. 1, footnote 1, Theorem 7 |
-| MR-10 | Composition with distance gives an exact multiplier whose ideal equation the tests check. | [C] Algorithm 5.9.1 |
+| MR-10 | Composition with distance gives an exact multiplier whose ideal equation the tests check. | [C] Lemma 5.4.5 (composition and content d) with Proposition 5.8.3 (rho steps); Algorithm 5.9.1 for the distance only |
 
 ## 11. Test plan and timing plan
 
@@ -541,8 +696,11 @@ so it takes the full comparison of `docs/development/benchmarking.rst`.
    exist (implementation step 2, Section 13), callgrind on the four rows
    d1000000000009, d10000000005, 31333 and d100000001 in grh mode, Ir only.
    Stop bar: the route's relation and class-group phase must cost less Ir
-   than today's relation search plus relation-kernel unit work on the summed
-   rows; otherwise stop and report before building the unit part.
+   than today's relation search alone on the summed rows; otherwise stop
+   and report before building the unit part. Today's relation-kernel unit
+   work is not counted on today's side: it stays as the budget for the
+   route's unit phase (kernel, real gcd, the Section 6.4 check and the
+   `set_units` regulator), which this check does not yet measure.
 2. Semantic gate: each of the 11 rows once with
    `tools/bench/run-class-unit-instance.py --mode grh` and the expected class
    order and unit rank; results agree with the baseline (h, invariants,
@@ -604,6 +762,8 @@ must choose.
 - **Q-S1.** The exact statement and number in [C] Section 5.6.1 that the
   reduced forms of a class form one rho cycle.
 - **Q-S2.** The rho multiplier and its sign convention in [C] Section 5.8.1.
+  Answered in math review: (b + sqrt D)/(2a), [C] Proposition 5.8.3,
+  p. 281 (Section 4.3).
 - **Q-S3.** [PARI] `real_relations` (724-880) and `Buchquad_i`: the walk
   length per candidate, the random exponent ranges and the
   sub-factor-base choice, with line numbers, before they are implemented.
@@ -620,8 +780,9 @@ Each step is one task, validated and committed before the next.
 
 1. Indefinite forms: exact reduction, rho with exact multipliers and Arb
    distances, composition with distance; tests 1-3. No route change.
-2. Relation search and class group for the form route, behind the policy
-   switch but with today's units; tests 4 and 7 (class part). Value check
+2. Relation search and class group for the form route, as branches inside
+   `compute_with_relation_class_group_` (Section 8) behind the policy
+   switch, but with today's units; tests 4 and 7 (class part). Value check
    11.3 (1) here; stop if it fails its bar.
 3. Kernel, real gcd, epsilon, the publish-time check, validation treatment
    (Section 7.2) and publication; tests 5-9; semantic gate 11.3 (2).
