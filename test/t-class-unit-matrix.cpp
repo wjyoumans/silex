@@ -3936,26 +3936,36 @@ int test_grh_generation_below_minkowski_bound() {
 // grh acceptance route, which records a Belabas-Friedman analytic check
 // (`grh`) and leaves relation saturation unchecked;
 // try_certify_class_unit_with_zeta then proves that grh pair through the
-// same unconditional index-one argument, computing L(1, chi) itself.  The grh run needs a factor base that reaches the
-// Minkowski-type bound: for x^2 - 12905 (D = 12905 = 5 * 29 * 89) the grh
-// base is built to 72 and that bound is floor(sqrt(12905) / 2) = 56.
-// Expected class groups from GP 2.17 bnfinit and bnfcertify:
-// Q(sqrt(12905)) has Cl = Z/2 x Z/8 (h = 16) and Q(sqrt(210)) has
-// Cl = Z/2 x Z/2 (h = 4).
-int test_real_quadratic_h_gt_one_proven_saturation() {
-    struct Row {
-        slong radicand;
-        ulong class_order;
-        ulong invariants[2];
-        const char* name;
-    };
-    const Row rows[] = {
-            {12905, 16, {2, 8},
-             "real quadratic x^2 - 12905 saturation status"},
-            {210, 4, {2, 2}, "real quadratic x^2 - 210 saturation status"},
-    };
+// same unconditional index-one argument, computing L(1, chi) itself.  The
+// grh run needs a factor base that reaches the Minkowski-type bound, which
+// depends on the field:
+//  - x^2 - 170 (discriminant 680, Cl = Z/2 x Z/2) runs on the production
+//    path: its grh base is 13, equal to the bound
+//    floor(sqrt(680) / 2) = 13.  A search of x^2 - n and the odd-
+//    discriminant forms below |D| = 30000 found no other field with two
+//    invariants, a grh base equal to the bound, and a successful proven run
+//    (x^2 - 255 meets the first two but its proven run fails to compute).
+//  - x^2 - 12905 (D = 5 * 29 * 89) and x^2 - 210 run with the small-field
+//    floor forced (with_grh_small_field_floor_forced).  Unforced their grh
+//    bases (18 and 13) fall short of the bounds 56 and 14, so they publish
+//    grh/bdf generation and zeta promotion of the grh result fails closed;
+//    the forced floor lifts them to the bounds.  These rows are
+//    regression pins on a test-only base, not production coverage; the
+//    invariants separate Z/2 x Z/8 from Z/4 x Z/4.
+// Expected class groups from GP 2.17.4 bnfinit and bnfcertify:
+// Q(sqrt(170)) has Cl = Z/2 x Z/2 (h = 4), Q(sqrt(12905)) has
+// Cl = Z/2 x Z/8 (h = 16), Q(sqrt(210)) has Cl = Z/2 x Z/2 (h = 4).
+struct RealQuadraticSaturationRow {
+    slong radicand;
+    ulong class_order;
+    ulong invariants[2];
+    const char* name;
+};
 
-    for (const Row& row : rows) {
+int check_real_quadratic_h_gt_one_proven_saturation(
+        const RealQuadraticSaturationRow* rows, std::size_t row_count) {
+    for (std::size_t row_index = 0; row_index < row_count; ++row_index) {
+        const RealQuadraticSaturationRow& row = rows[row_index];
         const slong quadratic[] = {-row.radicand, 0};
         FieldSetup setup = setup_from_coefficients(quadratic, 2);
 
@@ -4162,6 +4172,23 @@ int test_quintic_disc11119_proven_prepass_route() {
         }
     }
     return 0;
+}
+
+int test_real_quadratic_h_gt_one_proven_saturation() {
+    const RealQuadraticSaturationRow rows[] = {
+            {170, 4, {2, 2}, "real quadratic x^2 - 170 saturation status"},
+    };
+    return check_real_quadratic_h_gt_one_proven_saturation(rows, 1);
+}
+
+int test_real_quadratic_h_gt_one_proven_saturation_floored() {
+    const RealQuadraticSaturationRow rows[] = {
+            {12905, 16, {2, 8},
+             "real quadratic x^2 - 12905 saturation status (floored)"},
+            {210, 4, {2, 2},
+             "real quadratic x^2 - 210 saturation status (floored)"},
+    };
+    return check_real_quadratic_h_gt_one_proven_saturation(rows, 2);
 }
 
 // x^2 - x - 393757 (D = 1575029 = 1255^2 + 4), proven.  h = 89, Cl = Z/89,
@@ -4831,9 +4858,10 @@ int main() {
             test_grh_small_field_rank_neutral_relation_limit);
     status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_grh_unit_rank_precheck_wrong_deficit_at_early_stall();
+    status |= test_real_quadratic_h_gt_one_proven_saturation();
     // Assumes the floored grh base (floor forced).
     status |= with_grh_small_field_floor_forced(
-            test_real_quadratic_h_gt_one_proven_saturation);
+            test_real_quadratic_h_gt_one_proven_saturation_floored);
     status |= test_quintic_disc11119_proven_prepass_route();
     status |= test_real_quadratic_proven_saturation_aux_prime_above_1000();
     status |= test_real_quadratic_proven_d100000005();
