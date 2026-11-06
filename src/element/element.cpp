@@ -1,6 +1,7 @@
 #include <silex/element.hpp>
 
 #include "element_internal.hpp"
+#include "fmpz_poly_product_internal.hpp"
 
 #include <silex/diagnostics.hpp>
 #include <silex/flint/fmpz_poly.hpp>
@@ -607,8 +608,8 @@ void even_binomial_norm(flint::FmpqRef out,
         _fmpz_poly_normalise(even.raw());
         _fmpz_poly_normalise(odd.raw());
 
-        fmpz_poly_sqr(even.raw(), even.raw());
-        fmpz_poly_sqr(odd.raw(), odd.raw());
+        detail::checked_fmpz_poly_sqr(even.raw(), even.raw());
+        detail::checked_fmpz_poly_sqr(odd.raw(), odd.raw());
         fmpz_poly_shift_left(odd.raw(), odd.raw(), 1);
         fmpz_poly_sub(current.raw(), even.raw(), odd.raw());
 

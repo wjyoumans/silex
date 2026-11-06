@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "../element/fmpz_poly_product_internal.hpp"
 #include "order_internal.hpp"
 
 namespace silex {
@@ -259,7 +260,7 @@ bool monic_equation_order_is_p_maximal(const fmpq_poly_t polynomial,
     fmpq_poly_get_numerator(f.raw(), polynomial);
     fmpz_mod_poly_get_fmpz_poly(g.raw(), radical.raw(), ctx.raw());
     fmpz_mod_poly_get_fmpz_poly(h.raw(), cofactor.raw(), ctx.raw());
-    fmpz_poly_mul(gh.raw(), g.raw(), h.raw());
+    detail::checked_fmpz_poly_mul(gh.raw(), g.raw(), h.raw());
     fmpz_poly_sub(f.raw(), f.raw(), gh.raw());
     fmpz_poly_scalar_divexact_fmpz(f.raw(), f.raw(), prime);
     fmpz_mod_poly_set_fmpz_poly(quotient.raw(), f.raw(), ctx.raw());
@@ -428,8 +429,8 @@ IntegerTableResult multiplication_table_integer(flint::FmpzMat& out,
                 std::swap(left_length, right_length);
             }
             const slong length = left_length + right_length - 1;
-            _fmpz_poly_mul(scratch.data(), left, left_length, right,
-                           right_length);
+            detail::checked_fmpz_poly_mul_raw(scratch.data(), left, left_length,
+                                              right, right_length);
             // Remainder modulo the monic f, highest coefficient first.
             for (slong k = length - 1; k >= n; --k) {
                 fmpz* lead = scratch.data() + k;

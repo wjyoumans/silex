@@ -226,6 +226,7 @@ add_library(silex
     src/aut/aut.cpp
     src/embedding/embedding.cpp
     src/element/element.cpp
+    src/element/fmpz_poly_product.cpp
     src/element/hensel.cpp
     src/hom/hom.cpp
     src/number_field/number_field.cpp
@@ -591,6 +592,12 @@ if(SILEX_BUILD_TESTS)
     silex_apply_target_warnings(t-silex-flint-raii)
     add_test(NAME silex-flint-raii COMMAND t-silex-flint-raii)
     list(APPEND SILEX_TEST_NAMES silex-flint-raii)
+
+    add_executable(t-silex-fmpz-poly-product test/t-fmpz-poly-product.cpp)
+    target_link_libraries(t-silex-fmpz-poly-product PRIVATE Silex::silex)
+    silex_apply_target_warnings(t-silex-fmpz-poly-product)
+    add_test(NAME silex-fmpz-poly-product COMMAND t-silex-fmpz-poly-product)
+    list(APPEND SILEX_TEST_NAMES silex-fmpz-poly-product)
 
     add_executable(t-silex-fmpz-smat test/t-fmpz-smat.cpp)
     target_link_libraries(t-silex-fmpz-smat PRIVATE Silex::silex)

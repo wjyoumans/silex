@@ -4679,6 +4679,20 @@ Changed
 Fixed
 -----
 
+- Silex's own integer polynomial products no longer return a wrong
+  coefficient with FLINT 3.6.0, whose ``fmpz_poly_mul`` and ``fmpz_poly_sqr``
+  can misread the sign of a coefficient for rare near-maximal inputs (for
+  example two length-8 polynomials with coefficients ``-(2^286 - 1)`` and
+  ``2^286 - 1``; fixed upstream in FLINT commit 7ad753d51, not yet released).
+  The order multiplication table, the p-maximality test of monic equation
+  orders, and ``Element::norm`` in fields ``x^n + c`` with ``n`` even check
+  each product coefficient against the bound ``b1 + b2 + clog2(len)`` bits,
+  which every correct coefficient meets, and recompute with FLINT's classical
+  product when a coefficient exceeds it.  Results are unchanged wherever
+  FLINT's product was correct.  Products computed inside FLINT, for example by
+  ``nf_elem_mul`` and the integer polynomial resultant and factorization
+  routines, are not covered.
+
 - A ``proven`` class/unit computation of a real quadratic field whose
   initial factor base has no prime ideal eligible for the sub-factor base
   (every rational prime up to the bound ramified or inert, as for
