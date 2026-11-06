@@ -212,6 +212,12 @@ public:
     // has no basis.
     static bool basis_is_identity(const Order& order) noexcept;
 
+    // n when the order's specialization is CyclotomicOrderData{n}, else 0.
+    // Order::maximal_order records it on the maximal order of a field whose
+    // defining polynomial is exactly Phi_n, when that order's basis is the
+    // power basis and it carries no QuadraticOrderData.
+    static slong cyclotomic_order_index(const Order& order) noexcept;
+
     // Full decomposition of the prime p in `order`, before any residue-degree
     // filter, as decompose_prime last stored it for this order data, in the
     // order decompose_prime published it.  Returns null when nothing is

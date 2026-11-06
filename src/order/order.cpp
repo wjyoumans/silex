@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "../element/fmpz_poly_product_internal.hpp"
+#include "../number_field/number_field_internal.hpp"
 #include "order_internal.hpp"
 
 namespace silex {
@@ -113,6 +114,24 @@ struct OrderData {
 }  // namespace detail
 
 namespace {
+
+// The maximal order of Q(zeta_n) defined by Phi_n is its equation order
+// Z[zeta_n] (Washington, GTM 83, Thm. 2.6), so a maximal order whose basis is
+// the power basis of such a field records CyclotomicOrderData{n}.  An order
+// carrying QuadraticOrderData (Phi_4 = x^2 + 1 under the quadratic backend)
+// keeps it, so Order::quadratic_conductor is unchanged.  Nothing reads this
+// specialization yet.
+void record_cyclotomic_specialization(detail::OrderData& data) noexcept {
+    if (!data.basis_is_identity_ ||
+        std::holds_alternative<QuadraticOrderData>(data.specialization_)) {
+        return;
+    }
+    const ulong n = detail::NumberFieldAccess::cyclotomic_index(data.parent_);
+    if (n == 0) {
+        return;
+    }
+    data.specialization_ = CyclotomicOrderData{static_cast<slong>(n)};
+}
 
 bool entries_are_integral(const fmpq_mat_t matrix) noexcept {
     for (slong i = 0; i < fmpq_mat_nrows(matrix); ++i) {
@@ -1661,6 +1680,7 @@ bool Order::maximal_order(const Order& input) noexcept {
             return false;
         }
         candidate.record_maximality(true);
+        record_cyclotomic_specialization(*candidate.data_);
         swap(candidate);
         return true;
     }
@@ -1724,9 +1744,11 @@ bool Order::maximal_order(const Order& input) noexcept {
         return false;
     }
     candidate.record_maximality(true);
+    record_cyclotomic_specialization(*candidate.data_);
     swap(candidate);
     return true;
 }
+
 
 bool Order::quadratic_conductor(flint::FmpzRef out) const noexcept {
     if (!is_defined()) {
@@ -1853,6 +1875,15 @@ bool OrderAccess::basis_is_identity(const Order& order) noexcept {
         return false;
     }
     return order.data_->basis_is_identity_;
+}
+
+slong OrderAccess::cyclotomic_order_index(const Order& order) noexcept {
+    if (!order.is_defined()) {
+        return 0;
+    }
+    const auto* cyclotomic =
+            std::get_if<CyclotomicOrderData>(&order.data_->specialization_);
+    return cyclotomic == nullptr ? 0 : cyclotomic->n;
 }
 
 const std::vector<IndexDivisorPrimeRecord>*

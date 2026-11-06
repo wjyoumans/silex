@@ -7,19 +7,11 @@
 #include <silex/flint/fmpz_poly.hpp>
 #include <silex/flint/fmpz_poly_factor.hpp>
 
+#include "number_field_internal.hpp"
+
 #include <utility>
 
 namespace silex {
-namespace detail {
-
-struct NumberFieldData {
-    flint::Nf field;
-    NumberFieldBackendKind backend_kind = NumberFieldBackendKind::generic;
-    flint::Fmpz quadratic_radicand;
-    bool has_quadratic_radicand = false;
-};
-
-}  // namespace detail
 
 namespace {
 
@@ -118,6 +110,101 @@ void set_quadratic_backend(
     flint::fmpz_set(flint::FmpzRef(data.quadratic_radicand), radicand);
 }
 
+// Quadratic family metadata of the monic integral quadratic
+// x^2 + b x + c = `polynomial`, which the caller has checked is irreducible,
+// so its discriminant b^2 - 4c is a nonsquare.  With b^2 - 4c = f^2 d, d
+// squarefree and f > 0, the root theta = (-b + sqrt(b^2 - 4c)) / 2 is
+// (-b + f sqrt(d)) / 2, stored in lowest terms, and the field is Q(sqrt(d))
+// with fundamental discriminant D = d when d = 1 mod 4 and D = 4d otherwise
+// (Cohen, GTM 138, Prop. 5.1.1).  This extends canonical_quadratic_radicand
+// above, which reads d only from the shape x^2 - d.
+void record_quadratic_metadata(detail::NumberFieldData& data,
+                               const fmpz_poly_struct* polynomial) noexcept {
+    const fmpz* c = polynomial->coeffs;
+    const fmpz* b = polynomial->coeffs + 1;
+
+    flint::Fmpz delta;
+    fmpz_mul(delta.raw(), b, b);
+    fmpz_submul_ui(delta.raw(), c, 4);
+
+    flint::FmpzFactor factorization;
+    fmpz_factor(factorization.raw(), delta.raw());
+
+    flint::Fmpz radicand;
+    flint::Fmpz square_root;
+    flint::Fmpz power;
+    fmpz_set_si(radicand.raw(), factorization.raw()->sign);
+    fmpz_one(square_root.raw());
+    for (slong i = 0; i < factorization.raw()->num; ++i) {
+        const fmpz* prime = factorization.raw()->p + i;
+        const ulong exponent = factorization.raw()->exp[i];
+        if (exponent % 2 == 1) {
+            fmpz_mul(radicand.raw(), radicand.raw(), prime);
+        }
+        fmpz_pow_ui(power.raw(), prime, exponent / 2);
+        fmpz_mul(square_root.raw(), square_root.raw(), power.raw());
+    }
+
+    fmpz_set(data.family_radicand.raw(), radicand.raw());
+    if (fmpz_fdiv_ui(radicand.raw(), 4) == 1) {
+        fmpz_set(data.family_discriminant.raw(), radicand.raw());
+    } else {
+        fmpz_mul_ui(data.family_discriminant.raw(), radicand.raw(), 4);
+    }
+
+    flint::Fmpz divisor;
+    fmpz_neg(data.generator_u.raw(), b);
+    fmpz_set(data.generator_v.raw(), square_root.raw());
+    fmpz_set_ui(data.generator_w.raw(), 2);
+    fmpz_gcd3(divisor.raw(), data.generator_u.raw(), data.generator_v.raw(),
+              data.generator_w.raw());
+    fmpz_divexact(data.generator_u.raw(), data.generator_u.raw(),
+                  divisor.raw());
+    fmpz_divexact(data.generator_v.raw(), data.generator_v.raw(),
+                  divisor.raw());
+    fmpz_divexact(data.generator_w.raw(), data.generator_w.raw(),
+                  divisor.raw());
+    data.has_quadratic_metadata = true;
+}
+
+// Records the family metadata of a field whose irreducible defining
+// polynomial is `polynomial`, by exact inspection and with no isomorphism
+// test.  Only a monic integral polynomial can be recognized: Phi_n by FLINT
+// fmpz_poly_is_cyclotomic, which returns n exactly when the polynomial
+// equals Phi_n coefficient for coefficient (as
+// src/unit/roots_of_unity.cpp uses it), and any quadratic by
+// record_quadratic_metadata.
+void record_family_metadata(detail::NumberFieldData& data,
+                            flint::FmpqPolyConstRef polynomial) noexcept {
+    const fmpq_poly_struct* raw = polynomial.raw();
+    const slong degree = fmpq_poly_degree(raw);
+    if (degree < 1 || fmpz_is_one(fmpq_poly_denref(raw)) == 0 ||
+        fmpz_is_one(fmpq_poly_numref(raw) + degree) == 0) {
+        return;
+    }
+
+    flint::FmpzPoly numerator;
+    fmpq_poly_get_numerator(numerator.raw(), raw);
+    data.cyclotomic_index = fmpz_poly_is_cyclotomic(numerator.raw());
+    if (degree == 2) {
+        record_quadratic_metadata(data, numerator.raw());
+        data.family = NumberFieldFamily::quadratic;
+    } else if (data.cyclotomic_index != 0 && degree > 2) {
+        data.family = NumberFieldFamily::cyclotomic;
+    }
+}
+
+// Backend and family metadata of a field defined by `polynomial`, the same
+// for every construction route that reaches that polynomial.
+void record_field_metadata(detail::NumberFieldData& data,
+                           flint::FmpqPolyConstRef polynomial) noexcept {
+    flint::Fmpz radicand;
+    if (canonical_quadratic_radicand(flint::FmpzRef(radicand), polynomial)) {
+        set_quadratic_backend(data, flint::FmpzConstRef(radicand));
+    }
+    record_family_metadata(data, polynomial);
+}
+
 }  // namespace
 
 NumberField::~NumberField() noexcept = default;
@@ -186,11 +273,7 @@ bool NumberField::define_by_polynomial(flint::FmpqPolyConstRef polynomial) noexc
     if (next == nullptr) {
         return false;
     }
-
-    flint::Fmpz radicand;
-    if (canonical_quadratic_radicand(flint::FmpzRef(radicand), polynomial)) {
-        set_quadratic_backend(*next, flint::FmpzConstRef(radicand));
-    }
+    record_field_metadata(*next, polynomial);
 
     data_ = std::move(next);
     return true;
@@ -218,6 +301,7 @@ bool NumberField::define_quadratic(flint::FmpzConstRef radicand) noexcept {
         return false;
     }
     set_quadratic_backend(*next, radicand);
+    record_family_metadata(*next, flint::FmpqPolyConstRef(polynomial));
 
     data_ = std::move(next);
     return true;
@@ -245,6 +329,13 @@ NumberFieldBackendKind NumberField::backend_kind() const noexcept {
     return data_->backend_kind;
 }
 
+NumberFieldFamily NumberField::family() const noexcept {
+    if (!is_defined()) {
+        return NumberFieldFamily::generic;
+    }
+    return data_->family;
+}
+
 bool NumberField::quadratic_radicand(flint::FmpzRef out) const noexcept {
     if (!is_defined() || !data_->has_quadratic_radicand) {
         return false;
@@ -269,5 +360,38 @@ nf_struct* NumberField::raw_flint_field() noexcept {
 const nf_struct* NumberField::raw_flint_field() const noexcept {
     return is_defined() ? data_->field.raw() : nullptr;
 }
+
+namespace detail {
+
+const NumberFieldData* NumberFieldAccess::data(
+        const NumberField& field) noexcept {
+    return field.is_defined() ? field.data_.get() : nullptr;
+}
+
+ulong NumberFieldAccess::cyclotomic_index(const NumberField& field) noexcept {
+    return field.is_defined() ? field.data_->cyclotomic_index : 0;
+}
+
+bool NumberFieldAccess::define_cyclotomic(NumberField& out, ulong n) noexcept {
+    if (n == 0) {
+        return false;
+    }
+
+    flint::FmpzPoly cyclotomic;
+    fmpz_poly_cyclotomic(cyclotomic.raw(), n);
+    flint::FmpqPoly polynomial;
+    fmpq_poly_set_fmpz_poly(polynomial.raw(), cyclotomic.raw());
+
+    auto next = make_field_data(flint::FmpqPolyConstRef(polynomial));
+    if (next == nullptr) {
+        return false;
+    }
+    record_field_metadata(*next, flint::FmpqPolyConstRef(polynomial));
+
+    out.data_ = std::move(next);
+    return true;
+}
+
+}  // namespace detail
 
 }  // namespace silex

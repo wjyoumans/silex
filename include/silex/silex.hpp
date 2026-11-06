@@ -4,6 +4,7 @@
 #include <silex/archimedean.hpp>
 #include <silex/aut.hpp>
 #include <silex/class_group.hpp>
+#include <silex/cyclotomic_field.hpp>
 #include <silex/diagnostics.hpp>
 #include <silex/element.hpp>
 #include <silex/embedding.hpp>
@@ -20,6 +21,7 @@
 #include <silex/order_element.hpp>
 #include <silex/order_unit.hpp>
 #include <silex/prime_ideal.hpp>
+#include <silex/quadratic_field.hpp>
 #include <silex/relation.hpp>
 #include <silex/residue_field.hpp>
 #include <silex/residue_ring.hpp>

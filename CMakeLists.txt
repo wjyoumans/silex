@@ -229,7 +229,9 @@ add_library(silex
     src/element/fmpz_poly_product.cpp
     src/element/hensel.cpp
     src/hom/hom.cpp
+    src/number_field/cyclotomic_field.cpp
     src/number_field/number_field.cpp
+    src/number_field/quadratic_field.cpp
     src/signature/signature.cpp
     src/ideal/ideal.cpp
     src/ideal/ideal_extension.cpp
@@ -875,6 +877,27 @@ if(SILEX_BUILD_TESTS)
     silex_apply_target_warnings(t-silex-number-field)
     add_test(NAME silex-number-field COMMAND t-silex-number-field)
     list(APPEND SILEX_TEST_NAMES silex-number-field)
+
+    add_executable(t-silex-field-family test/t-field-family.cpp)
+    target_link_libraries(t-silex-field-family PRIVATE Silex::silex)
+    target_include_directories(t-silex-field-family PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    silex_apply_target_warnings(t-silex-field-family)
+    add_test(NAME silex-field-family
+        COMMAND t-silex-field-family
+                ${CMAKE_CURRENT_SOURCE_DIR}/test/data/field_family_pari.txt)
+    list(APPEND SILEX_TEST_NAMES silex-field-family)
+    # The PARI comparison for Q(zeta_n), n <= 200, split into ranges of
+    # similar cost (dominated by the equation order of degree phi(n)).
+    foreach(cyclotomic_range IN ITEMS 1-130 131-160 161-180 181-192 193-200)
+        string(REPLACE "-" ";" cyclotomic_bounds "${cyclotomic_range}")
+        add_test(NAME silex-field-family-cyclotomic-${cyclotomic_range}
+            COMMAND t-silex-field-family
+                    ${CMAKE_CURRENT_SOURCE_DIR}/test/data/field_family_pari.txt
+                    ${cyclotomic_bounds})
+        list(APPEND SILEX_TEST_NAMES
+            silex-field-family-cyclotomic-${cyclotomic_range})
+    endforeach()
 
     add_executable(t-silex-element test/t-element.cpp)
     target_link_libraries(t-silex-element PRIVATE Silex::silex)

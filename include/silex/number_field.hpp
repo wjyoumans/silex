@@ -14,11 +14,22 @@ namespace silex {
 
 namespace detail {
 struct NumberFieldData;
+class NumberFieldAccess;
 }
 
 enum class NumberFieldBackendKind {
     generic = 0,
     quadratic = 1,
+};
+
+// The family a field is recognized as at construction, by exact inspection
+// of its defining polynomial (no isomorphism test): quadratic for every monic
+// integral quadratic, cyclotomic for Phi_n of degree greater than two, generic
+// otherwise.  See QuadraticField and CyclotomicField.
+enum class NumberFieldFamily {
+    generic = 0,
+    quadratic = 1,
+    cyclotomic = 2,
 };
 
 class NumberField {
@@ -42,6 +53,9 @@ public:
     // including non-squarefree input, is invalid.
     // Exact monic integral x^2-d inputs with squarefree nonsquare d retain
     // their supplied polynomial/generator and use the quadratic backend.
+    // Every construction also records the field family (family()): any
+    // monic integral quadratic is quadratic, and a polynomial equal to the
+    // cyclotomic polynomial Phi_n of degree greater than two is cyclotomic.
     static NumberField by_polynomial(
             flint::FmpqPolyConstRef polynomial) noexcept;
     static NumberField by_polynomial(
@@ -60,6 +74,8 @@ public:
     bool has_same_data(const NumberField& other) const noexcept;
     slong degree() const noexcept;
     NumberFieldBackendKind backend_kind() const noexcept;
+    // Generic for an undefined field.
+    NumberFieldFamily family() const noexcept;
     bool quadratic_radicand(flint::FmpzRef out) const noexcept;
 
     // Low-level FLINT interop for bridge code, parity tests, and direct FLINT
@@ -72,6 +88,8 @@ public:
     const nf_struct* raw_flint_field() const noexcept;
 
 private:
+    friend class detail::NumberFieldAccess;
+
     std::shared_ptr<detail::NumberFieldData> data_;
 };
 
