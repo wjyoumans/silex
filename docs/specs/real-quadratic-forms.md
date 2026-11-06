@@ -450,3 +450,111 @@ path: the units of the maximal order, then the non-maximal unit index
 path the policy selector rejects non-maximal orders
 (`class_unit_transaction.cpp:234-239`), so the form route is never offered
 one.
+
+## 10. Math-review points
+
+Each claim the implementation relies on, with the source location the
+reviewer checks.
+
+| Id | Claim | Source |
+|---|---|---|
+| MR-1 | The formulas quoted from Cohen Sections 5.6, 5.8 and 5.9 (reduction criterion, rho, multipliers, composition with distance) are read correctly; the source text used for this spec was partly garbled. | [C] Section 5.6.1 (p. 257), Section 5.8, Algorithms 5.9.1-5.9.3, against the page images |
+| MR-2 | The form-ideal map, prime orientation and the prime-ideal lattices used by the imaginary backend hold for D > 0 unchanged; parent identity of the published ideals is that of the factor base. | [C] Section 5.2, Proposition 5.1.4, Proposition 5.2.1, Lemmas 5.4.5 and 5.5.1, as cited at `maximal_imaginary_quadratic_relation_backend.cpp:361-381` |
+| MR-3 | Identifying (a, b, c) with (-a, b, -c) yields the ordinary (wide) class group that Silex publishes. | [C] Section 5.9.1 |
+| MR-4 | Distances are logarithms under the same real embedding that `set_units` uses for the regulator; the rho multiplier and its sign convention are as stated. | [C] Section 5.8.1 (Q-S2) |
+| MR-5 | Soundness does not depend on the real-gcd error analysis or on PARI's `0.8 <= hR invhr <= 1.3` test: the chain is Section 7.3. The zero-remainder stop rule is sound because every remainder is an integer multiple of R and R >= log((1 + sqrt 5)/2). | [JW] p. 324; [C] Algorithm 5.9.3 and remark (2) |
+| MR-6 | The publish-time check proves epsilon is a unit: (A) principal ideal of the expanded value is O_K, or (B) all valuations of the factored product vanish. | (A) existing `order_unit.cpp:552-595`; (B) [C] Section 4.8 (prime-ideal valuations; number to confirm) |
+| MR-7 | For exact relation rows, prod gamma_i^(x_i) is a unit exactly when x A = 0, and its distance is an integer multiple of R. | [JW] Proposition 13.13, Algorithm 13.3 step 5; [C] Algorithm 5.9.2 step 11 |
+| MR-8 | SNF generators are published as products of factor-base ideals through `publish_presentation`, with Silex's normalization, not PARI's `get_clgp` generators. | Existing behavior; [PARI] `get_clgp` is not used |
+| MR-9 | [JW] p. 329 states two conditions (GRH for factor-base generation, an ERH-type condition for the relations generating the lattice). Silex keeps the first as its GRH generation record and replaces the second by the BF index-one test, which bounds the joint index of class relations and units. | [JW] p. 329; [BF] p. 1, footnote 1, Theorem 7 |
+| MR-10 | Composition with distance gives an exact multiplier whose ideal equation the tests check. | [C] Algorithm 5.9.1 |
+
+## 11. Test plan and timing plan
+
+### 11.1 Tests (smallest first; each lands with the code it covers)
+
+1. Indefinite reduction and rho (new unit test file): the exact
+   reducedness criterion against a brute-force list of reduced forms for
+   every fundamental D < 2000; rho permutes reduced forms; the number of
+   cycles in the wide sense equals the class number from Silex's existing
+   proven quadratic route.
+2. Multipliers: for random forms, ideal(f) * psi = ideal(rho f) checked with
+   `Ideal` arithmetic; composition with distance checked the same way.
+3. Distance: the distance once around the principal cycle encloses
+   log(epsilon_0), where epsilon_0 is the proven continued-fraction unit
+   (`quadratic_fundamental_unit`, `src/unit/unit.cpp:211`).
+4. Relations: each relation row matches its generator through
+   `set_relation_from_known_row`; a corrupted row is rejected.
+5. Real gcd: synthetic distance balls with known integer multiples;
+   undecided quotients raise precision; the stop rule at R_min; the Bezout
+   identity sum c_j k_j = g holds exactly.
+6. Unit check: on rows with small R, epsilon equals +-epsilon_0^(+-1) (oracle
+   (A)); a perturbed exponent vector fails the check.
+7. End to end, grh transaction: the real quadratic cases already in
+   `test/t-class-unit-matrix.cpp` (`:1548-1562`, `:2043-2070`) and the 11
+   rows of Section 11.2 give the same class order, SNF invariants, unit rank,
+   labels `grh`, completeness basis `belabas_friedman`, and a regulator that
+   overlaps today's and epsilon_0's; fields with narrow class number
+   different from the wide one (D = 12, D = 60) give the wide group.
+8. Route assertions (diagnostics preset, `SILEX_ENABLE_PROFILING`): the
+   form route runs, and the event
+   `unit_group.validation_recompute.class_relation_units`
+   (`validation.cpp:1510`) is not emitted for these orders.
+9. Decline and failure: an ineligible order keeps today's route; a cap
+   exhausted follows the decided failure semantics (Q-U3).
+10. Presets: `default`, `werror`, `asan-ubsan`, `diagnostics`.
+
+### 11.2 Rows
+
+The 11 real quadratic rows of the class-unit suite, all run in grh mode
+(field ids as in the suite; ratio = Silex grh transaction / PARI
+`bnfinit(nf,1)` in the last head-to-head, busy machine):
+
+| Row | Polynomial | h | ratio |
+|---|---|---|---|
+| real_quadratic_5_proven | x^2 - 5 | 1 | 1.33 |
+| real_quadratic_210_proven | x^2 - 210 | 4 | 1.53 |
+| real_quadratic_10007_grh | x^2 - 10007 | 1 | 2.07 |
+| real_quadratic_31333_grh | x^2 - 31333 | 1 | 2.61 |
+| real_quadratic_100003_grh | x^2 - 100003 | 1 | 2.12 |
+| real_quadratic_disc416012_proven | x^2 + 2x - 104002 | 1 | 1.19 |
+| real_quadratic_d100000001 | x^2 - x - 25000000 | 720 | 1.76 |
+| real_quadratic_d100000005 | x^2 - x - 25000001 | 212 | 1.26 |
+| real_quadratic_d10000000005 | x^2 - x - 2500000001 | 1134 | 1.47 |
+| real_quadratic_d1000000000009 | x^2 - x - 250000000002 | 8 | 2.26 |
+| real_quadratic_d100000000000009 | x^2 - x - 25000000000002 | 120 | 1.21 |
+
+Controls: one imaginary quadratic row (imaginary_quadratic_d100000031) and
+one cubic row, which the change must not move.
+
+### 11.3 Timing plan
+
+The change is a runtime change with a performance claim on a routing path,
+so it takes the full comparison of `docs/development/benchmarking.rst`.
+
+1. Value check before the unit work lands: after relations and class group
+   exist (implementation step 2, Section 13), callgrind on the four rows
+   d1000000000009, d10000000005, 31333 and d100000001 in grh mode, Ir only.
+   Stop bar: the route's relation and class-group phase must cost less Ir
+   than today's relation search plus relation-kernel unit work on the summed
+   rows; otherwise stop and report before building the unit part.
+2. Semantic gate: each of the 11 rows once with
+   `tools/bench/run-class-unit-instance.py --mode grh` and the expected class
+   order and unit rank; results agree with the baseline (h, invariants,
+   rank, regulator overlap).
+3. Full comparison (silex-perf, idle machine): separate fresh Release build
+   trees for baseline (`main`) and candidate, identical settings; at least
+   nine repetitions of the 11 rows and both controls; raw rows and metadata
+   preserved. Reported: per-row ratio, the 11-row geometric mean, and the
+   G1 real quadratic family column against `quadclassunit` (labelled
+   "no unit").
+4. Unit-check and factor-count cost: the Section 6.4 check and the
+   `set_units` regulator evaluation get their own profile scopes; their
+   share on d1000000000009 and d100000000000009 decides Q-U1's
+   cost and whether the compact representation follow-up is opened.
+
+Expected effect, from the source-reading split of today's cost (Ir, not
+timing): the replaced part is about 67% of summed Ir on the four gate rows,
+so the per-row ceiling is 1.66x to 3.46x faster and a realistic
+gain about 1.4x to 2.1x on those rows. This is an estimate to test, not a
+claim.
