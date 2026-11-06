@@ -3723,12 +3723,16 @@ int test_grh_small_field_early_stall_without_automorphisms() {
                      "publish\n";
         return 1;
     }
+    // The extraction count is read from the detail log, which a build with
+    // SILEX_ENABLE_LOGGING off (the benchmarks preset) compiles out.
+#if defined(SILEX_ENABLE_LOGGING) && SILEX_ENABLE_LOGGING
     if (unready < silex::detail::kGrhSmallFieldEarlyStallExtractions) {
         std::cerr << "grh early stall without automorphisms: only "
                   << unready << " extractions below full rank, the "
                      "extraction limit is not reached\n";
         return 1;
     }
+#endif
     if (TestHookAccess::grh_small_field_early_rank_stalls() != early_stalls ||
         TestHookAccess::grh_small_field_galois_image_retries() != retries ||
         images != 0) {
