@@ -195,3 +195,148 @@ The distance of a product of steps is the sum of the step distances
 the Arb radius of each logarithm; summing L steps adds L radii, which is the
 absolute-error bookkeeping of [C] Algorithm 5.9.3, remark (2). Arb
 arithmetic rounds outward, so every distance ball contains the true value.
+
+## 5. Relations and the class group
+
+### 5.1 Factor base
+
+The factor base is today's GRH factor base: every prime ideal of norm at
+most the GRH bound min(BDF, Bach), built and recorded by
+`grh_factor_base_bound` (`class_unit_transaction.cpp:258-269`) and checked
+fail-closed at `compute.cpp:5212-5241`. The route does not change the bound,
+the base or its generation record (Section 7). A sub-factor-base of small
+split primes drives the random products, chosen as the imaginary backend
+chooses it (`build_quadratic_subfactor_base`,
+`maximal_imaginary_quadratic_relation_backend.cpp:846`); for D > 0 that
+choice follows [PARI] `Buchquad_i`/`real_relations` behavior and is not a
+new heuristic (Q-S3 asks for the exact source lines before implementation).
+
+### 5.2 Relation generation ([C] Algorithm 5.9.2; [JW] Algorithm 13.3, steps 1-3)
+
+1. Rational relations, as in the imaginary backend
+   (`maximal_imaginary_quadratic_relation_backend.cpp:1510-1537`): for a
+   split p, p p' = (p); for a ramified p, p^2 = (p). Multiplier: the
+   rational integer p, exact.
+2. Random relations. Form f = prod_i p_i^(e_i) over the sub-factor-base
+   with random exponents, times one target prime form, by composition with
+   distance ([C] Algorithm 5.9.1). Reduce, then walk the cycle with rho
+   ([C] Algorithm 5.9.2; [PARI] `real_relations`). At each reduced form
+   g = (a, b, c), try to factor |a| over the factor base with orientation
+   from b modulo 2p (the imaginary backend's `factor_quadratic_form`,
+   `:979`, and `add_form_factorization_row`, `:1039`, generalized to signed
+   a). A smooth g gives the relation
+   prod_i p_i^(e_i) = (gamma) prod_j q_j^(v_j), so the row
+   x = e - v has (gamma) = prod p^(x), where gamma is the exact product of the
+   composition and rho multipliers of this candidate.
+3. Large-prime partial relations are optional, as in the imaginary backend
+   (`matching_large_prime_partial`, `:1231`).
+
+The walk length per candidate and the random-exponent ranges follow
+[PARI] `real_relations` (724-880); they are taken from that source, with
+line references, in the implementation task (Q-S3), not chosen here.
+
+Each relation carries the explicit `Element` gamma (needed by Section 6
+and by the published relation record, `include/silex/relation.hpp:48-66`,
+which stores an explicit generator) and its distance ball
+delta = log|sigma_1(gamma)|. Its height grows with the distance walked, so
+the walk cap also bounds generator size.
+
+Each published relation is checked exactly against its generator through
+`RelationAccess::set_relation_from_known_row`
+(`src/relation/relation_internal.hpp:28`), as the imaginary backend does
+(`maximal_imaginary_quadratic_relation_backend.cpp:1498-1508`). This keeps
+the class-group record exact independently of the form algebra.
+
+### 5.3 Class group
+
+The relation rows form the matrix A over the factor base. Its HNF and SNF
+are computed with Silex's existing tools: the staged modular HNF context
+(`fmpz_smat::HnfContext`, as at
+`maximal_imaginary_quadratic_relation_backend.cpp:1469-1478`) to detect full
+rank, and `publish_presentation` for the SNF with Silex's own generator
+normalization (not PARI's `get_clgp`). SNF generators are products of
+factor-base prime ideals and so are Silex ideals directly; no form is
+published. The class group is h_cand = det(HNF(A)) when A has full rank
+([JW] Proposition 13.13, with the regulator factor of Section 6). Its
+correctness rests, as today, on factor-base generation under GRH and on the
+BF index-one test (Section 7); [JW] Algorithm 13.3's acceptance hR < 2h* is
+not used, the BF test takes its place.
+
+## 6. Regulator and fundamental unit
+
+### 6.1 Kernel
+
+Compute an integer basis x^(1), ..., x^(k) of the left kernel of A
+(integer vectors with x A = 0), by HNF with transformation over Z
+([JW] Algorithm 13.3, step 5; [C] Algorithm 5.9.2, step 11). For each,
+prod_i gamma_i^(x_i) generates the unit ideal, so it is a unit, and its
+distance d_j = sum_i x_i delta_i equals k_j R for an integer k_j, where R is
+the regulator of O_K ([JW] Proposition 13.13). This is exact algebra; only
+the balls d_j carry error.
+
+### 6.2 Real gcd with error bounds ([C] Algorithm 5.9.3; [JW] p. 324)
+
+Run Euclid's algorithm on the balls |d_j|, carrying the integer Bezout
+coefficients c_j alongside:
+
+- At each step the integer quotient q = round(u / v) must be the same for
+  every point of the balls; when the balls do not decide it, raise the Arb
+  precision (all distances are recomputed from the exact multipliers) and
+  restart. A precision cap ends the attempt (failure semantics: Q-U3).
+- Every remainder is an integer multiple of R. Every real quadratic order
+  has regulator at least R_min = log((1 + sqrt 5)/2) ([JW] p. 324; [C]
+  Algorithm 5.9.3's regulator lower bound). A remainder ball whose upper
+  bound is below R_min is therefore exactly zero, and Euclid stops.
+- The result is R_cand = |sum_j c_j d_j| = g R with g = gcd(k_j), and the
+  unit exponent vector y = sum_j c_j x^(j) (exact integers).
+
+[JW] p. 324 notes that the needed precision can be fixed in advance when the
+multipliers are explicit (Maurer's analysis, cited there; Q-S4 asks for
+that bound's exact statement). The adaptive rule above needs no such bound
+for soundness; the a-priori bound only sets the starting precision.
+
+Soundness note for the review (MR-5): the published regulator is not this
+ball. `set_units` recomputes the regulator of the published unit from its
+own certified logarithmic embedding, and the BF test checks the index of
+the pair. A wrong real gcd could only give a unit of index g > 1, which the
+BF test rejects under GRH. The real-gcd error analysis is needed for the
+route to *reach* index one, not for the soundness of what it publishes.
+
+### 6.3 The unit
+
+epsilon = prod_i gamma_i^(y_i), published as one `FactoredElement`
+(`include/silex/factored_element.hpp:31-62`; factors pushed with
+`push(gamma_i, y_i)`) through `set_units`
+(`include/silex/order_unit.hpp:188-191`), with torsion {+1, -1}. The number
+of factors is the number of relations with y_i != 0, at most the relation
+count. `push` takes `slong` exponents; a y_i outside `slong` makes the
+route decline (Q-U3). The sign of N(epsilon) is not tracked separately: the
+exact check of Section 6.4 computes it.
+
+A compact representation ([JW] Chapter 12) is not built. It becomes a
+follow-up only if timing (Section 11) shows that the factor count or the
+evaluation in Section 6.4 dominates.
+
+### 6.4 Publish-time unit check (decided: check that epsilon is a unit)
+
+Before publication Silex checks exactly that epsilon is a unit of O_K.
+Two exact checks exist or can be built; the choice is Q-U1:
+
+- (A) Expand and test. The public, untrusted `set_units` path already does
+  this: `copy_and_validate_generators`
+  (`src/order_unit/order_unit.cpp:566-595`) evaluates each factored
+  generator and calls `evaluated_is_order_unit` (`order_unit.cpp:552-559`:
+  the principal ideal of the value is the unit ideal). Exact and independent
+  of the relation records, but the expanded epsilon has about R / log 2 bits
+  (about 260k bits at D = 1000000000009, R about 1.8e5), so its cost grows
+  with R.
+- (B) Factored test. Compute v_P(epsilon) = sum_i y_i v_P(gamma_i) for every
+  prime ideal P dividing some N(gamma_i), with v_P(gamma_i) computed from the
+  element gamma_i (not read from the stored row), and accept when every
+  valuation is zero; then (epsilon) = O_K and epsilon is a unit ([C]
+  Section 4.8, prime-ideal valuations; exact algorithm number to confirm in
+  review, MR-6). Cost O(relations x primes), independent of R, and still
+  independent of the relation rows.
+
+Recommendation: (B) as the publish check, with (A) used in tests as an
+oracle on small-R rows.
