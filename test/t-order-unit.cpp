@@ -3124,11 +3124,27 @@ int test_compute_with_class_group_quartic_empty_subfactor_base() {
     silex::ClassGroupComputeOptions options;
     options.requested_certification = silex::CertificationMode::proven;
 
+    // The transaction that compute_with_class_group runs, with its report.
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
-    assert(units.compute_with_class_group(class_group, order,
-                                          sflint::FmpzConstRef(bound),
-                                          options, 128));
+    silex::detail::ClassUnitTransactionReport audit;
+    assert(silex::detail::compute_class_unit_transaction(
+            units, class_group, order, sflint::FmpzConstRef(bound), options,
+            128, audit));
+    // The premise: the selected factor-base bound is 10, where the
+    // sub-factor base is empty, and the relation search restarted on a
+    // factor base built at a larger bound.
+    assert(audit.policy.selected);
+    assert(sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(audit.policy.selected_factor_base_bound),
+            10));
+    sflint::Fmpz build_bound;
+    assert(class_group.factor_base_build_bound(
+            sflint::FmpzRef(build_bound)));
+    assert(sflint::fmpz_cmp(
+                   sflint::FmpzConstRef(build_bound),
+                   sflint::FmpzConstRef(
+                           audit.policy.selected_factor_base_bound)) > 0);
     assert(class_group.has_presentation());
     assert(class_group.certification_status() ==
            silex::CertificationMode::proven);
