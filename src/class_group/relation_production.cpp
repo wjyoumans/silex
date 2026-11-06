@@ -103,22 +103,24 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
     if (private_storage_ == nullptr) {
         return false;
     }
-    detail::ClassGroupContextStorage& execution_storage = *private_storage_;
+    // A factor-base restart (rebuild_relation_factor_base_and_replay)
+    // swaps in the rebuilt context's private storage, so the storage and
+    // the finish workspace are read again after every restart.
+    detail::ClassGroupContextStorage* execution_storage =
+            private_storage_.get();
     const bool native_hnf_finish =
             class_unit_transaction_context_ != nullptr &&
             class_unit_transaction_context_->audit.policy.selected &&
             class_unit_transaction_context_->audit.policy.units ==
                     detail::NativeUnitStrategy::hnf;
-    detail::HnfFinishWorkspace* const finish_workspace =
+    detail::HnfFinishWorkspace* finish_workspace =
             native_hnf_finish
-                    ? &execution_storage.hnf_finish_workspace
+                    ? &execution_storage->hnf_finish_workspace
                     : nullptr;
     if (finish_workspace != nullptr) {
         finish_workspace->clear();
     }
-    flint::Arb& cached_analytic_finish_product =
-            execution_storage.analytic_finish_product;
-    execution_storage.finish_state.reset();
+    execution_storage->finish_state.reset();
     {
         SILEX_PROFILE_SCOPE(active_diagnostics,
                             DiagnosticsModule::class_group,
@@ -189,12 +191,19 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                                     *this, cache, order,
                                     flint::FmpzConstRef(next_bound),
                                     add_need);
-                    if (!prepass_ready) {
+                    if (!prepass_ready || private_storage_ == nullptr) {
+                        prepass_ready = false;
                         break;
                     }
+                    execution_storage = private_storage_.get();
+                    finish_workspace =
+                            native_hnf_finish
+                                    ? &execution_storage->hnf_finish_workspace
+                                    : nullptr;
                     if (finish_workspace != nullptr) {
                         finish_workspace->clear();
                     }
+                    execution_storage->finish_state.reset();
                     flint::fmpz_set(
                             flint::FmpzRef(active_factor_base_bound),
                             flint::FmpzConstRef(next_bound));
@@ -214,7 +223,7 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                 prepass_ready = build_norm_prefilter(
                         norm_prefilter, *base,
                         flint::FmpzConstRef(active_factor_base_bound), false,
-                        &execution_storage.split_prime_search_memo);
+                        &execution_storage->split_prime_search_memo);
             }
             if (prepass_ready) {
                 RelationSearchControlState route_state;
@@ -243,7 +252,7 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                             flint::FmpzConstRef(active_factor_base_bound));
                     next_state.target_relation_kernel_units =
                             relation_kernel_units_target;
-                    execution_storage.finish_state.emplace(
+                    execution_storage->finish_state.emplace(
                             std::move(next_state));
                 };
 
@@ -411,31 +420,33 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                                 false, active_diagnostics);
                     }
                     if (finish_decision == AnalyticFinishDecision::finished) {
-                        execution_storage.analytic_finish_precision =
+                        execution_storage->analytic_finish_precision =
                                 route_state.analytic_finish_precision;
                         if (route_state.analytic_finish_product_valid &&
                             route_state.analytic_finish_product_precision >
                                     0) {
                             flint::arb_set(
                                     flint::ArbRef(
-                                            cached_analytic_finish_product),
+                                            execution_storage
+                                                    ->analytic_finish_product),
                                     flint::ArbConstRef(
                                             route_state
                                                     .analytic_finish_product));
                             execution_storage
-                                    .analytic_finish_product_precision =
+                                    ->analytic_finish_product_precision =
                                     route_state
                                             .analytic_finish_product_precision;
                             execution_storage
-                                    .analytic_finish_product_valid = true;
+                                    ->analytic_finish_product_valid = true;
                         } else {
                             flint::arb_zero(
                                     flint::ArbRef(
-                                            cached_analytic_finish_product));
+                                            execution_storage
+                                                    ->analytic_finish_product));
                             execution_storage
-                                    .analytic_finish_product_precision = 0;
+                                    ->analytic_finish_product_precision = 0;
                             execution_storage
-                                    .analytic_finish_product_valid = false;
+                                    ->analytic_finish_product_valid = false;
                         }
                         note_budget_cap();
                         store_live_state();
@@ -460,11 +471,12 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         goal_reached = goal_reached_before_finish;
                         flint::arb_zero(
                                 flint::ArbRef(
-                                        cached_analytic_finish_product));
+                                        execution_storage
+                                                ->analytic_finish_product));
                         execution_storage
-                                .analytic_finish_product_precision = 0;
+                                ->analytic_finish_product_precision = 0;
                         execution_storage
-                                .analytic_finish_product_valid = false;
+                                ->analytic_finish_product_valid = false;
                         SILEX_PROFILE_EVENT(
                                 active_diagnostics,
                                 DiagnosticsModule::class_group,
