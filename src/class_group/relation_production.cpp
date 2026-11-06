@@ -323,8 +323,6 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                             2 * (relation_kernel_units_target + 1) +
                             kRelationSurplus;
                     const slong relations_before = relation_count();
-                    const slong candidates_before =
-                            route_state.candidates_tried;
                     if (options.ideal_search_radius > 0 &&
                         order.degree() > 2 &&
                         route_state.done_small <= base->length() + 1 &&
@@ -363,20 +361,33 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                                 active_diagnostics,
                                 DiagnosticsModule::class_group,
                                 "class_group.contract_random_relations_prepass");
+                        const slong dependent_trials_before =
+                                route_state.completion.dependent_trials;
+                        const slong subfactor_base_trials_before =
+                                route_state.completion.subfactor_base_trials;
                         prepass_ok = collect_random_relations(
                                 *this, order, &norm_prefilter,
                                 cache.target_relation_count,
                                 relation_kernel_units_target, options, cache,
                                 subfactor_base_schedule, route_state, false,
                                 false, active_diagnostics);
-                        // A random pass that returns before trying any
-                        // candidate (no useful pivot, or no relation room)
-                        // cannot change the need, so repeating it would not
-                        // end; the prepass then stops as before.
+                        // A random pass that reaches the sub-factor-base
+                        // schedule (the nreldep rotation and growth before
+                        // rnd_rel, buch2.c lines 3950-3961) advances
+                        // dependent_trials, or subfactor_base_trials when
+                        // it grows the sub-factor base, and the next pass
+                        // uses a new seed, so it is repeated even when the
+                        // norm prefilter rejected all of its candidates.
+                        // A pass that returns before the schedule (no
+                        // useful pivot, or no relation room) changes
+                        // nothing, so repeating it would not end; the
+                        // prepass then stops as before.
                         if (prepass_ok &&
                             relation_count() == relations_before &&
-                            route_state.candidates_tried ==
-                                    candidates_before) {
+                            route_state.completion.dependent_trials ==
+                                    dependent_trials_before &&
+                            route_state.completion.subfactor_base_trials ==
+                                    subfactor_base_trials_before) {
                             break;
                         }
                     }

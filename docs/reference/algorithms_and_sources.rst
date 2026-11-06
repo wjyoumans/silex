@@ -1347,10 +1347,14 @@ with the multiplier index ``done_small mod (KC + 1)`` and its filter
 (lines 4047-4061), and the loop ends when it is zero.  Before the first
 check ``A`` and ``R`` are not set, so there is no full-rank "lie" and a pass
 that adds relations resets ``small_fail`` (line 3939).  The loop also stops on the
-candidate and relation caps, when a random pass returns without trying a
-candidate, and when the sub-factor base can no longer grow or rotate (the
-prepass has no factor-base restart there), so it can end short of the goal
-and the prepass fails as before.  Before, the prepass ran one small-norm
+candidate and relation caps, when a random pass returns before it reaches
+the sub-factor-base schedule (no useful pivot or no relation room), and when
+the sub-factor base can no longer grow or rotate (the prepass has no
+factor-base restart there), so it can end short of the goal and the prepass
+fails as before.  A random pass that reaches the schedule is repeated even
+when the norm prefilter rejected all of its candidates, as in PARI: it
+advances ``nreldep``, which rotates and then grows the sub-factor base, and
+the next pass uses a new seed.  Before, the prepass ran one small-norm
 pass, or one random pass when no small-norm pass ran, and failed when that
 pass left a deficit; the quartic above then ended in
 ``class_unit_computation_failed`` after a small-norm pass that left a
