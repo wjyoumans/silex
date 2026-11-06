@@ -7,6 +7,7 @@
 #include "relation_search_driver_internal.hpp"
 #include "relation_candidate_internal.hpp"
 #include "relation_factor_base_plan_internal.hpp"
+#include "relation_factor_base_rebuild_internal.hpp"
 #include "relation_search_internal.hpp"
 #include "../order/order_internal.hpp"
 #include "../order_unit/class_unit_transaction_internal.hpp"
@@ -139,26 +140,80 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
             const slong add_need =
                     kRelationSurplus +
                     relation_kernel_units_target;
+            flint::Fmpz active_factor_base_bound;
+            flint::fmpz_set(flint::FmpzRef(active_factor_base_bound),
+                            factor_base_bound);
             bool prepass_ready = false;
             {
                 SILEX_PROFILE_SCOPE(
                         active_diagnostics, DiagnosticsModule::class_group,
                         "class_group.contract_prepass_subfactor_base");
                 prepass_ready = build_initial_subfactor_base(
-                        subfactor_base_schedule, *base, factor_base_bound);
+                        subfactor_base_schedule, *base,
+                        flint::FmpzConstRef(active_factor_base_bound));
             }
             // The admission cache has its own scope inside.
             prepass_ready =
                     prepass_ready &&
-                    !subfactor_base_schedule.subfactor_base.empty() &&
                     detail::initialize_relation_admission_cache(
                             *this, cache, order, add_need);
+            if (prepass_ready &&
+                subfactor_base_schedule.subfactor_base.empty()) {
+                // An empty sub-factor base (every prime ideal in the base is
+                // the last one above a rational prime whose primes are all
+                // in the base) is not a failure: reference buch2.c (2.17.3),
+                // Buchall_param goes back to START ("if (lg(F.subFB) == 1)
+                // goto START", line 3858), which raises LIMC by
+                // bnf_increase_LIMC (buch1.c) up to LIMCMAX = 4 log^2 |D|
+                // with no LIMCMAX / 2 test, as the quadratic relation search
+                // does.  Without a larger bound, the prepass fails as before.
+                flint::Fmpz restart_max_bound;
+                prepass_ready = relation_factor_base_restart_limit(
+                        restart_max_bound, order);
+                while (prepass_ready &&
+                       subfactor_base_schedule.subfactor_base.empty()) {
+                    SILEX_LOG(active_diagnostics,
+                              DiagnosticsModule::class_group,
+                              LogLevel::detail,
+                              "empty prepass sub-factor base; enlarging the "
+                              "factor base");
+                    flint::Fmpz next_bound;
+                    prepass_ready =
+                            next_relation_factor_base_bound_to_limit(
+                                    next_bound,
+                                    flint::FmpzConstRef(
+                                            active_factor_base_bound),
+                                    flint::FmpzConstRef(
+                                            restart_max_bound)) &&
+                            detail::rebuild_relation_factor_base_and_replay(
+                                    *this, cache, order,
+                                    flint::FmpzConstRef(next_bound),
+                                    add_need);
+                    if (!prepass_ready) {
+                        break;
+                    }
+                    if (finish_workspace != nullptr) {
+                        finish_workspace->clear();
+                    }
+                    flint::fmpz_set(
+                            flint::FmpzRef(active_factor_base_bound),
+                            flint::FmpzConstRef(next_bound));
+                    configure_partial_relations_(options);
+                    base = factor_base();
+                    prepass_ready = base != nullptr && base->is_defined() &&
+                            build_initial_subfactor_base(
+                                    subfactor_base_schedule, *base,
+                                    flint::FmpzConstRef(
+                                            active_factor_base_bound));
+                }
+            }
             if (prepass_ready) {
                 SILEX_PROFILE_SCOPE(
                         active_diagnostics, DiagnosticsModule::class_group,
                         "class_group.contract_prepass_norm_prefilter");
                 prepass_ready = build_norm_prefilter(
-                        norm_prefilter, *base, factor_base_bound, false,
+                        norm_prefilter, *base,
+                        flint::FmpzConstRef(active_factor_base_bound), false,
                         &execution_storage.split_prime_search_memo);
             }
             if (prepass_ready) {
@@ -185,7 +240,7 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                     next_state.small_multiplier = small_multiplier;
                     flint::fmpz_set(
                             flint::FmpzRef(next_state.factor_base_bound),
-                            factor_base_bound);
+                            flint::FmpzConstRef(active_factor_base_bound));
                     next_state.target_relation_kernel_units =
                             relation_kernel_units_target;
                     execution_storage.finish_state.emplace(
@@ -351,7 +406,8 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         honesty_attempted = true;
                         finish_decision = apply_honesty_check(
                                 *this, route_state, goal_reached, order,
-                                &subfactor_base_schedule, factor_base_bound,
+                                &subfactor_base_schedule,
+                                flint::FmpzConstRef(active_factor_base_bound),
                                 false, active_diagnostics);
                     }
                     if (finish_decision == AnalyticFinishDecision::finished) {
