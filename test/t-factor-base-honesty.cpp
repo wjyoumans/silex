@@ -1863,6 +1863,54 @@ int test_scan_skips_primes_with_no_ideal_under_bound() {
             : 0;
 }
 
+// The same skip through the closed form for Phi_n (no distinct-degree
+// factorization).  In Q(zeta_7), defined by Phi_7 (degree 6), a prime
+// p != 7 has residue degree f = ord_7(p) and 6/f ideals of norm p^f;
+// 7 = P^6 with P of norm 7 (Washington, GTM 83, Theorem 2.13).  With
+// required bound 10 the scan checks 2, 3, 5 and 7:
+// - 2: ord_7(2) = 3, two ideals of norm 8 <= 10, decomposed.  Both are
+//   selected, unramified and the whole decomposition, so the last is
+//   discharged by (2) and one target remains.
+// - 3, 5: ord_7 = 6, inert of norm 3^6, 5^6 > 10, skipped.
+// - 7: divides the discriminant, so the route's gate rejects it; it is
+//   decomposed and the totally ramified P (norm 7) stays a target.
+// That gives 4 checks, 2 skips and 2 targets.  The closed form stores no
+// residue degrees in the order data, unlike the distinct-degree route.
+int test_scan_skips_primes_by_cyclotomic_closed_form() {
+    FieldSetup setup = maximal_order_setup({1, 1, 1, 1, 1, 1, 1});
+    sflint::Fmpz active_bound;
+    sflint::Fmpz required_bound;
+    sflint::fmpz_one(sflint::FmpzRef(active_bound));
+    sflint::fmpz_set_ui(sflint::FmpzRef(required_bound), UWORD(10));
+    silex::FactorBase base(setup.maximal_order);
+    if (!base.is_defined() || base.length() != 0) {
+        return 1;
+    }
+    bool honest = false;
+    silex::detail::relation_search::FactorBaseHonestyScanAudit audit;
+    const bool check_succeeded =
+            silex::detail::relation_search::factor_base_honesty_check(
+                    honest, base, sflint::FmpzConstRef(active_bound),
+                    sflint::FmpzConstRef(required_bound), nullptr, UWORD(0),
+                    false, 128,
+                    silex::detail::relation_search::
+                            FactorBaseWitnessEscalation::none,
+                    nullptr, &audit);
+    if (!check_succeeded || !honest || audit.rational_prime_checks != 4 ||
+        audit.decomposition_skips != 2 || audit.witness_targets != 2 ||
+        audit.witnessed_targets != 2) {
+        return 1;
+    }
+    std::vector<slong> stored;
+    for (const ulong p : {UWORD(2), UWORD(3), UWORD(5)}) {
+        if (silex::detail::OrderAccess::defining_polynomial_residue_degrees(
+                    stored, setup.maximal_order, p)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int test_scan_detects_lower_interval_omissions() {
     FieldSetup setup = quintic_lower_interval_fixture();
     sflint::Fmpz active_bound;
@@ -4887,6 +4935,7 @@ int test_t2_exact_quadratic_fallback_matches_previous_scan() {
 int main() {
     assert(test_quadratic_backend_runs_no_honesty_scan() == 0);
     assert(test_scan_skips_primes_with_no_ideal_under_bound() == 0);
+    assert(test_scan_skips_primes_by_cyclotomic_closed_form() == 0);
     assert(test_element_step_cap_hits_observed() == 0);
     assert(test_forced_honesty_miss_takes_rank_one_retry_path() == 0);
     assert(test_scalar_noncontiguous_blocks() == 0);

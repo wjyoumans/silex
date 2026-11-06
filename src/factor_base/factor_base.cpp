@@ -1107,6 +1107,8 @@ bool rational_prime_power_at_most_bound(flint::FmpzConstRef rational_prime,
 // above p has norm at most `bound`; 0 otherwise (p must then be
 // decomposed).  The route is asked only when p^degree exceeds `bound`,
 // since otherwise every prime ideal above p has norm at most `bound`.
+// Degrees that are not positive with sum `degree` are rejected, as in
+// rational_prime_has_no_ideal_at_most_bound (factor_base_honesty.cpp).
 slong smallest_residue_degree_without_decomposition(
         std::vector<slong>& residue_degrees,
         detail::DefiningPolynomialResidueDegrees& route,
@@ -1122,13 +1124,18 @@ slong smallest_residue_degree_without_decomposition(
         return 0;
     }
     slong smallest = 0;
+    slong total = 0;
     for (const slong degree : residue_degrees) {
         if (degree <= 0) {
             return 0;
         }
+        total += degree;
         if (smallest == 0 || degree < smallest) {
             smallest = degree;
         }
+    }
+    if (total != order.degree()) {
+        return 0;
     }
     return rational_prime_power_at_most_bound(rational_prime, smallest, bound)
             ? 0
