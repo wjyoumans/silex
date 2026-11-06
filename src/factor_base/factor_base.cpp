@@ -15,7 +15,9 @@
 #include <flint/fmpz.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
@@ -148,19 +150,39 @@ bool ceil_upper_endpoint(flint::Fmpz& out, const flint::Arb& value) noexcept {
 // a = g - g(g+1)/sqrt(1+3g+3g^2), Zimmert's choice of alpha in Bemerkung 1
 // (p. 373); 0 < a < g for every g > 0.  Ball arithmetic encloses the value at
 // the exact g and a, so the lower endpoint is a valid lower bound.
-bool zimmert_log_lower_bound(flint::Arb& out,
-                             slong r1,
-                             slong r2,
-                             ulong gamma_hundredths) noexcept {
+//
+// The enclosure is computed in two steps.  zimmert_satz2_terms evaluates every
+// term that depends on g alone (the digamma, log Gamma and log terms, which
+// cost nearly all of the time); zimmert_satz2_total multiplies the place
+// terms by r1 and r2 and adds the terms in a fixed order.  Arb is
+// deterministic, so the terms of one g are the same balls (midpoints and
+// radii) whichever signature asks for them.
+struct ZimmertSatz2Terms {
+    // -psi((1+g)/2) - log Gamma(1/2+g) + log Gamma(1+g) + (1/2) log pi
+    flint::Arb real_term;
+    // -2 psi(1+g) + 2 log 2 + log(1/2+g) + log pi
+    flint::Arb complex_term;
+    // 2/(g-a)
+    flint::Arb gap_term;
+    // log(1+1/a)
+    flint::Arb alpha_term;
+    // 2 log(1+1/g)
+    flint::Arb gamma_term;
+    // log(1+1/(2g-a))
+    flint::Arb wide_gap_term;
+};
+
+// Fails if the enclosures of a and g - a are not positive.
+bool zimmert_satz2_terms(ZimmertSatz2Terms& out,
+                         ulong gamma_hundredths) noexcept {
     const slong prec = kGenerationBoundPrecision;
     flint::Arb g;
     flint::Arb alpha;
     flint::Arb x;
     flint::Arb y;
     flint::Arb log_pi;
-    flint::Arb real_term;
-    flint::Arb complex_term;
-    flint::Arb total;
+    flint::Arb& real_term = out.real_term;
+    flint::Arb& complex_term = out.complex_term;
 
     arb_set_ui(g.raw(), gamma_hundredths);
     arb_div_ui(g.raw(), g.raw(), 100, prec);
@@ -214,34 +236,127 @@ bool zimmert_log_lower_bound(flint::Arb& out,
     arb_add(complex_term.raw(), complex_term.raw(), y.raw(), prec);
     arb_add(complex_term.raw(), complex_term.raw(), log_pi.raw(), prec);
 
-    arb_mul_si(total.raw(), real_term.raw(), r1, prec);
-    arb_mul_si(y.raw(), complex_term.raw(), r2, prec);
-    arb_add(total.raw(), total.raw(), y.raw(), prec);
-
-    // - 2/(g-a)
+    // 2/(g-a)
     arb_sub(x.raw(), g.raw(), alpha.raw(), prec);
-    arb_ui_div(y.raw(), 2, x.raw(), prec);
-    arb_sub(total.raw(), total.raw(), y.raw(), prec);
+    arb_ui_div(out.gap_term.raw(), 2, x.raw(), prec);
 
-    // - log(1+1/a) + 2 log(1+1/g) + log(1+1/(2g-a))
+    // log(1+1/a), 2 log(1+1/g), log(1+1/(2g-a))
     arb_inv(x.raw(), alpha.raw(), prec);
-    arb_log1p(y.raw(), x.raw(), prec);
-    arb_sub(total.raw(), total.raw(), y.raw(), prec);
+    arb_log1p(out.alpha_term.raw(), x.raw(), prec);
     arb_inv(x.raw(), g.raw(), prec);
     arb_log1p(y.raw(), x.raw(), prec);
-    arb_mul_2exp_si(y.raw(), y.raw(), 1);
-    arb_add(total.raw(), total.raw(), y.raw(), prec);
+    arb_mul_2exp_si(out.gamma_term.raw(), y.raw(), 1);
     arb_mul_2exp_si(x.raw(), g.raw(), 1);
     arb_sub(x.raw(), x.raw(), alpha.raw(), prec);
     arb_inv(x.raw(), x.raw(), prec);
-    arb_log1p(y.raw(), x.raw(), prec);
-    arb_add(total.raw(), total.raw(), y.raw(), prec);
+    arb_log1p(out.wide_gap_term.raw(), x.raw(), prec);
+    return true;
+}
 
+// r1 real_term + r2 complex_term - 2/(g-a) - log(1+1/a) + 2 log(1+1/g)
+// + log(1+1/(2g-a)), added in this order.  Fails if the sum is not finite.
+bool zimmert_satz2_total(flint::Arb& out,
+                         const ZimmertSatz2Terms& terms,
+                         slong r1,
+                         slong r2) noexcept {
+    const slong prec = kGenerationBoundPrecision;
+    flint::Arb total;
+    flint::Arb y;
+    arb_mul_si(total.raw(), terms.real_term.raw(), r1, prec);
+    arb_mul_si(y.raw(), terms.complex_term.raw(), r2, prec);
+    arb_add(total.raw(), total.raw(), y.raw(), prec);
+    arb_sub(total.raw(), total.raw(), terms.gap_term.raw(), prec);
+    arb_sub(total.raw(), total.raw(), terms.alpha_term.raw(), prec);
+    arb_add(total.raw(), total.raw(), terms.gamma_term.raw(), prec);
+    arb_add(total.raw(), total.raw(), terms.wide_gap_term.raw(), prec);
     if (arb_is_finite(total.raw()) == 0) {
         return false;
     }
     arb_swap(out.raw(), total.raw());
     return true;
+}
+
+// zimmert_log_lower_bound without the memo below, for callers that sweep
+// many values of gamma once each.
+bool zimmert_log_lower_bound_uncached(flint::Arb& out,
+                                      slong r1,
+                                      slong r2,
+                                      ulong gamma_hundredths) noexcept {
+    ZimmertSatz2Terms terms;
+    return zimmert_satz2_terms(terms, gamma_hundredths) &&
+           zimmert_satz2_total(out, terms, r1, r2);
+}
+
+// Memo of zimmert_satz2_terms.  generation_bound and zimmert_bound are asked
+// for the same signature, hence the same table gamma, several times per
+// class-group computation, and the terms of one gamma serve every signature
+// that uses it.
+//
+// Exactness: an entry is keyed by gamma_hundredths and the precision, which
+// are all that zimmert_satz2_terms reads, and the computation is
+// deterministic, so a hit gives bit for bit the balls that recomputation
+// would give.  Only successful computations are stored.
+//
+// Lifetime and thread safety: the memo is thread_local, as the Hensel data
+// memos of element/hensel.cpp are, so a thread only sees entries it computed
+// itself, no locking is needed, and entries are released when the thread
+// exits.  It holds kZimmertTermsCacheCapacity entries, replaced round-robin
+// once full; a thread rarely works with more than a few signatures.  The
+// pointer a lookup returns is read only by zimmert_satz2_total, which makes
+// FLINT calls only and never reaches the memo.  zimmert_gamma_search, which
+// tries 300 values of gamma once each, bypasses the memo.
+struct ZimmertTermsCacheEntry {
+    ulong gamma_hundredths = 0;
+    slong precision = 0;
+    ZimmertSatz2Terms terms;
+};
+
+constexpr std::size_t kZimmertTermsCacheCapacity = 8;
+
+struct ZimmertTermsCache {
+    std::array<ZimmertTermsCacheEntry, kZimmertTermsCacheCapacity> entries;
+    std::size_t size = 0;
+    std::size_t next_replacement = 0;
+};
+
+const ZimmertSatz2Terms* cached_zimmert_satz2_terms(
+        ulong gamma_hundredths) noexcept {
+    thread_local ZimmertTermsCache cache;
+    for (std::size_t i = 0; i < cache.size; ++i) {
+        const ZimmertTermsCacheEntry& entry = cache.entries[i];
+        if (entry.gamma_hundredths == gamma_hundredths &&
+            entry.precision == kGenerationBoundPrecision) {
+            return &entry.terms;
+        }
+    }
+    ZimmertSatz2Terms terms;
+    if (!zimmert_satz2_terms(terms, gamma_hundredths)) {
+        return nullptr;
+    }
+    std::size_t slot = cache.size;
+    if (cache.size < kZimmertTermsCacheCapacity) {
+        ++cache.size;
+    } else {
+        slot = cache.next_replacement;
+        cache.next_replacement =
+                (cache.next_replacement + 1) % kZimmertTermsCacheCapacity;
+    }
+    ZimmertTermsCacheEntry& entry = cache.entries[slot];
+    entry.gamma_hundredths = gamma_hundredths;
+    entry.precision = kGenerationBoundPrecision;
+    entry.terms = std::move(terms);
+    return &entry.terms;
+}
+
+// The enclosure of Satz 2 described above, with the gamma terms from the
+// memo.
+bool zimmert_log_lower_bound(flint::Arb& out,
+                             slong r1,
+                             slong r2,
+                             ulong gamma_hundredths) noexcept {
+    const ZimmertSatz2Terms* terms =
+            cached_zimmert_satz2_terms(gamma_hundredths);
+    return terms != nullptr && zimmert_satz2_total(out, *terms, r1, r2);
 }
 
 // Deterministic choice of gamma for Satz 2: the k in
@@ -258,7 +373,7 @@ ulong zimmert_gamma_search(slong r1, slong r2) noexcept {
     flint::Arb best_value;
     flint::Arb value;
     for (ulong k = 1; k <= kZimmertGammaSearchMaxHundredths; ++k) {
-        if (!zimmert_log_lower_bound(value, r1, r2, k)) {
+        if (!zimmert_log_lower_bound_uncached(value, r1, r2, k)) {
             continue;
         }
         if (best == 0 ||

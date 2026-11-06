@@ -20,10 +20,13 @@
 
 #include <flint/arb.h>
 #include <flint/arf.h>
+#include <flint/flint.h>
 #include <flint/fmpq_mat.h>
 #include <flint/fmpz.h>
+#include <flint/mag.h>
 
 #include <cassert>
+#include <thread>
 
 namespace {
 namespace sflint = silex::flint;
@@ -1263,12 +1266,100 @@ int test_proven_generation_requirement() {
 
 }  // namespace
 
+// Exact equality of two balls: the same midpoint and the same radius.
+bool same_ball(const sflint::Arb& a, const sflint::Arb& b) noexcept {
+    return arf_equal(arb_midref(a.raw()), arb_midref(b.raw())) != 0 &&
+           mag_equal(arb_radref(a.raw()), arb_radref(b.raw())) != 0;
+}
+
+// The Satz 2 enclosure of (r1, r2) at its table gamma, computed twice on a
+// new thread after the enclosure of (prior_r1, prior_r2) (skipped when
+// prior_r1 < 0).  The gamma terms are memoized per thread, so on the new
+// thread the prior signature, or else the first call, computes them and
+// the later calls read them back.
+struct Satz2OnFreshThread {
+    sflint::Arb first;
+    sflint::Arb second;
+    bool ok = false;
+};
+
+void satz2_on_fresh_thread(Satz2OnFreshThread& out,
+                           slong prior_r1,
+                           slong prior_r2,
+                           slong r1,
+                           slong r2) {
+    std::thread worker([&out, prior_r1, prior_r2, r1, r2]() {
+        {
+            sflint::Arb prior;
+            const ulong gamma =
+                    silex::detail::zimmert_satz2_gamma_hundredths(r1, r2);
+            out.ok = (prior_r1 < 0 ||
+                      silex::detail::zimmert_satz2_log_lower_bound(
+                              sflint::ArbRef(prior), prior_r1, prior_r2,
+                              silex::detail::zimmert_satz2_gamma_hundredths(
+                                      prior_r1, prior_r2))) &&
+                     silex::detail::zimmert_satz2_log_lower_bound(
+                             sflint::ArbRef(out.first), r1, r2, gamma) &&
+                     silex::detail::zimmert_satz2_log_lower_bound(
+                             sflint::ArbRef(out.second), r1, r2, gamma);
+        }
+        // FLINT's caches (Bernoulli numbers, constants) are per thread and
+        // are freed only by flint_cleanup in the thread that filled them.
+        flint_cleanup();
+    });
+    worker.join();
+}
+
+// The memoized gamma terms of Satz 2 give the same balls as computing them
+// afresh: for each signature, the value computed on a fresh thread equals
+// the value read back on that thread and the value on this thread, and a
+// signature whose gamma another signature computed first (n = 19 and
+// n = 20 each have two signatures with the same table gamma) gets the
+// same ball as computing it alone.
+int test_zimmert_memoized_terms_exact() {
+    constexpr slong kSignatures[][2] = {
+            {3, 0}, {1, 1}, {2, 1}, {0, 2}, {17, 1}, {15, 2}, {20, 0},
+            {18, 1}, {30, 5}};
+    sflint::Arb here;
+    for (const auto& signature : kSignatures) {
+        Satz2OnFreshThread fresh;
+        satz2_on_fresh_thread(fresh, -1, 0, signature[0], signature[1]);
+        if (!fresh.ok || !same_ball(fresh.first, fresh.second) ||
+            !silex::detail::zimmert_satz2_log_lower_bound(
+                    sflint::ArbRef(here), signature[0], signature[1],
+                    silex::detail::zimmert_satz2_gamma_hundredths(
+                            signature[0], signature[1])) ||
+            !same_ball(fresh.first, here)) {
+            return 1;
+        }
+    }
+    constexpr slong kSharedGamma[][4] = {{17, 1, 15, 2}, {15, 2, 17, 1},
+                                         {20, 0, 18, 1}, {18, 1, 20, 0}};
+    for (const auto& pair : kSharedGamma) {
+        if (silex::detail::zimmert_satz2_gamma_hundredths(pair[0], pair[1]) !=
+            silex::detail::zimmert_satz2_gamma_hundredths(pair[2], pair[3])) {
+            return 1;
+        }
+        Satz2OnFreshThread shared;
+        Satz2OnFreshThread alone;
+        satz2_on_fresh_thread(shared, pair[0], pair[1], pair[2], pair[3]);
+        satz2_on_fresh_thread(alone, -1, 0, pair[2], pair[3]);
+        if (!shared.ok || !alone.ok ||
+            !same_ball(shared.first, alone.first) ||
+            !same_ball(shared.second, alone.first)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main() {
     assert(test_not_above_former_bound() == 0);
     assert(test_zimmert_pinned_values() == 0);
     assert(test_zimmert_high_degree_pinned_values() == 0);
     assert(test_zimmert_table1() == 0);
     assert(test_zimmert_gamma_choice() == 0);
+    assert(test_zimmert_memoized_terms_exact() == 0);
     assert(test_field_pinned_values() == 0);
     assert(test_rejected_inputs_preserve_output() == 0);
     assert(test_zimmert_twin_class_table3() == 0);

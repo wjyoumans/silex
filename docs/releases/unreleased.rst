@@ -427,6 +427,18 @@ Changed
   the generic route's (for ``D = -100000031``, 11 generators instead of
   386).  Fields with ``|D| < 2^17`` keep the form route; the bound is a
   Silex cost parameter, the measured crossover of the two routes.
+
+- The gamma-dependent terms of Zimmert's Satz 2 bound (the digamma,
+  log Gamma and log terms behind the proven generation bound) are memoized
+  per thread, keyed by gamma and precision, instead of being recomputed on
+  every call; the deterministic gamma search bypasses the memo.  The balls
+  are bit for bit those of recomputation, so every bound is unchanged.  On
+  the 66 ``grh`` rows checked (22 of degree 3, 44 of degree 4 and 5;
+  ``silex-class-unit-instance``, ``profile-release``) whole-process Ir drops
+  by 1.25% on degree 3 and 0.90% on degree 4 and 5 (callgrind), with
+  identical outputs.  Most of the remaining cost of the first evaluation is
+  FLINT's one-time Bernoulli number cache.
+
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the
