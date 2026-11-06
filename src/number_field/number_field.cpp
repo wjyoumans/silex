@@ -60,7 +60,8 @@ bool is_valid_quadratic_radicand(flint::FmpzConstRef radicand) noexcept {
            is_squarefree_nonzero(radicand);
 }
 
-bool canonical_quadratic_radicand(
+// The shape x^2 - r with r an integer: sets out = r.  Any r is accepted.
+bool quadratic_radicand_shape(
         flint::FmpzRef out, flint::FmpqPolyConstRef polynomial) noexcept {
     if (flint::fmpq_poly_degree(polynomial) != 2) {
         return false;
@@ -83,7 +84,13 @@ bool canonical_quadratic_radicand(
     }
 
     flint::fmpz_neg(out, flint::fmpq_num_ref(coefficient));
-    return is_valid_quadratic_radicand(flint::FmpzConstRef(out.raw()));
+    return true;
+}
+
+bool canonical_quadratic_radicand(
+        flint::FmpzRef out, flint::FmpqPolyConstRef polynomial) noexcept {
+    return quadratic_radicand_shape(out, polynomial) &&
+           is_valid_quadratic_radicand(flint::FmpzConstRef(out.raw()));
 }
 
 std::shared_ptr<detail::NumberFieldData> make_field_data(
@@ -118,8 +125,14 @@ void set_quadratic_backend(
 // with fundamental discriminant D = d when d = 1 mod 4 and D = 4d otherwise
 // (Cohen, GTM 138, Prop. 5.1.1).  This extends canonical_quadratic_radicand
 // above, which reads d only from the shape x^2 - d.
+//
+// When the caller already knows d (`known_radicand` non-null: the
+// squarefree part of b^2 - 4c, which it has validated), f is the exact
+// square root of (b^2 - 4c) / d and nothing is factored again; the result
+// is the one the factorization below gives.
 void record_quadratic_metadata(detail::NumberFieldData& data,
-                               const fmpz_poly_struct* polynomial) noexcept {
+                               const fmpz_poly_struct* polynomial,
+                               const fmpz* known_radicand) noexcept {
     const fmpz* c = polynomial->coeffs;
     const fmpz* b = polynomial->coeffs + 1;
 
@@ -127,22 +140,28 @@ void record_quadratic_metadata(detail::NumberFieldData& data,
     fmpz_mul(delta.raw(), b, b);
     fmpz_submul_ui(delta.raw(), c, 4);
 
-    flint::FmpzFactor factorization;
-    fmpz_factor(factorization.raw(), delta.raw());
-
     flint::Fmpz radicand;
     flint::Fmpz square_root;
-    flint::Fmpz power;
-    fmpz_set_si(radicand.raw(), factorization.raw()->sign);
-    fmpz_one(square_root.raw());
-    for (slong i = 0; i < factorization.raw()->num; ++i) {
-        const fmpz* prime = factorization.raw()->p + i;
-        const ulong exponent = factorization.raw()->exp[i];
-        if (exponent % 2 == 1) {
-            fmpz_mul(radicand.raw(), radicand.raw(), prime);
+    if (known_radicand != nullptr) {
+        fmpz_set(radicand.raw(), known_radicand);
+        fmpz_divexact(square_root.raw(), delta.raw(), known_radicand);
+        fmpz_sqrt(square_root.raw(), square_root.raw());
+    } else {
+        flint::FmpzFactor factorization;
+        fmpz_factor(factorization.raw(), delta.raw());
+
+        flint::Fmpz power;
+        fmpz_set_si(radicand.raw(), factorization.raw()->sign);
+        fmpz_one(square_root.raw());
+        for (slong i = 0; i < factorization.raw()->num; ++i) {
+            const fmpz* prime = factorization.raw()->p + i;
+            const ulong exponent = factorization.raw()->exp[i];
+            if (exponent % 2 == 1) {
+                fmpz_mul(radicand.raw(), radicand.raw(), prime);
+            }
+            fmpz_pow_ui(power.raw(), prime, exponent / 2);
+            fmpz_mul(square_root.raw(), square_root.raw(), power.raw());
         }
-        fmpz_pow_ui(power.raw(), prime, exponent / 2);
-        fmpz_mul(square_root.raw(), square_root.raw(), power.raw());
     }
 
     fmpz_set(data.family_radicand.raw(), radicand.raw());
@@ -173,9 +192,10 @@ void record_quadratic_metadata(detail::NumberFieldData& data,
 // fmpz_poly_is_cyclotomic, which returns n exactly when the polynomial
 // equals Phi_n coefficient for coefficient (as
 // src/unit/roots_of_unity.cpp uses it), and any quadratic by
-// record_quadratic_metadata.
+// record_quadratic_metadata, which reuses `known_radicand` when non-null.
 void record_family_metadata(detail::NumberFieldData& data,
-                            flint::FmpqPolyConstRef polynomial) noexcept {
+                            flint::FmpqPolyConstRef polynomial,
+                            const fmpz* known_radicand) noexcept {
     const fmpq_poly_struct* raw = polynomial.raw();
     const slong degree = fmpq_poly_degree(raw);
     if (degree < 1 || fmpz_is_one(fmpq_poly_denref(raw)) == 0 ||
@@ -187,7 +207,7 @@ void record_family_metadata(detail::NumberFieldData& data,
     fmpq_poly_get_numerator(numerator.raw(), raw);
     data.cyclotomic_index = fmpz_poly_is_cyclotomic(numerator.raw());
     if (degree == 2) {
-        record_quadratic_metadata(data, numerator.raw());
+        record_quadratic_metadata(data, numerator.raw(), known_radicand);
         data.family = NumberFieldFamily::quadratic;
     } else if (data.cyclotomic_index != 0 && degree > 2) {
         data.family = NumberFieldFamily::cyclotomic;
@@ -195,14 +215,27 @@ void record_family_metadata(detail::NumberFieldData& data,
 }
 
 // Backend and family metadata of a field defined by `polynomial`, the same
-// for every construction route that reaches that polynomial.
+// for every construction route that reaches that polynomial.  A non-null
+// `known_radicand` is the squarefree part d of the discriminant of the
+// monic integral quadratic `polynomial`, already validated by the caller;
+// then x^2 - r has the quadratic backend exactly when r = d (the squarefree
+// part of 4r is r exactly when r is squarefree), and d is not factored again.
 void record_field_metadata(detail::NumberFieldData& data,
-                           flint::FmpqPolyConstRef polynomial) noexcept {
+                           flint::FmpqPolyConstRef polynomial,
+                           const fmpz* known_radicand = nullptr) noexcept {
     flint::Fmpz radicand;
-    if (canonical_quadratic_radicand(flint::FmpzRef(radicand), polynomial)) {
+    if (known_radicand != nullptr) {
+        if (quadratic_radicand_shape(flint::FmpzRef(radicand), polynomial) &&
+            fmpz_equal(radicand.raw(), known_radicand) != 0) {
+            set_quadratic_backend(data, flint::FmpzConstRef(radicand));
+        }
+    } else if (canonical_quadratic_radicand(flint::FmpzRef(radicand),
+                                            polynomial)) {
         set_quadratic_backend(data, flint::FmpzConstRef(radicand));
+        // x^2 - d with d squarefree: d is the squarefree part of 4d.
+        known_radicand = radicand.raw();
     }
-    record_family_metadata(data, polynomial);
+    record_family_metadata(data, polynomial, known_radicand);
 }
 
 }  // namespace
@@ -301,7 +334,9 @@ bool NumberField::define_quadratic(flint::FmpzConstRef radicand) noexcept {
         return false;
     }
     set_quadratic_backend(*next, radicand);
-    record_family_metadata(*next, flint::FmpqPolyConstRef(polynomial));
+    // d squarefree, so d is the squarefree part of 4d.
+    record_family_metadata(*next, flint::FmpqPolyConstRef(polynomial),
+                           radicand.raw());
 
     data_ = std::move(next);
     return true;
@@ -387,6 +422,23 @@ bool NumberFieldAccess::define_cyclotomic(NumberField& out, ulong n) noexcept {
         return false;
     }
     record_field_metadata(*next, flint::FmpqPolyConstRef(polynomial));
+
+    out.data_ = std::move(next);
+    return true;
+}
+
+bool NumberFieldAccess::define_quadratic_with_radicand(
+        NumberField& out, flint::FmpqPolyConstRef polynomial,
+        flint::FmpzConstRef radicand) noexcept {
+    if (!degree_is_positive(polynomial) || !is_irreducible_over_q(polynomial)) {
+        return false;
+    }
+
+    auto next = make_field_data(polynomial);
+    if (next == nullptr) {
+        return false;
+    }
+    record_field_metadata(*next, polynomial, radicand.raw());
 
     out.data_ = std::move(next);
     return true;

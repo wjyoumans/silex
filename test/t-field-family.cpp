@@ -206,6 +206,15 @@ bool generator_representation_holds(const QuadraticField& handle) {
            fmpz_fits_si(d.raw()) && square.equal_si(fmpz_get_si(d.raw()));
 }
 
+bool generator_is(const QuadraticField& handle, slong u, slong v, slong w) {
+    sflint::Fmpz gu;
+    sflint::Fmpz gv;
+    sflint::Fmpz gw;
+    handle.generator_in_radicand(sflint::FmpzRef(gu), sflint::FmpzRef(gv),
+                                 sflint::FmpzRef(gw));
+    return fmpz_is(gu, u) && fmpz_is(gv, v) && fmpz_is(gw, w);
+}
+
 void test_undefined_handles() {
     NumberField empty;
     assert(empty.family() == NumberFieldFamily::generic);
@@ -423,6 +432,22 @@ void test_quadratic_against_reference(const std::vector<QuadraticRecord>& record
         sflint::Fmpz disc;
         assert(maximal_order_discriminant(disc, by_d.field()));
         assert(fmpz_is(disc, record.D));
+        by_d.radicand(sflint::FmpzRef(value));
+        assert(fmpz_is(value, record.d));
+        assert(generator_is(by_d, 0, 1, 1));
+
+        // x^2 - 4d is not of the squarefree shape x^2 - d, so its metadata
+        // comes from factoring its discriminant 16d: the same d and D, with
+        // root 2 sqrt(d).
+        NumberField scaled = field_from({-4 * record.d, 0, 1});
+        assert(scaled.backend_kind() == NumberFieldBackendKind::generic);
+        QuadraticField scaled_handle = QuadraticField::from_field(scaled);
+        assert(scaled_handle.is_defined());
+        scaled_handle.radicand(sflint::FmpzRef(value));
+        assert(fmpz_is(value, record.d));
+        scaled_handle.discriminant(sflint::FmpzRef(value));
+        assert(fmpz_is(value, record.D));
+        assert(generator_is(scaled_handle, 0, 2, 1));
 
         sflint::Fmpz D = fmpz_from_si(record.D);
         QuadraticField by_disc =
@@ -446,7 +471,13 @@ void test_quadratic_against_reference(const std::vector<QuadraticRecord>& record
         assert(handle.is_defined());
         handle.radicand(sflint::FmpzRef(value));
         assert(fmpz_is(value, record.d));
+        handle.discriminant(sflint::FmpzRef(value));
+        assert(fmpz_is(value, record.D));
         assert(recognized.backend_kind() == by_disc.field().backend_kind());
+        // quadpoly(D) has root (1 + sqrt(d)) / 2 or sqrt(d).
+        const bool odd = record.D % 4 != 0;
+        assert(generator_is(by_disc, odd ? 1 : 0, 1, odd ? 2 : 1));
+        assert(generator_is(handle, odd ? 1 : 0, 1, odd ? 2 : 1));
     }
 }
 

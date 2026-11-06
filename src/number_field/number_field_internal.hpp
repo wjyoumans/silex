@@ -59,6 +59,16 @@ public:
     // factorization check of by_polynomial is not repeated.  Returns false,
     // leaving `out` unchanged, when n == 0.
     static bool define_cyclotomic(NumberField& out, ulong n) noexcept;
+
+    // Defines `out` by the monic integral quadratic `polynomial`, as
+    // NumberField::by_polynomial does, when the caller has already computed
+    // and validated `radicand`, the squarefree part d of the polynomial's
+    // discriminant: the recorded metadata is the same, but d is not
+    // factored again.  Returns false, leaving `out` unchanged, when
+    // `polynomial` is reducible.
+    static bool define_quadratic_with_radicand(
+            NumberField& out, flint::FmpqPolyConstRef polynomial,
+            flint::FmpzConstRef radicand) noexcept;
 };
 
 }  // namespace silex::detail

@@ -24,22 +24,26 @@ bool is_squarefree(const fmpz_t value) noexcept {
 }
 
 // D is a fundamental discriminant other than 1: D = 1 mod 4 squarefree, or
-// D = 4m with m = 2, 3 mod 4 squarefree (Cohen, GTM 138, Section 5.1).
-bool is_fundamental_discriminant_not_one(flint::FmpzConstRef D) noexcept {
+// D = 4m with m = 2, 3 mod 4 squarefree (Cohen, GTM 138, Section 5.1).  On
+// success sets `radicand` to the squarefree d with Q(sqrt(d)) of
+// discriminant D: d = D in the first case, d = m in the second (Cohen,
+// GTM 138, Prop. 5.1.1).
+bool fundamental_discriminant_radicand(flint::FmpzRef radicand,
+                                       flint::FmpzConstRef D) noexcept {
     if (fmpz_is_zero(D.raw()) != 0 || fmpz_is_one(D.raw()) != 0) {
         return false;
     }
     const ulong residue = fmpz_fdiv_ui(D.raw(), 4);
     if (residue == 1) {
+        fmpz_set(radicand.raw(), D.raw());
         return is_squarefree(D.raw());
     }
     if (residue != 0) {
         return false;
     }
-    flint::Fmpz m;
-    fmpz_fdiv_q_2exp(m.raw(), D.raw(), 2);
-    const ulong m_residue = fmpz_fdiv_ui(m.raw(), 4);
-    return (m_residue == 2 || m_residue == 3) && is_squarefree(m.raw());
+    fmpz_fdiv_q_2exp(radicand.raw(), D.raw(), 2);
+    const ulong m_residue = fmpz_fdiv_ui(radicand.raw(), 4);
+    return (m_residue == 2 || m_residue == 3) && is_squarefree(radicand.raw());
 }
 
 const detail::NumberFieldData* quadratic_data(
@@ -60,7 +64,8 @@ QuadraticField QuadraticField::by_radicand(flint::FmpzConstRef d) noexcept {
 
 QuadraticField QuadraticField::by_discriminant(
         flint::FmpzConstRef D) noexcept {
-    if (!is_fundamental_discriminant_not_one(D)) {
+    flint::Fmpz radicand;
+    if (!fundamental_discriminant_radicand(flint::FmpzRef(radicand), D)) {
         return {};
     }
 
@@ -78,8 +83,15 @@ QuadraticField QuadraticField::by_discriminant(
         fmpz_neg(constant.raw(), constant.raw());
     }
     fmpq_poly_set_coeff_fmpz(polynomial.raw(), 0, constant.raw());
-    return from_field(
-            NumberField::by_polynomial(flint::FmpqPolyConstRef(polynomial)));
+    // The discriminant of quadpoly(D) is D, whose squarefree part is d:
+    // reuse it instead of factoring D again.
+    NumberField field;
+    if (!detail::NumberFieldAccess::define_quadratic_with_radicand(
+                field, flint::FmpqPolyConstRef(polynomial),
+                flint::FmpzConstRef(radicand))) {
+        return {};
+    }
+    return from_field(field);
 }
 
 QuadraticField QuadraticField::from_field(const NumberField& field) noexcept {
