@@ -194,7 +194,8 @@ explicit multiplier ([C] Algorithm 5.9.1). The route keeps:
 
 The distance of a product of steps is the sum of the step distances
 ([C] Section 5.8). Because each multiplier is exact and of height O(log D)
-(the coefficients of a reduced form are below sqrt D), the only error is
+(by the reduction criterion of [C] Section 5.6.1, |a|, b and |c| of a
+reduced form are below sqrt D), the only error is
 the Arb radius of each logarithm; summing L steps adds L radii, which is the
 absolute-error bookkeeping of [C] Algorithm 5.9.3, remark (2). Arb
 arithmetic rounds outward, so every distance ball contains the true value.
@@ -260,7 +261,8 @@ rank, and `publish_presentation` for the SNF with Silex's own generator
 normalization (not PARI's `get_clgp`). SNF generators are products of
 factor-base prime ideals and so are Silex ideals directly; no form is
 published. The class group is h_cand = det(HNF(A)) when A has full rank
-([JW] Proposition 13.13, with the regulator factor of Section 6). Its
+([C] Algorithm 5.9.2; [JW] Proposition 13.13, with the regulator factor of
+Section 6). Its
 correctness rests, as today, on factor-base generation under GRH and on the
 BF index-one test (Section 7); [JW] Algorithm 13.3's acceptance hR < 2h* is
 not used, the BF test takes its place.
