@@ -1829,6 +1829,40 @@ int test_ramified_target_is_never_omitted() {
     return 0;
 }
 
+// A rational prime whose every prime ideal has norm above the required bound
+// is accepted without decomposition (residue degrees from Dedekind-Kummer).
+// In Q(2^(1/3)) the prime 7 is inert (2 is not a cube mod 7), so with
+// required bound 10 it is skipped, while 2, 3 and 5 each have a norm <= 10
+// ideal and are decomposed.  The target set is that of the three
+// degree-one primes.
+int test_scan_skips_primes_with_no_ideal_under_bound() {
+    FieldSetup setup = cubic_x3_minus_2();
+    sflint::Fmpz active_bound;
+    sflint::Fmpz required_bound;
+    sflint::fmpz_one(sflint::FmpzRef(active_bound));
+    sflint::fmpz_set_ui(sflint::FmpzRef(required_bound), UWORD(10));
+    silex::FactorBase base(setup.maximal_order);
+    if (!base.is_defined() || base.length() != 0) {
+        return 1;
+    }
+    bool honest = false;
+    silex::detail::relation_search::FactorBaseHonestyScanAudit audit;
+    const bool check_succeeded =
+            silex::detail::relation_search::factor_base_honesty_check(
+                    honest, base, sflint::FmpzConstRef(active_bound),
+                    sflint::FmpzConstRef(required_bound), nullptr, UWORD(0),
+                    false, 128,
+                    silex::detail::relation_search::
+                            FactorBaseWitnessEscalation::none,
+                    nullptr, &audit);
+    return !check_succeeded || !honest || audit.rational_prime_checks != 4 ||
+                           audit.decomposition_skips != 1 ||
+                           audit.witness_targets != 3 ||
+                           audit.witnessed_targets != 3
+            ? 1
+            : 0;
+}
+
 int test_scan_detects_lower_interval_omissions() {
     FieldSetup setup = quintic_lower_interval_fixture();
     sflint::Fmpz active_bound;
@@ -4852,6 +4886,7 @@ int test_t2_exact_quadratic_fallback_matches_previous_scan() {
 
 int main() {
     assert(test_quadratic_backend_runs_no_honesty_scan() == 0);
+    assert(test_scan_skips_primes_with_no_ideal_under_bound() == 0);
     assert(test_element_step_cap_hits_observed() == 0);
     assert(test_forced_honesty_miss_takes_rank_one_retry_path() == 0);
     assert(test_scalar_noncontiguous_blocks() == 0);

@@ -162,6 +162,9 @@ struct FactorBaseHonestyScanAudit {
     slong checks_at_or_below_active_bound = 0;
     slong witness_targets = 0;
     slong witnessed_targets = 0;
+    // Scan primes accepted without decomposition because every prime ideal
+    // above them has norm above the required bound.
+    slong decomposition_skips = 0;
     // Targets witnessed only after the stage-0 caps were raised, and the
     // highest escalation stage any target's search reached, whether or not
     // that search found a witness.

@@ -13,6 +13,7 @@
 #include "relation_search_internal.hpp"
 #include "../ideal_factorization/ideal_factorization_internal.hpp"
 #include "../prime_ideal/prime_ideal_internal.hpp"
+#include "../zeta/zeta_internal.hpp"
 
 #include <cstdio>
 #include <utility>
@@ -1299,6 +1300,53 @@ void log_unwitnessed_required_prime(
 #endif
 }
 
+// True when no prime ideal above the rational prime p has norm at most
+// `bound`, read from the residue degrees of the defining-polynomial route
+// (DefiningPolynomialResidueDegrees: Dedekind-Kummer for a p dividing
+// neither the order discriminant nor the equation-order index, or the
+// closed form for Phi_n and psi_n) without decomposing p: every residue
+// degree f has p^f > bound.  select_factor_base_proof_targets then selects
+// no target from the decomposition, so p needs no witness.  The factor-base
+// build skips such primes the same way
+// (smallest_residue_degree_without_decomposition, factor_base.cpp).  The
+// route is asked only when p^n exceeds `bound`; otherwise, or when the
+// route does not apply to p or returns degrees that are not positive with
+// sum n, it is false and p is decomposed.
+bool rational_prime_has_no_ideal_at_most_bound(
+        detail::DefiningPolynomialResidueDegrees& route,
+        std::vector<slong>& residue_degrees,
+        const Order& order,
+        flint::FmpzConstRef p,
+        flint::FmpzConstRef bound) noexcept {
+    const slong degree = order.degree();
+    if (degree <= 0 || !flint::fmpz_abs_fits_ui(p)) {
+        return false;
+    }
+    flint::Fmpz norm;
+    flint::fmpz_pow_ui(flint::FmpzRef(norm), p, static_cast<ulong>(degree));
+    if (flint::fmpz_cmp(flint::FmpzConstRef(norm), bound) <= 0 ||
+        !route.residue_degrees(residue_degrees, order, flint::fmpz_get_ui(p)) ||
+        residue_degrees.empty()) {
+        return false;
+    }
+    slong smallest = 0;
+    slong total = 0;
+    for (const slong residue_degree : residue_degrees) {
+        if (residue_degree <= 0) {
+            return false;
+        }
+        total += residue_degree;
+        if (smallest == 0 || residue_degree < smallest) {
+            smallest = residue_degree;
+        }
+    }
+    if (total != degree) {
+        return false;
+    }
+    flint::fmpz_pow_ui(flint::FmpzRef(norm), p, static_cast<ulong>(smallest));
+    return flint::fmpz_cmp(flint::FmpzConstRef(norm), bound) > 0;
+}
+
 bool factor_base_honest_for_rational_prime(bool& honest,
                                            const FactorBase& base,
                                            flint::FmpzConstRef p,
@@ -1319,7 +1367,11 @@ bool factor_base_honest_for_rational_prime(bool& honest,
                                            const flint::Fmpz*
                                                    quadratic_discriminant,
                                            RequiredPrimeWitnessPrefilter*
-                                                   witness_prefilter) noexcept {
+                                                   witness_prefilter,
+                                           detail::DefiningPolynomialResidueDegrees*
+                                                   residue_degree_route,
+                                           std::vector<slong>&
+                                                   residue_degrees) noexcept {
     honest = false;
     const Order* order = base.parent();
     if (order == nullptr || !flint::fmpz_is_prime(p) ||
@@ -1335,6 +1387,15 @@ bool factor_base_honest_for_rational_prime(bool& honest,
     if (quadratic_discriminant != nullptr &&
         flint::fmpz_kronecker(
                 flint::FmpzConstRef(*quadratic_discriminant), p) < 0) {
+        honest = true;
+        return true;
+    }
+    if (residue_degree_route != nullptr &&
+        rational_prime_has_no_ideal_at_most_bound(
+                *residue_degree_route, residue_degrees, *order, p, bound)) {
+        SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::class_group,
+                            "class_group.honesty_decomposition_skipped");
+        if (audit != nullptr) ++audit->decomposition_skips;
         honest = true;
         return true;
     }
@@ -1514,6 +1575,12 @@ bool factor_base_honesty_check(bool& honest,
         (void) required_prime_witness_prefilter_init_base(
                 witness_prefilter, base, predicate);
     }
+    // The residue-degree route for the scan's primes; unused (null) when it
+    // is unavailable for the order, and every prime is then decomposed.
+    detail::DefiningPolynomialResidueDegrees residue_degree_route;
+    const bool has_residue_degree_route =
+            residue_degree_route.init(*base.parent());
+    std::vector<slong> residue_degrees;
     flint::Fmpz quadratic_discriminant;
     const bool has_quadratic_discriminant =
             factor_base_honesty_quadratic_discriminant(
@@ -1539,7 +1606,10 @@ bool factor_base_honesty_check(bool& honest,
                     diagnostics, predicate, audit,
                     has_quadratic_discriminant ? &quadratic_discriminant
                                                : nullptr,
-                    &witness_prefilter);
+                    &witness_prefilter,
+                    has_residue_degree_route ? &residue_degree_route
+                                             : nullptr,
+                    residue_degrees);
         if (audit != nullptr) {
             audit->final_random_state = random_state;
             audit->t2_norm_prefilter_rejections =
