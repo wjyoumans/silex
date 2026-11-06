@@ -2210,10 +2210,12 @@ bool bf_init_residue_degree_context(
     next.has_defining_polynomial_route = true;
 
     if (!order.is_equation_order()) {
-        Order equation = Order::equation_order(*field);
-        if (!equation.is_defined() ||
-            !order_index(flint::FmpzRef(next.equation_index), equation,
-                         order)) {
+        // [O : Z[theta]], cached in the order data on first use, so repeated
+        // contexts on one order build the equation order once.  The cache
+        // computes the same order_index against Order::equation_order of the
+        // parent field that this function built before.
+        if (!detail::OrderAccess::equation_order_index(
+                    flint::FmpzRef(next.equation_index), order)) {
             return false;
         }
         next.check_equation_index = true;
