@@ -441,7 +441,7 @@ with its profile, not built. C4's check was done (decision on T-1260:
 check after its relation step (`docs/specs/real-quadratic-forms.md`
 Section 13, step 2).
 
-## 8. Components
+## Components
 
 Upstream code named below is a source of algorithms; Silex is
 GPL-3.0-or-later and records PARI/GP 2.17.3 and Hecke.jl as source
