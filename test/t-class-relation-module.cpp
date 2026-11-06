@@ -273,13 +273,18 @@ int test_checkpoints_follow_canonical_hnf_across_partial_rank() {
 // checked on rows, columns and entry size.
 int test_classical_route_matches_hnf_inside_guard() {
     constexpr slong ambient_dim = 12;
-    constexpr slong row_count = 22;
+    constexpr slong row_count = 48;
     sflint::FmpzMat rows(row_count, ambient_dim);
     unsigned long state = 20261031UL;
     for (slong i = 0; i < row_count; ++i) {
         fill_phase_row(rows, i, 0, state);
     }
     if (!silex::detail::class_relation_hnf_uses_classical(rows)) {
+        return 1;
+    }
+    // fmpz_mat_hnf takes Pernet-Stein from 38 rows at 3 to 4 bits; below that
+    // it runs the classical routine itself and the comparison below is empty.
+    if (::fmpz_mat_max_bits(rows.raw()) > 4 || row_count < 38) {
         return 1;
     }
     sflint::FmpzMat expected(row_count, ambient_dim);
