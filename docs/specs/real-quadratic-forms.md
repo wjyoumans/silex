@@ -340,3 +340,113 @@ Two exact checks exist or can be built; the choice is Q-U1:
 
 Recommendation: (B) as the publish check, with (A) used in tests as an
 oracle on small-R rows.
+
+## 7. Certification, labels and validation
+
+### 7.1 What stays as today
+
+- Factor-base generation under GRH: the base holds every prime ideal of
+  norm at most min(BDF, Bach) (`grh_factor_base_bound`; documented in
+  `docs/reference/algorithms_and_sources.rst:2767-2795`).
+- The index-one test: the analytic index bound of a grh request
+  (`analytic_index_bound_for_validation`, `validation.cpp:530-600`; coarse
+  BF value first, `grh_validation_index_one_test`, `validation.cpp:503-526`).
+  For a real quadratic order the exact-class-number shortcut does not apply
+  (`rank_zero_quadratic_class_index_bound`, called at
+  `validation.cpp:1771-1777`, is the rank-zero route), so acceptance is the
+  BF test, as today.
+- The acceptance record: `record_grh_acceptance_bf_audit`
+  (`class_group.cpp:7056`, called at `validation.cpp:1870-1880`), basis
+  `ClassUnitCompletenessBasis::belabas_friedman`
+  (`include/silex/class_group.hpp:119-125`).
+- Labels: `publish_grh_labels` (`class_group.cpp:7031-7053`) sets both
+  labels to `grh` after checking computed torsion. `regulator_proof_status`
+  (`include/silex/class_group.hpp:421`) stays `not_checked`, as on today's
+  grh path.
+
+What the route adds to the proof is only the exact unit check of Section
+6.4 (decided), which today's grh path does not need because its units come
+from verified class relations.
+
+### 7.2 How validation treats the form route's unit
+
+The earlier attempt to supply a continued-fraction unit inside the grh
+transaction failed because validation recomputes the units from class
+relations whenever `require_source_units && rank > 0`
+(`validation_uses_class_relation_units`, `validation.cpp:1473-1480`; the
+recompute at `validation.cpp:1507-1530` and in the loop at
+`validation.cpp:1997-2010`).
+
+The form route keeps validation's **acceptance** and drops its **unit
+refinement**:
+
+- The route's unit is the unit validation checks. Validation never
+  recomputes it from class relations: the route's refresh options do not
+  set `use_class_relation_units` or `require_source_units`, so
+  `validation_uses_class_relation_units` is false.
+- When the BF test shows index above one, the route does not take
+  validation's refinement step (`recompute_units_from_class_context`,
+  `validation.cpp:1483`, which would rebuild the units from the
+  relation kernel by the generic algebra). It returns to the form route,
+  which adds relations, recomputes the kernel and real gcd (Section 6),
+  rebuilds epsilon and checks it again, as [JW] Algorithm 13.3 loops while
+  hR >= 2h*. The class-relation saturation passes of the generic loop are
+  likewise not run; more random relations play their role, as in [JW]
+  Algorithm 13.3 and [C] Algorithm 5.9.2.
+- Implementation choice (for the implementation task, no behavior
+  difference): either factor the acceptance block of
+  `try_validate_refine_loop` (`validation.cpp:1726`; index bound at
+  `:1771-1784`, acceptance and audit record at `:1832-1892`) into a helper
+  that both routes call, or add one refresh option that makes the loop
+  return `no_progress` instead of refining. Either way the acceptance code
+  and its records are the same code as today.
+
+### 7.3 Soundness chain (for the math review)
+
+A published grh pair (Cl, <-1, epsilon>) is correct under GRH because:
+
+1. epsilon is a unit of O_K: exact check, Section 6.4.
+2. The relations are exact: each row is checked against its explicit
+   generator (Section 5.2).
+3. The factor base generates Cl under GRH (unchanged record).
+4. h_cand R(epsilon) / hR has index one by the BF test under GRH, with
+   R(epsilon) computed by `set_units` from epsilon itself (unchanged test).
+
+Steps 2-4 are the argument today's grh path already uses; step 1 replaces
+"the unit comes from verified relations". Neither the real-gcd error
+analysis nor PARI's heuristic test enters the chain (MR-5).
+
+## 8. Where the backend plugs in
+
+All paths at `38757bf4`.
+
+| Place | Today | Change |
+|---|---|---|
+| `src/order_unit/class_unit_transaction.cpp:258-281` | grh policy: GRH bound, `norm_bounded` base, `lll` relations, `class_relation` units | For degree 2, rank 1, maximal order: keep the GRH bound and base; select a new relation/unit strategy for the form route (new values in `NativeRelationStrategy` / `NativeUnitStrategy`, `src/order_unit/class_unit_transaction_internal.hpp:54-68`; audit names are Q-L2) |
+| `src/order_unit/compute.cpp:6072-6075` | `lll` relations go to `compute_with_relation_class_group_` | Dispatch the new strategy to the form route before this branch |
+| new `src/class_group/maximal_real_quadratic_relation_backend.cpp` | none | Indefinite reduction, rho with multipliers and Arb distances, composition with distance, cycle-walk relation search, kernel and real gcd, epsilon |
+| `src/class_group/maximal_imaginary_quadratic_relation_backend.cpp:574-1062` | prime forms, orientation, sub-factor-base, random forms, form factorization (definite) | Share the sign-independent helpers (orientation `:623`, prime identification `:682`, sub-factor-base `:846`, factorization `:979`, row building `:1039`) by moving them to an internal header; the definite reduction and generator reconstruction (`principal_generator_from_factor_base_row`, `:1064`) stay imaginary-only |
+| `src/class_group/quadratic_form_reduction.cpp:464-474` | `quadratic_form_reduce` rejects a <= 0 or c <= 0 (definite only) | unchanged; the indefinite reduction is new code |
+| `src/order_unit/order_unit.cpp:1228` | `OrderUnitGroupAccess::set_units`, trusted or validated copy | the route publishes epsilon through the trusted path after the Section 6.4 check (or the validated path if Q-U1 picks (A)) |
+| `src/order_unit/validation.cpp:1726`, `:1771-1892` | acceptance inside the refine loop | shared acceptance helper or no-refine option (Section 7.2) |
+| `src/order_unit/compute.cpp:5727-5745` | `publish_certified` with `publish_grh_labels` | the route publishes through the same function |
+| `src/class_group/relation_factor_base_plan.cpp:880-886` | comment on the PARI floor, proven path | unchanged by this spec; the grh route uses the GRH base, not this plan |
+
+Eligibility mirrors the imaginary backend's guard
+(`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`) with the
+signs flipped: degree 2, maximal (conductor one), signature (2, 0), positive
+discriminant that fits the route's integer types, quadratic backend kind,
+positive candidate and relation caps. An order outside these conditions
+keeps today's route. Whether the corpus rows' fields carry
+`NumberFieldBackendKind::quadratic` (set by `set_quadratic_backend`,
+`src/number_field/number_field.cpp:114-118`) or must be detected from a
+monic quadratic polynomial is checked in the implementation task.
+
+## 9. Non-maximal orders
+
+Unchanged. A non-maximal real quadratic order keeps the maximal-to-order
+path: the units of the maximal order, then the non-maximal unit index
+(`compute.cpp:5105-5114`, reference `PicardGroup.jl:24`). On the transaction
+path the policy selector rejects non-maximal orders
+(`class_unit_transaction.cpp:234-239`), so the form route is never offered
+one.
