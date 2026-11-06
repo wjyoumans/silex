@@ -71,3 +71,80 @@ What Silex has today (checked at `38757bf4`):
   exposes that.
 - The paired class/unit transaction is
   `OrderUnitGroup::compute_with_class_group` (`include/silex/order_unit.hpp:178-183`).
+
+## 2. Which families come first, and why
+
+### 2.1 The evidence per family
+
+Silex/PARI geomeans are per-row ratios on the G1 (grh, vs `bnfinit(nf,1)`)
+and G2 (proven, vs `bnfinit`+`bnfcertify`) rows, from
+`notes/reviews/T-1265-run2-research.md` (per-family table). Reference
+ratios are the family function's time over `bnfinit(nf,1)`, busy-machine,
+from `notes/reviews/T-1263-research.md` section (2)+(3).
+
+| family | rows | G1 Silex/`bnfinit` | G2 Silex/proven ref | family reference | reference / `bnfinit` | what the reference omits |
+|---|---|---|---|---|---|---|
+| imaginary quadratic | 13 | 1.09 | 0.45 | `quadclassunit` | 0.12-0.23 (family factor 0.168, T-1265) | nothing judged by G1 (forms, not ideals, as generators; no discrete-log data) |
+| real quadratic | 11 | 1.65 | 1.85 | `quadclassunit` | 0.25-0.46 | the unit ("no unit") |
+| cyclotomic | 37 | 0.715 | 0.32 (29 of 37) | K+ route: `galoissubcyclo`+`bnfinit(K+,1)`+`subcyclohminus` | 0.07-0.29 (factor 0.156, T-1265) | class group structure and generators of K; one unit when Q=2 |
+| cyclotomic_real | 9 | 0.69 (8 of 9) | 0.011 (5 of 9) | none found | - | - |
+| other abelian | 33 | 1.54 | 1.43 | none found | - | - |
+| generic | 81 | 1.38 | 0.90 | `bnfinit` | 1 | - |
+
+Hecke and Magma have no family method faster than PARI for any family
+(`notes/reviews/T-1264-research.md`, table in (2): Magma's binary-form class
+group is the closest at 1.0-4.8x PARI on imaginary quadratic fields, class
+group only). So every family reference is a PARI function.
+
+Implied distance to the family reference (arithmetic on the two cited
+figures, not a measurement): imaginary quadratic about 1.09/0.168 = 6.5x;
+cyclotomic about 0.715/0.156 = 4.6x on G1. T-1265 marks the factors
+themselves as estimates (busy-machine ratios, PARI's 1 ms floor on small
+rows, single-process ordering).
+
+### 2.2 Order
+
+1. **Quadratic fields, real and imaginary as separate routes.** Both have an
+   exact or near-exact family reference that is 2-8x faster than `bnfinit`,
+   PARI's `quadclassunit` (`buch1.c` `Buchquad_i` 969-1161,
+   T-1263 (1)), and both have a sourced Silex lever:
+   - Real quadratic first: it is Silex's worst family against `bnfinit`
+     on both goals (G1 1.65x, G2 1.85x; G1's largest pinned gap,
+     d1000000000009 2.67x, is in it), and its route is already designed
+     and decided (T-1260, T-1292).
+   - Imaginary quadratic second: Silex is near `bnfinit` (1.09x) but about
+     6.5x from `quadclassunit`, and the grh path never reaches the form
+     backend Silex already has for proven requests
+     (`notes/reviews/T-1266-research.md` list 1: grh sets `relations = lll`
+     at `class_unit_transaction.cpp:257-276`; the backend is reached only
+     with `relation_completion_table`, `native_relation_search.cpp:1346-1350`).
+     The gain is unprofiled (T-1266, question 1).
+2. **Cyclotomic fields Q(zeta_n).** Silex already beats `bnfinit` (0.715x
+   G1, 0.32x G2), but the K+ route is faster still (about 4.6x on G1,
+   estimate), and 37 rows is the largest family after generic. The levers
+   are cheaper element operations (Hecke computes conjugates as roots of
+   unity, automorphisms as x -> x^k, torsion directly: `Hecke.jl:306-318`,
+   `Map/automorphisms.jl:29-35`, `TorsionUnits.jl:416-424`, T-1266 list 1),
+   an exact h^- (PARI `pclgp.c` `subcyclohminus` 4081) and the family's
+   cyclotomic units. None has a Silex profile yet.
+3. **Not first:** cyclotomic_real, other abelian and generic have no family
+   function in PARI 2.17, Hecke or Magma (T-1263 (1); T-1264 (2)), so G3 has
+   no family target for them; their reference stays `bnfinit`. Other
+   abelian (1.54x over 33 rows) is a G1 lever and belongs to the G1
+   strategy, not to this spec.
+4. **Norm relations (abelian fields via subfields) are not planned.** The
+   method is sourced (BFHP 2022, Thms 2.11, 2.28, Props 3.7, 4.28;
+   `notes/reviews/T-1267-research.md`), but Hecke's implementation is
+   2-95x slower than Hecke's generic route and than PARI on every timed row,
+   and Silex already leads PARI on the covered large rows (cyc84 49 ms vs
+   PARI 281 ms; real136 435 vs 1962;
+   `notes/reviews/T-1268-research.md` table in 2). It needs about four
+   absent components (Aut(K) subgroups and fixed fields, relative ideal
+   norms, ideal extension, Q[G] relation search; T-1267 "What Silex has").
+   Both surveys recommend deferring (T-1267 question c, T-1268
+   recommendation c); that question is listed in Section 9.
+
+No gain below is a measured Silex speedup: the measured numbers are the
+references' ratios. Each route component therefore starts with a value
+check (Section 7): profile its family rows and state the share of time the
+component replaces, before writing the route.
