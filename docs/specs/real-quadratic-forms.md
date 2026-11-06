@@ -227,6 +227,15 @@ multiplier: the content d of [C] Lemma 5.4.5 at each composition, and the
 denominator d of [JW] p. 325, where the relation generator is gamma/d.
 [C] p. 282 (Important Remark, on the distance ln|psi|) says the same:
 "we must subtract ln(d)".
+The same remark goes on: "It also introduces extra factors when one
+computes the inverse of a form." So if the route uses inverse forms
+(negative exponents in the random relations of Section 5.2, whose ranges
+follow [PARI] under Q-S3), each inverse carries its exact rational factor
+in the multiplier, like the content d of a composition, and its distance
+includes the logarithm of that factor. [C] p. 282 does not state the
+factor; its exact value is an open point for the implementation task
+that introduces inverses, to be derived from the correspondence of
+Section 4.1 and checked in math review.
 
 The distance of a product of steps is the sum of the step distances
 (log|sigma_1| of a product). Because each multiplier is exact and of
@@ -348,9 +357,12 @@ coefficients c_j that expresses it as sum_j c_j d_j:
   below the lower bound of v; then replace (u, v) by (v, |u - q v|),
   negating the coefficient vector of the remainder when u - q v < 0 (its
   sign is decided by its ball, or the remainder is zero by the R_min rule).
+  A remainder ball that contains 0 but whose upper bound is at least R_min
+  is neither: raise the precision, as for the d_j above.
   When the progress test fails, raise the Arb precision (all distances
   are recomputed from the exact multipliers) and restart. A precision cap
-  ends the attempt (failure semantics: Q-U3).
+  ends the attempt: the route declines (failure semantics, Q-U3, decided;
+  Section 12.1).
 - Soundness needs only that q is an integer: u - q v is then again an
   integer multiple of R. q need not be the same for every point of the
   balls. Requiring a ball-uniform round(u/v) would never decide an exact
@@ -386,8 +398,8 @@ epsilon = prod_i gamma_i^(y_i), published as one `FactoredElement`
 (`include/silex/order_unit.hpp:188-191`), with torsion {+1, -1}. The number
 of factors is the number of relations with y_i != 0, at most the relation
 count. `push` takes `slong` exponents; a y_i outside `slong` makes the
-route decline (Q-U3). The sign of N(epsilon) is not tracked separately: the
-exact check of Section 6.4 computes it.
+route decline (Q-U3, decided; Section 12.1). The sign of N(epsilon) is
+not tracked separately: the exact check of Section 6.4 computes it.
 
 A compact representation ([JW] Chapter 12) is not built. It becomes a
 follow-up only if timing (Section 11) shows that the factor count or the
@@ -396,9 +408,11 @@ evaluation in Section 6.4 dominates.
 ### 6.4 Publish-time unit check (decided: check that epsilon is a unit)
 
 Before publication Silex checks exactly that epsilon is a unit of O_K.
-Two exact checks exist or can be built; the choice is Q-U1:
+Two exact checks exist or can be built. Which one is the rule was Q-U1,
+now decided (Section 12.1): (B) is the publish-time check, and (A) stays
+as a test oracle.
 
-- (A) Expand and test. The public, untrusted `set_units` path already does
+- (A) Expand and test (test oracle, not the publish check). The public, untrusted `set_units` path already does
   this: `copy_and_validate_generators`
   (`src/order_unit/order_unit.cpp:566-595`) evaluates each factored
   generator and calls `evaluated_is_order_unit` (`order_unit.cpp:552-559`:
@@ -406,7 +420,7 @@ Two exact checks exist or can be built; the choice is Q-U1:
   of the relation records, but the expanded epsilon has about R / log 2 bits
   (about 260k bits at D = 1000000000009, R about 1.8e5), so its cost grows
   with R.
-- (B) Factored test. Compute v_P(epsilon) = sum_i y_i v_P(gamma_i) for every
+- (B) Factored test (the publish-time check). Compute v_P(epsilon) = sum_i y_i v_P(gamma_i) for every
   prime ideal P in the support of some gamma_i, with v_P(gamma_i) computed
   from the element gamma_i (not read from the stored row), and accept when
   every valuation is zero; then (epsilon) = O_K and epsilon is a unit ([C]
@@ -419,8 +433,10 @@ Two exact checks exist or can be built; the choice is Q-U1:
   v_P'(gamma_i) = -1 leave p out of N(gamma_i). Cost O(relations x primes), independent of R, and still
   independent of the relation rows.
 
-Recommendation: (B) as the publish check, with (A) used in tests as an
-oracle on small-R rows.
+Decision (Q-U1, user): (B), the valuation check computed from the
+multipliers, is the publish-time check; its cost does not grow with the
+regulator. (A), expand and test, stays as a test oracle, used in tests on
+small-R rows.
 
 ## 7. Certification, labels and validation
 
@@ -503,12 +519,12 @@ All paths at `38757bf4`.
 
 | Place | Today | Change |
 |---|---|---|
-| `src/order_unit/class_unit_transaction.cpp:258-281` | grh policy: GRH bound, `norm_bounded` base, `lll` relations, `class_relation` units | For degree 2, rank 1, maximal order: keep the GRH bound and base; select a new relation/unit strategy for the form route (new values in `NativeRelationStrategy` / `NativeUnitStrategy`, `src/order_unit/class_unit_transaction_internal.hpp:54-68`; audit names are Q-L2) |
+| `src/order_unit/class_unit_transaction.cpp:258-281` | grh policy: GRH bound, `norm_bounded` base, `lll` relations, `class_relation` units | For degree 2, rank 1, maximal order: keep the GRH bound and base; select a new relation/unit strategy for the form route (new values in `NativeRelationStrategy` / `NativeUnitStrategy`, `src/order_unit/class_unit_transaction_internal.hpp:54-68`; new audit names, Q-L2, decided, Section 12.1) |
 | `src/order_unit/compute.cpp:6073-6077` | `lll` relations go to `compute_with_relation_class_group_` | The new relation strategy is sent to the same method; no separate dispatch (structure below) |
 | new `src/class_group/maximal_real_quadratic_relation_backend.cpp` | none | Indefinite reduction, rho with multipliers and Arb distances, composition with distance, cycle-walk relation search, kernel and real gcd, epsilon |
 | `src/class_group/maximal_imaginary_quadratic_relation_backend.cpp:574-1062` | prime forms, orientation, sub-factor-base, random forms, form factorization (definite) | Share the helpers (orientation `:623`, prime identification `:682`, sub-factor-base `:846`, factorization `:979`, row building `:1039`) by moving them to an internal header, with omega, its trace and norm passed in as parameters instead of read from `NumberField::quadratic_radicand` (`:694-701`) or a prime's cached residue root (`:630`), and with the D < 0 guard of `quadratic_order_trace_and_norm` (`:135-156`) moved to the imaginary caller (its formulas hold for both signs). The imaginary backend passes the omega it builds today, so its behavior is unchanged. The definite reduction and generator reconstruction (`principal_generator_from_factor_base_row`, `:1064`) stay imaginary-only |
 | `src/class_group/quadratic_form_reduction.cpp:464-474` | `quadratic_form_reduce` rejects a <= 0 or c <= 0 (definite only) | unchanged; the indefinite reduction is new code |
-| `src/order_unit/order_unit.cpp:1228` | `OrderUnitGroupAccess::set_units`, trusted or validated copy | the route publishes epsilon through the trusted path after the Section 6.4 check (or the validated path if Q-U1 picks (A)) |
+| `src/order_unit/order_unit.cpp:1228` | `OrderUnitGroupAccess::set_units`, trusted or validated copy | the route publishes epsilon through the trusted path after the Section 6.4 valuation check (Q-U1, decided: (B)) |
 | `src/order_unit/validation.cpp:1726`, `:1771-1892` | acceptance inside the refine loop | shared acceptance helper or no-refine option (Section 7.2) |
 | `src/order_unit/compute.cpp:5728-5745` | `publish_certified` with `publish_grh_labels` | unchanged; the form route's branches run inside this method and publish through this lambda |
 | `src/class_group/relation_factor_base_plan.cpp:881-887` | comment on the PARI floor, proven path | unchanged by this spec; the grh route uses the GRH base, not this plan |
@@ -661,7 +677,10 @@ reviewer checks.
    `unit_group.validation_recompute.class_relation_units`
    (`validation.cpp:1510`) is not emitted for these orders.
 9. Decline and failure: an ineligible order keeps today's route; a cap
-   exhausted follows the decided failure semantics (Q-U3).
+   exhausted follows the decided failure semantics (Q-U3, Section 12.1):
+   the route declines for an exponent outside `slong`, the real-gcd
+   precision cap or the generator size cap, and fails as today for
+   exhausted candidate or relation caps.
 10. Presets: `default`, `werror`, `asan-ubsan`, `diagnostics`.
 
 ### 11.2 Rows
@@ -713,8 +732,9 @@ so it takes the full comparison of `docs/development/benchmarking.rst`.
    "no unit").
 4. Unit-check and factor-count cost: the Section 6.4 check and the
    `set_units` regulator evaluation get their own profile scopes; their
-   share on d1000000000009 and d100000000000009 decides Q-U1's
-   cost and whether the compact representation follow-up is opened.
+   share on d1000000000009 and d100000000000009 measures the cost of the
+   decided check (Q-U1, Section 12.1) and decides whether the compact
+   representation follow-up is opened.
 
 Expected effect, from the source-reading split of today's cost (Ir, not
 timing): the replaced part is about 67% of summed Ir on the four gate rows,
@@ -728,34 +748,53 @@ claim.
 
 This spec proposes **no change to the `grh` labels**, to
 `class_unit_completeness_basis`, or to `regulator_proof_status`. The
-questions below are the record and rule changes the route cannot avoid or
-must choose.
+questions below were the record and rule changes the route cannot avoid or
+must choose. All four are decided: Q-U1 by the user; Q-L1, Q-L2 and Q-U3 by
+the orchestrator, revisable by the user. Each entry keeps the question and
+records the decision.
 
-- **Q-L1 · Relation record.** The published class relations change for
-  these orders: different count, relations from cycle walks with explicit
-  generators gamma_i instead of LLL-route relations, and a source value for
-  them (`ClassGroupRelationSource::Search` as the imaginary backend uses, or
-  `RandomProduct`; `include/silex/class_group.hpp:146-154`). Changes like
-  these were treated as user-visible before. Accept the new relation set,
-  and which source value?
-- **Q-L2 · Transaction audit names.** The route adds a relation strategy and
-  a unit strategy to the transaction policy
+- **Q-L1 · Relation record (decided).** The published class relations
+  change for these orders: different count, relations from cycle walks
+  with explicit generators gamma_i instead of LLL-route relations, and a
+  source value for them (`ClassGroupRelationSource::Search` as the
+  imaginary backend uses, or `RandomProduct`;
+  `include/silex/class_group.hpp:146-154`). Changes like these were
+  treated as user-visible before.
+  Decision (orchestrator): accept the new relation set for real quadratic
+  maximal orders on the grh route, with source value
+  `ClassGroupRelationSource::Search`, as the imaginary backend uses. The
+  relations are equally valid published relations, the enum value
+  already exists, and the release notes name the change.
+- **Q-L2 · Transaction audit names (decided).** The route adds a relation
+  strategy and a unit strategy to the transaction policy
   (`class_unit_transaction_internal.hpp:54-68`) and new profile scope and
-  event names. Accept new names in the audit and profiling output, or must
-  the route report under today's `lll` / `class_relation` names?
-- **Q-U1 · Publish-time unit check.** Which exact check is the rule:
+  event names.
+  Decision (orchestrator): new relation and unit strategy names and new
+  profile and event names appear in the audit output; they are internal
+  names. The route does not report under today's `lll` /
+  `class_relation` names.
+- **Q-U1 · Publish-time unit check (decided).** The choice was between
   (A) expand epsilon and test that its principal ideal is O_K (existing
-  code, cost grows with R; about 260k bits at D = 1000000000009), or
+  code, cost grows with R; about 260k bits at D = 1000000000009), and
   (B) zero valuations of the factored product, computed from the
-  multipliers (cost independent of R)? Recommended: (B), with (A) as the
-  test oracle.
-- **Q-U3 · Failure semantics.** When the route cannot finish before
-  publication (an exponent outside `slong`, the real-gcd precision cap, or
-  generators above a size cap): (a) decline, and today's route runs the
-  order from scratch (as `SpecializedRelationBackendStatus::unavailable`
-  does for the imaginary backend), or (b) fail the transaction. When the
-  candidate or relation caps are exhausted: fail as today (the imaginary
-  backend's `failed`). Recommended: (a) for the first case, fail for caps.
+  multipliers (cost independent of R).
+  Decision (user): (B). The valuation check computes from the multipliers
+  that every prime valuation of the factored product is zero. Its cost
+  does not grow with the regulator; the math review found it sound once
+  all primes of numerators and denominators are covered (Section 6.4).
+  The expand-and-test check (A) stays as a test oracle.
+- **Q-U3 · Failure semantics (decided).** The choice was, when the route
+  cannot finish before publication (an exponent outside `slong`, the
+  real-gcd precision cap, or generators above a size cap): (a) decline,
+  and today's route runs the order from scratch, or (b) fail the
+  transaction; and, when the candidate or relation caps are exhausted,
+  whether to fail as today.
+  Decision (orchestrator): (a). In the first case the route declines and
+  today's route runs the order from scratch, as
+  `SpecializedRelationBackendStatus::unavailable` does for the imaginary
+  backend. Exhausted candidate or relation caps fail as today (the
+  imaginary backend's `failed`). A rare resource failure thus becomes a
+  correct answer, and the published failure reasons are unchanged.
 
 ### 12.2 Source questions (settled in math review, not by the user)
 
