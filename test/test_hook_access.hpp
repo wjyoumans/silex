@@ -27,6 +27,7 @@
 #include "class_group/relation_saturation_internal.hpp"
 #include "class_group/relation_search_driver_internal.hpp"
 #include "element/element_internal.hpp"
+#include "embedding/embedding_internal.hpp"
 #include "ideal_factorization/ideal_factorization_internal.hpp"
 #include "lat/certified_lll_internal.hpp"
 #include "class_group/relation_factor_base_plan_internal.hpp"
@@ -108,6 +109,14 @@ public:
     static void set_sunit_composition_overflow_at(slong n) noexcept {
         SUnitTestSeams::composition_overflow_countdown_.store(
                 n, std::memory_order_relaxed);
+    }
+
+    // While on, EmbeddingContext::refine isolates the roots of Phi_n by the
+    // generic route instead of the certified zeta_n^k values, so both routes
+    // can be compared on one field.  Set false to restore.
+    static void set_generic_cyclotomic_roots(bool on) noexcept {
+        EmbeddingTestSeams::generic_cyclotomic_roots_.store(
+                on, std::memory_order_relaxed);
     }
 
     // The residue-screen factorization of integral coordinates with exact

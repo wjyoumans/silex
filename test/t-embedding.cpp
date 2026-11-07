@@ -1,4 +1,5 @@
 #include <silex/archimedean.hpp>
+#include <silex/cyclotomic_field.hpp>
 #include <silex/diagnostics.hpp>
 #include <silex/element.hpp>
 #include <silex/embedding.hpp>
@@ -11,6 +12,7 @@
 
 #include "embedding/embedding_internal.hpp"
 #include "factored_element/factor_screen_hash_internal.hpp"
+#include "test_hook_access.hpp"
 #include "test_support.hpp"
 
 #include <flint/acb.h>
@@ -18,6 +20,7 @@
 #include <flint/arb_fmpz_poly.h>
 #include <flint/fmpq.h>
 #include <flint/fmpq_poly.h>
+#include <flint/ulong_extras.h>
 
 #include <cassert>
 #include <cstdint>
@@ -127,6 +130,8 @@ struct RefineProfileCounters {
     slong no_signature = 0;
     slong events = 0;
     slong root_powers_hit = 0;
+    slong cyclotomic_roots = 0;
+    slong cyclotomic_roots_fallback = 0;
 };
 
 void refine_profile_callback(void* user,
@@ -171,6 +176,16 @@ void refine_profile_callback(void* user,
     if (event == silex::ProfileEvent::event &&
         std::strcmp(label, "element.embedding.refine.no_signature") == 0) {
         ++counters->no_signature;
+    }
+    if (event == silex::ProfileEvent::event &&
+        std::strcmp(label, "element.embedding.refine.cyclotomic_roots") == 0) {
+        ++counters->cyclotomic_roots;
+    }
+    if (event == silex::ProfileEvent::event &&
+        std::strcmp(label,
+                    "element.embedding.refine.cyclotomic_roots_fallback") ==
+                0) {
+        ++counters->cyclotomic_roots_fallback;
     }
 }
 
@@ -794,6 +809,9 @@ enum class InitialRoute { same_order, matched_only, full_isolation };
 // A polynomial in x^k for k > 1, such as x^8 + 1, keeps full isolation, which
 // FLINT does on the deflated polynomial.
 int test_initial_isolation_matches_full_isolation() {
+    // Phi_7 and x^8 + 1 = Phi_16 take the cyclotomic roots by default; this
+    // test is about the generic route, so it forces that route on them.
+    silex::detail::TestHookAccess::set_generic_cyclotomic_roots(true);
     const slong precision = 264;
     struct Case {
         silex::NumberField field;
@@ -864,6 +882,155 @@ int test_initial_isolation_matches_full_isolation() {
             }
             assert(matches == 1);
         }
+    }
+    silex::detail::TestHookAccess::set_generic_cyclotomic_roots(false);
+    return 0;
+}
+
+// Each root at index i is an upper root with certified positive imaginary
+// part followed by its exact conjugate (no real places), accurate to
+// `precision`.
+void assert_cyclotomic_root_layout(const silex::EmbeddingContext& embeddings,
+                                   slong precision) {
+    const slong degree = embeddings.degree();
+    assert(embeddings.signature().r1() == 0);
+    for (slong i = 0; i < degree; i += 2) {
+        sflint::Acb upper;
+        sflint::Acb lower;
+        sflint::Acb conjugate;
+        assert(embeddings.get_root(sflint::AcbRef(upper), i));
+        assert(embeddings.get_root(sflint::AcbRef(lower), i + 1));
+        assert(::arb_is_positive(acb_imagref(upper.raw())) != 0);
+        ::acb_conj(conjugate.raw(), upper.raw());
+        assert(::acb_equal(lower.raw(), conjugate.raw()) != 0);
+        assert(::acb_rel_accuracy_bits(upper.raw()) >= precision);
+    }
+}
+
+// On Q(zeta_n), n with degree above two, refine() takes the roots from
+// certified values of zeta_n^k.  Against the generic route on the same field
+// (forced through the test seam), every root and every element embedding
+// overlaps the generic ball at the same index, at the first refine and after
+// a refinement to a higher precision; the refinement keeps each root at its
+// index; each ball holds the exact root zeta_n^k it overlaps; and the
+// layout is upper root then exact conjugate.  The indices cover prime,
+// prime-power, composite and n = 2 mod 4 orders, and polynomials in x^k
+// (Phi_8, Phi_9, Phi_12, ...) that the generic route isolates in full.
+int test_cyclotomic_roots_match_generic() {
+    const ulong indices[] = {5,  7,  8,  9,  10, 12, 14, 15, 16, 18, 20,
+                             21, 24, 25, 27, 30, 32, 36, 37, 41, 64, 84};
+    const slong precisions[] = {20, 64, 300};
+    for (ulong n : indices) {
+        silex::NumberField field =
+                silex::CyclotomicField::by_order(n).field();
+        silex::EmbeddingContext family(field);
+        silex::EmbeddingContext generic(field);
+        const slong degree = family.degree();
+        assert(degree == static_cast<slong>(n_euler_phi(n)));
+
+        // Elements: the generator and 1 + 2x - 3x^2 + x^(d-1) / 5.
+        silex::Element generator(field);
+        assert(generator.gen());
+        silex::Element mixed(field);
+        {
+            sflint::FmpqPoly polynomial;
+            sflint::fmpq_poly_set_coeff_si(polynomial, 0, 1);
+            sflint::fmpq_poly_set_coeff_si(polynomial, 1, 2);
+            sflint::fmpq_poly_set_coeff_si(polynomial, 2, -3);
+            sflint::Fmpq fifth;
+            ::fmpq_set_si(fifth.raw(), 1, 5);
+            ::fmpq_poly_set_coeff_fmpq(polynomial.raw(), degree - 1,
+                                       fifth.raw());
+            assert(mixed.set_fmpq_poly(sflint::FmpqPolyConstRef(polynomial)));
+        }
+
+        sflint::AcbVec previous(degree);
+        for (std::size_t step = 0;
+             step < sizeof(precisions) / sizeof(precisions[0]); ++step) {
+            const slong precision = precisions[step];
+            silex::DiagnosticsContext diagnostics;
+            silex::diagnostics_context_init(diagnostics);
+            RefineProfileCounters counters;
+            silex::diagnostics_set_profiling(
+                    diagnostics, true,
+                    silex::diagnostics_module_bit(
+                            silex::DiagnosticsModule::element),
+                    refine_profile_callback, &counters);
+            assert(family.refine(precision, &diagnostics));
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+            assert(counters.cyclotomic_roots == 1);
+            assert(counters.cyclotomic_roots_fallback == 0);
+            assert(counters.find_roots == 0 && counters.full_roots == 0 &&
+                   counters.initial_roots == 0);
+#endif
+            silex::detail::TestHookAccess::set_generic_cyclotomic_roots(true);
+            assert(generic.refine(precision));
+            silex::detail::TestHookAccess::set_generic_cyclotomic_roots(false);
+
+            assert_cyclotomic_root_layout(family, precision);
+            for (slong i = 0; i < degree; ++i) {
+                sflint::Acb root;
+                sflint::Acb generic_root;
+                assert(family.get_root(sflint::AcbRef(root), i));
+                assert(generic.get_root(sflint::AcbRef(generic_root), i));
+                assert(::acb_overlaps(root.raw(), generic_root.raw()) != 0);
+                if (step > 0) {
+                    assert(::acb_overlaps(root.raw(), previous.data() + i) !=
+                           0);
+                }
+                ::acb_set(previous.data() + i, root.raw());
+                // The ball holds the root zeta_n^k it overlaps: some k
+                // coprime to n has exp(2 pi i k / n) inside it.
+                slong containing = 0;
+                for (ulong k = 1; k < n; ++k) {
+                    if (n_gcd(k, n) != 1) {
+                        continue;
+                    }
+                    sflint::Acb exact;
+                    sflint::Fmpq angle;
+                    ::fmpq_set_si(angle.raw(), static_cast<slong>(2 * k), n);
+                    ::arb_sin_cos_pi_fmpq(acb_imagref(exact.raw()),
+                                          acb_realref(exact.raw()),
+                                          angle.raw(), 2 * precision + 64);
+                    if (::acb_overlaps(root.raw(), exact.raw()) != 0) {
+                        ++containing;
+                    }
+                }
+                assert(containing == 1);
+            }
+            for (const silex::Element* element : {&generator, &mixed}) {
+                sflint::AcbVec values(degree);
+                sflint::AcbVec generic_values(degree);
+                assert(family.evaluate_all(sflint::AcbVecRef(values),
+                                           *element, precision));
+                assert(generic.evaluate_all(
+                        sflint::AcbVecRef(generic_values), *element,
+                        precision));
+                for (slong i = 0; i < degree; ++i) {
+                    assert(::acb_overlaps(values.data() + i,
+                                          generic_values.data() + i) != 0);
+                }
+            }
+        }
+    }
+
+    // Phi_3, Phi_4 and Phi_6 define quadratic fields, which keep the
+    // generic route.
+    for (ulong n : {3UL, 4UL, 6UL}) {
+        silex::NumberField field =
+                silex::CyclotomicField::by_order(n).field();
+        silex::EmbeddingContext embeddings(field);
+        silex::DiagnosticsContext diagnostics;
+        silex::diagnostics_context_init(diagnostics);
+        RefineProfileCounters counters;
+        silex::diagnostics_set_profiling(
+                diagnostics, true,
+                silex::diagnostics_module_bit(
+                        silex::DiagnosticsModule::element),
+                refine_profile_callback, &counters);
+        assert(embeddings.refine(64, &diagnostics));
+        assert(counters.cyclotomic_roots == 0 &&
+               counters.cyclotomic_roots_fallback == 0);
     }
     return 0;
 }
@@ -1410,6 +1577,7 @@ int main() {
     assert(test_refine_from_previous_roots_single_attempt() == 0);
     assert(test_refine_precision_cap() == 0);
     assert(test_initial_isolation_matches_full_isolation() == 0);
+    assert(test_cyclotomic_roots_match_generic() == 0);
     assert(test_initial_isolation_fallback() == 0);
     assert(test_initial_isolation_sort_guard() == 0);
     assert(test_full_isolation_retries_ambiguous_match() == 0);

@@ -3,14 +3,18 @@
 #include <flint/acb.h>
 #include <flint/acb_poly.h>
 #include <flint/arb_fmpz_poly.h>
+#include <flint/fmpq.h>
 #include <flint/fmpq_poly.h>
+#include <flint/ulong_extras.h>
 
 #include <silex/flint/acb_poly.hpp>
 #include <silex/flint/arb_vec.hpp>
+#include <silex/flint/fmpq.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz_poly.hpp>
 
 #include "../factored_element/factor_screen_hash_internal.hpp"
+#include "../number_field/number_field_internal.hpp"
 #include "embedding_internal.hpp"
 
 #include <atomic>
@@ -508,6 +512,86 @@ void isolate_initial_roots(acb_ptr roots,
     arb_fmpz_poly_complex_roots(roots, numerator, 0, precision);
 }
 
+// Roots of Phi_n, n > 2, the defining polynomial of Q(zeta_n), as certified
+// balls: zeta_n^k = cos(2 pi k / n) + i sin(2 pi k / n) for 0 < k < n / 2
+// coprime to n, each followed by its exact conjugate.  The values come from
+// FLINT arb_sin_cos_pi_fmpq, rigorous enclosures, as reference v0.39.19
+// src/Hecke.jl:306-330 (conjugate_data_arb_roots for a cyclotomic field)
+// computes them with sincospi instead of isolating the roots of Phi_n.
+// The working precision starts at `precision` plus refine_guard_bits and
+// doubles up to refine_work_precision_factor times that start, until every
+// ball has relative accuracy at least `precision` and a certified positive
+// imaginary part on each upper root; the upper balls are then pairwise
+// disjoint (roots_are_isolated is checked as for any refinement).  Each ball
+// holds exactly the root zeta_n^k it encloses, so the vector holds every
+// root of Phi_n once in the conjugate-pair layout of the place order, with
+// no real places.  Returns false when `n` is not above 2, `degree` is not
+// phi(n), or the accuracy is not reached within the cap; the caller then
+// takes the generic route.
+bool cyclotomic_roots_in_pair_layout(acb_ptr roots,
+                                     ulong n,
+                                     slong degree,
+                                     slong precision) noexcept {
+    if (n <= 2 || degree <= 0 || precision <= 0 ||
+        static_cast<ulong>(degree) != n_euler_phi(n)) {
+        return false;
+    }
+    const slong start_precision = precision <= COEFF_MAX - refine_guard_bits
+                                          ? precision + refine_guard_bits
+                                          : COEFF_MAX;
+    const slong max_work_precision =
+            start_precision <= COEFF_MAX / refine_work_precision_factor
+                    ? start_precision * refine_work_precision_factor
+                    : COEFF_MAX;
+    flint::Fmpq angle;
+    for (slong work_precision = start_precision;;) {
+        slong position = 0;
+        bool upper_certified = true;
+        for (ulong k = 1; 2 * k < n; ++k) {
+            if (n_gcd(k, n) != 1) {
+                continue;
+            }
+            if (position + 1 >= degree) {
+                return false;
+            }
+            // angle = 2k / n, so sin(pi angle) > 0 for 0 < k < n / 2.
+            fmpq_set_si(angle.raw(), static_cast<slong>(2 * k),
+                        static_cast<ulong>(n));
+            acb_ptr upper = roots + position;
+            arb_sin_cos_pi_fmpq(acb_imagref(upper), acb_realref(upper),
+                                angle.raw(), work_precision);
+            if (arb_is_positive(acb_imagref(upper)) == 0) {
+                upper_certified = false;
+            }
+            acb_conj(roots + position + 1, upper);
+            position += 2;
+        }
+        if (position != degree) {
+            return false;
+        }
+        if (upper_certified && roots_have_accuracy(roots, degree, precision) &&
+            roots_are_isolated(roots, degree)) {
+            return true;
+        }
+        if (work_precision > max_work_precision / 2) {
+            return false;
+        }
+        work_precision *= 2;
+    }
+}
+
+// The index n of the field's defining polynomial Phi_n when the cyclotomic
+// roots above replace root isolation, else 0: fields of the cyclotomic
+// family (degree above two; Phi_3, Phi_4 and Phi_6 define quadratic fields,
+// which keep the generic route).
+ulong cyclotomic_root_index(const NumberField& field) noexcept {
+    if (detail::EmbeddingTestSeams::generic_cyclotomic_roots() ||
+        field.degree() <= 2) {
+        return 0;
+    }
+    return detail::NumberFieldAccess::cyclotomic_index(field);
+}
+
 // Source of EmbeddingLogCache versions.  One counter for every cache keeps a
 // version from being reused by a later cache.
 std::atomic<std::uint64_t> next_log_cache_version{1};
@@ -823,7 +907,33 @@ bool EmbeddingContext::refine(
 
     flint::AcbVec next_roots(degree_);
     bool roots_refined = false;
-    if (roots_are_set_) {
+    // Q(zeta_n): the roots are zeta_n^k from certified sine and cosine
+    // values (cyclotomic_roots_in_pair_layout), put in the stored place
+    // order by overlap with the stored roots, or, for the first roots, in
+    // the order full isolation gives (sort_roots_as_full_isolation, as
+    // isolate_initial_roots sorts its refined roots).  When either step
+    // does not succeed the generic route below runs.
+    const ulong cyclotomic_n = cyclotomic_root_index(parent_);
+    if (cyclotomic_n != 0 && sig_.r1() == 0) {
+        flint::AcbVec scratch(degree_);
+        if (cyclotomic_roots_in_pair_layout(next_roots.data(), cyclotomic_n,
+                                            degree_, precision)) {
+            roots_refined =
+                    roots_are_set_
+                            ? restore_previous_root_order(
+                                      next_roots.data(), roots_.data(),
+                                      scratch.data(), degree_, 0)
+                            : detail::sort_roots_as_full_isolation(
+                                      next_roots.data(), scratch.data(),
+                                      degree_, 0);
+        }
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::element,
+                roots_refined ? "element.embedding.refine.cyclotomic_roots"
+                              : "element.embedding.refine."
+                                "cyclotomic_roots_fallback");
+    }
+    if (!roots_refined && roots_are_set_) {
         SILEX_PROFILE_EVENT(
                 diagnostics, DiagnosticsModule::element,
                 "element.embedding.refine.previous_roots_available");

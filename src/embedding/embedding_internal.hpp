@@ -4,12 +4,33 @@
 #include <flint/fmpq_poly.h>
 #include <flint/fmpz_poly.h>
 
+#include <atomic>
+
 namespace silex {
 
 struct DiagnosticsContext;
 class EmbeddingContext;
 
 namespace detail {
+
+class TestHookAccess;
+
+// Switch that only detail::TestHookAccess (test/test_hook_access.hpp) can
+// set.  Off by default and never set by production code: while it is on,
+// EmbeddingContext::refine isolates the roots of Phi_n generically instead
+// of taking them from certified values of zeta_n^k, so a test can compare
+// both routes on one field.  One relaxed atomic load per refinement that
+// computes roots.
+class EmbeddingTestSeams {
+public:
+    static bool generic_cyclotomic_roots() noexcept {
+        return generic_cyclotomic_roots_.load(std::memory_order_relaxed);
+    }
+
+private:
+    friend class TestHookAccess;
+    inline static std::atomic<bool> generic_cyclotomic_roots_{false};
+};
 
 enum class RootRefinementStatus {
     success,
