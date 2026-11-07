@@ -234,6 +234,22 @@ Changed
   ``x^2 + bx + c`` may become its conjugate (for example ``x^2 + 4``:
   ``-t/2`` before, ``t/2`` now), and stored outputs on such fields change.
   See :doc:`../reference/quadratic_fields`.
+- ``grh`` class/unit requests on maximal real quadratic orders now find their
+  class-group relations by walking cycles of reduced indefinite binary
+  quadratic forms (after PARI's ``buch1.c`` ``real_relations``), instead of
+  the LLL relation search, when the GRH factor base holds enough unramified
+  prime forms for the random products (two, or three when D has more than
+  16 bits); the smallest fields, such as D = 5, 12, 40, 60 and 840, keep the
+  LLL search.  The factor base, its GRH bound and generation record, the
+  units (still from the relation kernel) and the labels are unchanged.  The
+  published class relations change: their number and generators differ, each
+  generator is the exact multiplier of its cycle walk, checked against its
+  exponent row, and their source is ``ClassGroupRelationSource::Search``, as
+  for the imaginary quadratic form backend.  Class group generators and the
+  presentation can differ; the class number, invariants, regulator and labels
+  (``grh``, completeness basis ``belabas_friedman``) agree with GP's
+  ``bnfinit(f, 1)`` on the nine real quadratic rows of the class/unit suite
+  that take the new search (x^2 - 10007 and larger).
 - Proven ``by_polynomial(x^2-x+c)`` imaginary quadratic requests now take
   the form backend instead of the generic route when the backend's compact
   factor base already reaches the generation bound, which holds only for

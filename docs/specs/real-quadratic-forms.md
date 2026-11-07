@@ -694,7 +694,7 @@ The 11 real quadratic rows of the class-unit suite, all run in grh mode
 | real_quadratic_5_proven | x^2 - 5 | 1 | 1.33 |
 | real_quadratic_210_proven | x^2 - 210 | 4 | 1.53 |
 | real_quadratic_10007_grh | x^2 - 10007 | 1 | 2.07 |
-| real_quadratic_31333_grh | x^2 - 31333 | 1 | 2.61 |
+| real_quadratic_31333_grh | x^2 - 31333 | 19 | 2.61 |
 | real_quadratic_100003_grh | x^2 - 100003 | 1 | 2.12 |
 | real_quadratic_disc416012_proven | x^2 + 2x - 104002 | 1 | 1.19 |
 | real_quadratic_d100000001 | x^2 - x - 25000000 | 720 | 1.76 |
