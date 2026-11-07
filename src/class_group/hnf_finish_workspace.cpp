@@ -229,8 +229,10 @@ const flint::FmpzMat* hnf_finish_workspace_kernel(
                                                          context);
         } else if (workspace.finish_kernel_valid) {
             // The finish kernel of this sync is a basis of the same kernel
-            // lattice, accepted on the same exact checks, so the witness
-            // takes its rows instead of a second reduction.
+            // lattice, accepted on the same exact checks of an extension with
+            // a unimodular identity part (the storage invariant in
+            // class_group_storage_internal.hpp), so the witness takes
+            // its rows instead of a second reduction.
             rows = flint::FmpzMat(
                     flint::fmpz_mat_nrows(workspace.finish_kernel),
                     flint::fmpz_mat_ncols(workspace.finish_kernel));

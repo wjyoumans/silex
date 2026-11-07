@@ -162,10 +162,14 @@ Changed
 - The ``proven`` HNF unit witnesses reuse the analytic finish's kernel rows
   when a finish kernel was taken at the same relation count, as at the end of
   the relation search, instead of a second reduction of ``[c*A | I_n]``.  Both
-  are accepted on the same exact kernel checks, so they are bases of the same
-  kernel lattice and the unit generators are equally valid generators of the
-  same unit group.  On the ``proven`` corpus (179 rows compared; six large
-  cyclotomic rows timed out at 180 s on both builds) class groups, labels,
+  are accepted on the same exact kernel checks and the cached extension has a
+  unimodular identity part, so they are bases of the same kernel lattice and
+  the unit generators are equally valid generators of the same unit group.
+  On the ``proven`` corpus (179 rows compared; the six large cyclotomic rows
+  ``cyclotomic_37_phi36``, ``cyclotomic_41_phi40``, ``cyclotomic_51_phi32``,
+  ``cyclotomic_64_phi32``, ``cyclotomic_real_136_deg32`` and
+  ``cyclotomic_real_163_deg81`` timed out at 180 s on both builds and are not
+  covered by these comparisons or instruction counts) class groups, labels,
   failure outcomes and the local primes of the unit and saturation proofs are
   unchanged and every regulator ball overlaps the previous one.  The
   published unit generators change on 10 rows: ``cyclotomic_19_phi18``,
@@ -177,7 +181,7 @@ Changed
   ``simplest_quartic_t10`` ``unit_group.regulator_radius`` changes too (by
   at most 5%).  Callgrind instruction counts: ``simplest_quartic_t10``
   16.7% fewer (557M to 464M), ``cyclotomic_real_41_deg20`` 10.4% fewer,
-  ``pure_x6_minus_2`` 5.9% fewer, and no checked row more.  See "Class
+  ``pure_x6_minus_2`` 5.9% fewer, and no checked row more (19 rows sampled).  See "Class
   groups and order units" in :doc:`../reference/algorithms_and_sources`.
 
 - The proven unit-index scan of ``OrderUnitGroup`` on maximal orders of unit

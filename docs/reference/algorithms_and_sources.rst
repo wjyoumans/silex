@@ -1270,7 +1270,8 @@ specific unit generators are not shown to be route-independent.  When the
 witness extraction runs after a finish kernel of the same sync, as at the
 end of a ``proven`` relation search, it takes the finish rows instead of a
 second reduction from ``[c*A | I_n]``.  They pass the same two exact checks
-on the same exact rank, so they are a basis of the same kernel lattice and
+on the same exact rank, and the cached extension has a unimodular identity
+part (see above), so they are a basis of the same kernel lattice and
 the witnesses composed from them generate the same unit lattice; the unit
 logs combined with those witnesses are taken from the same cached rows.  The
 published unit generators, and the radius of the published regulator ball,
