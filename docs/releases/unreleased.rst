@@ -170,8 +170,11 @@ Changed
   Its discarded first attempt is shorter, and the row falls from 46.3M to
   about 39.8M callgrind instructions (``Ir`` only; no wall-time claim).
   An input whose first attempt would have published after six or seven
-  such extractions now runs the retry and then the minimum-size fallback,
-  as described for the stop below.
+  such extractions now runs the retry and, if that does not publish, the
+  minimum-size fallback, as described for the stop below: the class group,
+  regulator and unit rank are unchanged when either publishes, the
+  generators, units and regulator radius may differ, and if both fail it
+  reports the failure of a transaction without the small-field attempt.
 
 - The proven real-quadratic class-group index test now evaluates L(1, chi)
   at 16 bits first, with the default-precision evaluation (and the doubled

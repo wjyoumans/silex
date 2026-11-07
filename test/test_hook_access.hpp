@@ -447,6 +447,12 @@ public:
         return ComputeTestSeams::grh_small_field_last_unready_extractions_
                 .load(std::memory_order_relaxed);
     }
+    // Sets that count back to -1, so a test reading it after a run sees -1
+    // when the run had no attempt that could stop early.
+    static void reset_grh_small_field_last_unready_extractions() noexcept {
+        ComputeTestSeams::grh_small_field_last_unready_extractions_.store(
+                -1, std::memory_order_relaxed);
+    }
     // While on, a grh refill round that leaves the unit group below full
     // rank keeps the refill target of next_relation_refill_target instead
     // of growing it (stalled_unit_relation_refill_target), so a test written

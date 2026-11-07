@@ -3895,6 +3895,7 @@ int test_grh_small_field_early_stall_margin() {
                 TestHookAccess::grh_small_field_galois_image_retries();
         const unsigned long early_stalls =
                 TestHookAccess::grh_small_field_early_rank_stalls();
+        TestHookAccess::reset_grh_small_field_last_unready_extractions();
         sflint::Fmpz bound;
         slong images = -1;
         if (!grh_class_unit_transaction(bound, images, row.coefficients, 4,
@@ -3908,6 +3909,12 @@ int test_grh_small_field_early_stall_margin() {
         }
         const slong unready =
                 TestHookAccess::grh_small_field_last_unready_extractions();
+        if (unready < 0) {
+            std::cerr << "grh early stall margin: " << row.name
+                      << " had no grh small-field first attempt that could "
+                         "stop early\n";
+            return 1;
+        }
         const unsigned long expected = row.retries ? 1 : 0;
         if (TestHookAccess::grh_small_field_galois_image_retries() !=
                     retries + expected ||
