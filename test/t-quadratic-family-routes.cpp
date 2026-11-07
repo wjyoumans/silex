@@ -457,6 +457,19 @@ void test_grh_form_route_falls_back_to_lll(const ImaginaryCase& row) {
     assert(form.units.torsion_order(sflint::FmpzRef(form_torsion)));
     assert(lll.units.torsion_order(sflint::FmpzRef(lll_torsion)));
     assert(fmpz_equal(form_torsion.raw(), lll_torsion.raw()));
+    // Section 5: the labels, the completeness basis and the unit rank of the
+    // two routes are equal.
+    assert(form.units.free_rank() == lll.units.free_rank());
+    assert(form.class_group.certification_status() ==
+           lll.class_group.certification_status());
+    assert(form.units.certification_status() ==
+           lll.units.certification_status());
+    assert(form.class_group.class_unit_completeness_certification() ==
+           lll.class_group.class_unit_completeness_certification());
+    assert(form.class_group.class_unit_completeness_basis() ==
+           lll.class_group.class_unit_completeness_basis());
+    assert(form.class_group.factor_base_generation_basis() ==
+           lll.class_group.factor_base_generation_basis());
 
     silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
                                                                       true);

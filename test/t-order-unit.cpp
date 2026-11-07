@@ -17327,12 +17327,30 @@ int test_grh_small_field_base_unfloored_through_degree_eight() {
             sflint::FmpzConstRef(small_field.requirement), 15));
     assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(small_field.bound), 10));
 
+    // x^2 + 185 is imaginary quadratic: by default a grh request takes the
+    // form route, whose base is not the LLL small-field base.  The runs
+    // below keep the LLL route (and its small-field attempt) through the
+    // route override.
+    const TransactionRun form_run = run_transaction(
+            quadratic, silex::CertificationMode::grh, 5000, 500);
+    assert(form_run.ok && form_run.audit.final_result_published);
+    // The default route publishes the form base (bound 20 here), not the LLL
+    // small-field bound 10.
+    assert(!sflint::fmpz_equal_si(
+            sflint::FmpzConstRef(
+                    form_run.audit.policy.selected_factor_base_bound),
+            10));
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(true,
+                                                                      false);
     const TransactionRun run = run_transaction(
             quadratic, silex::CertificationMode::grh, 5000, 500);
     silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
     const TransactionRun disabled = run_transaction(
             quadratic, silex::CertificationMode::grh, 5000, 500);
     silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      false);
+    assert(form_run.invariants == run.invariants);
     assert(run.ok && run.audit.final_result_published);
     assert(disabled.ok && disabled.audit.final_result_published);
     assert(sflint::fmpz_equal_si(

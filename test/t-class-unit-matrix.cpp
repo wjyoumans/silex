@@ -1460,12 +1460,42 @@ int test_public_paired_certification_request_validation() {
         std::cerr << "paired GRH computation: options unavailable\n";
         return 1;
     }
+    // The imaginary quadratic form route is the default for grh requests; the
+    // norm-bounded base below is the generic (LLL) route's, so the test keeps
+    // that coverage through the route override, and then checks that the
+    // default route publishes the form base (not the norm-bounded one).
+    {
+        silex::ClassGroupContext default_class_group;
+        silex::OrderUnitGroup default_units;
+        if (!default_units.compute_with_class_group(
+                    default_class_group, grh_setup.maximal_order,
+                    sflint::FmpzConstRef(grh_requested_bound), grh_options,
+                    128) ||
+            default_class_group.factor_base() == nullptr) {
+            std::cerr << "paired GRH default route: computation failed\n";
+            return 1;
+        }
+        sflint::Fmpz default_bound;
+        silex::FactorBase norm_bounded(grh_setup.maximal_order);
+        if (!default_class_group.factor_base_build_bound(
+                    sflint::FmpzRef(default_bound)) ||
+            !norm_bounded.build_prime_ideal_norm_bounded(
+                    sflint::FmpzConstRef(default_bound)) ||
+            norm_bounded.length() <= default_class_group.factor_base()
+                                             ->length()) {
+            std::cerr << "paired GRH default route: expected the form base, "
+                         "smaller than the norm-bounded base\n";
+            return 1;
+        }
+    }
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(true, false);
     silex::ClassGroupContext grh_class_group;
     silex::OrderUnitGroup grh_units;
-    if (!grh_units.compute_with_class_group(
-                grh_class_group, grh_setup.maximal_order,
-                sflint::FmpzConstRef(grh_requested_bound), grh_options,
-                128)) {
+    const bool grh_generic_ok = grh_units.compute_with_class_group(
+            grh_class_group, grh_setup.maximal_order,
+            sflint::FmpzConstRef(grh_requested_bound), grh_options, 128);
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false, false);
+    if (!grh_generic_ok) {
         std::cerr << "paired GRH computation: computation failed\n";
         return 1;
     }
