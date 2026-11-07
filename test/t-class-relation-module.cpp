@@ -309,18 +309,18 @@ int test_classical_route_matches_hnf_inside_guard() {
         return 1;
     }
 
-    sflint::FmpzMat edge(200, 96);
+    sflint::FmpzMat edge(200, 128);
     set_entry(edge, 0, 0, 63);
-    set_entry(edge, 199, 95, -63);
+    set_entry(edge, 199, 127, -63);
     if (!silex::detail::class_relation_hnf_uses_classical(edge)) {
         return 1;
     }
-    set_entry(edge, 199, 95, -64);
+    set_entry(edge, 199, 127, -64);
     if (silex::detail::class_relation_hnf_uses_classical(edge)) {
         return 1;
     }
-    const sflint::FmpzMat too_many_rows(201, 96);
-    const sflint::FmpzMat too_many_columns(200, 97);
+    const sflint::FmpzMat too_many_rows(201, 128);
+    const sflint::FmpzMat too_many_columns(200, 129);
     return silex::detail::class_relation_hnf_uses_classical(too_many_rows) ||
                            silex::detail::class_relation_hnf_uses_classical(
                                    too_many_columns)

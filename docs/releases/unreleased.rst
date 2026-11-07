@@ -326,7 +326,7 @@ Changed
 
 - The class relation module's first checkpoint (no retained HNF) takes
   FLINT's classical HNF (``fmpz_mat_hnf_classical``) instead of
-  ``fmpz_mat_hnf`` when the relation matrix has at most 200 rows, at most 96
+  ``fmpz_mat_hnf`` when the relation matrix has at most 200 rows, at most 128
   columns and entries of at most 6 bits, the range measured on the class/unit
   corpora; the HNF is unique, so the result is unchanged.  ``proven``
   transaction callgrind Ir drops by 15.13% on
@@ -336,7 +336,15 @@ Changed
   ``imaginary_quadratic_d100000000000319`` it rises by 0.39%, in libc
   allocation, though the HNF itself is cheaper.  ``grh`` totals over 184
   corpus rows are unchanged, from -2.08% to +0.02% per row.  Outputs with
-  timing keys removed are identical on all 213 rows.
+  timing keys removed are identical on all 213 rows.  The column limit
+  was first 96; it was raised to 128 because the real quadratic form
+  relation search builds its first checkpoint from all its relations at
+  once, and on ``real_quadratic_d100000000000009`` (``grh``) that matrix is
+  121 x 97.  Whole-process callgrind Ir of that row drops from 559.1M to
+  161.9M.  The only other ``grh`` corpus row the new limit admits,
+  ``cyclotomic_37_phi36`` (a 2 x 109 matrix), rises by under 900 instructions
+  (+0.00003%), from resolving the newly called FLINT symbol; the HNF costs
+  the same.  No ``proven`` corpus matrix has more than 96 columns.
 
 - A ``grh`` class/unit transaction on a maximal order of degree two to
   eight first runs on PARI's base (PARI 2.17.3 ``buch2.c:Buchall_param``,
