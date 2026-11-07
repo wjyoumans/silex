@@ -353,6 +353,15 @@ bool order_t2_minimum_regulator_lower_bound(flint::ArbRef out,
                                             const Order& order,
                                             flint::FmpzConstRef torsion_order,
                                             slong precision) noexcept;
+
+// regulator_lower_bound_t2_minimum at B = the last radius of the
+// order_t2_unit_minimum_bound schedule (at least 60 n), with no
+// enumeration: not a bound on Reg(O), only the most that bound can give
+// up to rounding (m(n, B) is non-decreasing in B).  Lets a caller skip the
+// enumeration when it cannot improve a bound already in hand.
+bool order_t2_minimum_regulator_ceiling(flint::ArbRef out,
+                                        const Order& order,
+                                        slong precision) noexcept;
 bool compact_places(slong& places, EmbeddingContext& embeddings) noexcept;
 // Row i is the product-mode log embedding of generators[i] at `precision`.
 // A non-null `memo` (see FactoredLogMemo) only reuses rows a fresh call

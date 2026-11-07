@@ -3632,12 +3632,68 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
     flint::Fmpz index_bound;
     flint::Fmpz ell;
     flint::fmpz_set_ui(flint::FmpzRef(ell), 2);
+    // The REG-t2min-regulator-bound lower bound on Reg(O) (see
+    // order_t2_minimum_regulator_lower_bound), computed once, the first
+    // time the regulator index bound exceeds one, and used beside it: the
+    // order is fixed here, and the bound depends only on the order.  It is
+    // skipped when even its largest radius could not lower that index
+    // bound.  Index bounds from both lower bounds are valid, so the scan
+    // takes the smaller.
+    bool t2_minimum_tried = false;
+    bool have_t2_minimum = false;
+    flint::Arb t2_minimum_lower;
 
     for (;;) {
         if (!working.regulator_index_bound(flint::FmpzRef(index_bound),
                                            precision) ||
             flint::fmpz_sgn(flint::FmpzConstRef(index_bound)) <= 0) {
             return publish(working, ProofState::unavailable, any_changed);
+        }
+        if (rank > 0 && !t2_minimum_tried &&
+            !flint::fmpz_is_one(flint::FmpzConstRef(index_bound))) {
+            t2_minimum_tried = true;
+            SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::unit_group,
+                                "unit_group.prove_index_bound.t2_minimum");
+            flint::Arb ceiling;
+            flint::Fmpz ceiling_index;
+            flint::Fmpz torsion;
+            // A ceiling above R_G (the quotient fails below one) can
+            // only mean the bound may help.
+            const bool may_lower =
+                    detail::order_t2_minimum_regulator_ceiling(
+                            flint::ArbRef(ceiling), *order, precision) &&
+                    (!detail::unit_index_bound_from_regulator_quotient(
+                             flint::FmpzRef(ceiling_index),
+                             flint::ArbConstRef(working.regulator_),
+                             flint::ArbConstRef(ceiling), precision) ||
+                     fmpz_cmp(ceiling_index.raw(), index_bound.raw()) < 0);
+            have_t2_minimum =
+                    may_lower &&
+                    working.torsion_order(flint::FmpzRef(torsion)) &&
+                    detail::order_t2_minimum_regulator_lower_bound(
+                            flint::ArbRef(t2_minimum_lower), *order,
+                            flint::FmpzConstRef(torsion), precision);
+            if (have_t2_minimum) {
+                SILEX_PROFILE_EVENT(
+                        diagnostics_, DiagnosticsModule::unit_group,
+                        "unit_group.prove_index_bound.t2_minimum_bound");
+            }
+        }
+        if (have_t2_minimum) {
+            // R_G / Reg(O) >= 1 and Reg(O) >= t2_minimum_lower, so a failed
+            // quotient (an upper endpoint below one) fails closed, as the
+            // regulator index bound does.
+            flint::Fmpz t2_index_bound;
+            if (!detail::unit_index_bound_from_regulator_quotient(
+                        flint::FmpzRef(t2_index_bound),
+                        flint::ArbConstRef(working.regulator_),
+                        flint::ArbConstRef(t2_minimum_lower), precision)) {
+                return publish(working, ProofState::unavailable, any_changed);
+            }
+            if (fmpz_cmp(t2_index_bound.raw(), index_bound.raw()) < 0) {
+                flint::fmpz_set(flint::FmpzRef(index_bound),
+                                flint::FmpzConstRef(t2_index_bound));
+            }
         }
 #if defined(SILEX_ENABLE_LOGGING) && SILEX_ENABLE_LOGGING
         log_unit_proof_index_bound(

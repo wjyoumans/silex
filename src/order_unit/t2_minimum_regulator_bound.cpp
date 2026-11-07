@@ -372,4 +372,33 @@ bool order_t2_minimum_regulator_lower_bound(flint::ArbRef out,
             flint::FmpqConstRef(bound.raw()), precision);
 }
 
+bool order_t2_minimum_regulator_ceiling(flint::ArbRef out,
+                                        const Order& order,
+                                        slong precision) noexcept {
+    if (!order.is_defined() || order.parent() == nullptr) {
+        return false;
+    }
+    Signature signature;
+    if (!signature.compute(*order.parent())) {
+        return false;
+    }
+    const slong n = signature.degree();
+    if (signature.r1() + signature.r2() < 2) {
+        return false;
+    }
+    // The last radius of the order_t2_unit_minimum_bound schedule.
+    flint::Fmpq radius;
+    flint::Fmpq ratio;
+    flint::Fmpq last;
+    fmpq_set_si(radius.raw(), n, 1);
+    fmpq_set_si(ratio.raw(), kT2RadiusNumerator, kT2RadiusDenominator);
+    fmpq_set_si(last.raw(), n * kT2RadiusMaxFactor, 1);
+    do {
+        fmpq_mul(radius.raw(), radius.raw(), ratio.raw());
+    } while (fmpq_cmp(radius.raw(), last.raw()) < 0);
+    return regulator_lower_bound_t2_minimum(
+            out, signature.r1(), signature.r2(),
+            flint::FmpqConstRef(radius.raw()), precision);
+}
+
 }  // namespace silex::detail
