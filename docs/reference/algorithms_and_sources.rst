@@ -4462,3 +4462,12 @@ identifiers, tests, fixtures, examples, native benchmarks, tools, diagnostics,
 protocol fields, and build labels.  Cross-engine corpora and campaign
 orchestrators are not part of the Silex source tree.  See
 :doc:`../development/source_fidelity` for the contributor-facing procedure.
+
+Cyclotomic embedding roots
+--------------------------
+
+The complex roots of ``Phi_n`` for the embeddings of ``Q(zeta_n)`` are computed
+as ``cos(2 pi k / n) + i sin(2 pi k / n)`` with FLINT ``arb_sin_cos_pi_fmpq``
+(rigorous enclosures) instead of isolating the roots of ``Phi_n``, as Hecke
+v0.39.19 ``src/Hecke.jl`` lines 306-330 (``conjugate_data_arb_roots`` for a
+cyclotomic field) computes them with ``sincospi``.

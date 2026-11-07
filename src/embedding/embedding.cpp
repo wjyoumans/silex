@@ -515,9 +515,9 @@ void isolate_initial_roots(acb_ptr roots,
 // Roots of Phi_n, n > 2, the defining polynomial of Q(zeta_n), as certified
 // balls: zeta_n^k = cos(2 pi k / n) + i sin(2 pi k / n) for 0 < k < n / 2
 // coprime to n, each followed by its exact conjugate.  The values come from
-// FLINT arb_sin_cos_pi_fmpq, rigorous enclosures, as reference v0.39.19
-// src/Hecke.jl:306-330 (conjugate_data_arb_roots for a cyclotomic field)
-// computes them with sincospi instead of isolating the roots of Phi_n.
+// FLINT arb_sin_cos_pi_fmpq (rigorous enclosures), computed with sincospi
+// instead of isolating the roots of Phi_n; source anchor in
+// docs/reference/algorithms_and_sources.rst.
 // The working precision starts at `precision` plus refine_guard_bits and
 // doubles up to refine_work_precision_factor times that start, until every
 // ball has relative accuracy at least `precision` and a certified positive
