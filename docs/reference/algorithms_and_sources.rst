@@ -1233,8 +1233,8 @@ witnesses composed from them are equally valid generators of the same unit
 lattice.  The finish's unit count and regulator do not depend on the basis;
 only the precision the finish needs can (its pivot choice, residual test and
 precision escalation depend on the basis), never its values or labels.
-Without a finish workspace the finish rows are the witness rows.
-The finish's logs are never combined with the witness rows.  The rank
+Without a finish workspace the finish rows are the witness rows, and the
+finish's logs are never combined with the witness rows.  The rank
 passed in must be the exact rank of ``A``; the full-lattice claim depends on
 it.  The finish checks that the relation rank it passes equals
 ``fmpz_mat_rank`` of ``A``, the number of nonzero rows of its HNF.  The
@@ -1246,8 +1246,9 @@ otherwise; a sync that appends none keeps the rank checked by the earlier
 sync.  The workspace's finish kernel does not repeat the check: it runs
 only after a sync on the same context, and the stored relations are
 append-only, with the workspace cleared when they are.  It takes its unit
-rows from the bases above (the witness rows for the witness extraction, the
-finish variant for the analytic finish), computed at most once per sync,
+rows from the bases above (the finish variant for the analytic finish; for
+the witness extraction the witness rows, or the finish rows of the same sync
+when its finish kernel was taken first), computed at most once per sync,
 never from the zero-row part of an HNF transform, which is an exact but
 unreduced kernel basis whose entries can have tens of thousands of bits and
 which no finish precision can use.  For
@@ -1265,8 +1266,18 @@ depending on the relation counts at which earlier finish checks ran; as
 above, only the precision the finish needs can depend on that basis.  The class
 group, the regulator, and the unit lattice do not depend on the
 route; later LLL reductions start from the basis they receive, so the
-specific unit generators are not shown to be route-independent.  On the
-tested proven corpus rows the published outputs were identical.
+specific unit generators are not shown to be route-independent.  When the
+witness extraction runs after a finish kernel of the same sync, as at the
+end of a ``proven`` relation search, it takes the finish rows instead of a
+second reduction from ``[c*A | I_n]``.  They pass the same two exact checks
+on the same exact rank, so they are a basis of the same kernel lattice and
+the witnesses composed from them generate the same unit lattice; the unit
+logs combined with those witnesses are taken from the same cached rows.  The
+published unit generators, and the radius of the published regulator ball,
+can then differ from those of the reduction from scratch, while the class
+group and the labels do not and the regulator balls overlap (on the
+``proven`` corpus, 10 of 179 compared rows publish different unit
+generators).
 
 In ``proven`` computations on fields of positive unit rank, the finish first
 tries a check on a subset of the relations.  The full check takes the kernel

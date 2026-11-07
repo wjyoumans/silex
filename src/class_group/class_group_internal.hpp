@@ -573,8 +573,12 @@ bool sync_hnf_finish_workspace(
         HnfFinishWorkspace& workspace,
         const ClassGroupContext& context) noexcept;
 // The workspace's kernel rows of the processed relations, computed at most
-// once per sync: hnf_unit_witness_coefficients when `finish` is not set.
-// When it is set, relation_kernel_phase_rows (the double-precision phase
+// once per sync.  When `finish` is not set (the witness rows): a copy of the
+// finish rows when a finish kernel was already taken at this sync, and
+// otherwise hnf_unit_witness_coefficients; once taken, they are kept until
+// the next sync that changes the relations, so the witness logs and the
+// witness extraction of one sync use the same rows.  When `finish` is set,
+// relation_kernel_phase_rows (the double-precision phase
 // with its two exact checks), started from the reduced extension the
 // workspace kept from its previous finish kernel and extended by the
 // appended relations (a unimodular image of [c * relations | I_n]); when
@@ -768,10 +772,12 @@ bool finish_relation_kernel_basis(flint::FmpzMat& out,
 // The unit-row coefficients of the HNF unit witnesses:
 // finish_relation_kernel_basis of the context's stored relations, after
 // checking that fmpz_mat_rank of those relations is the context's relation
-// rank.  hnf_unit_log_matrix takes its rows from this function for
-// HnfUnitLogKernel::witness, so the unit logs that are combined with the
-// unit witnesses use the same rows.  The rows are a deterministic function
-// of the stored relations.
+// rank.  Without a finish workspace, hnf_unit_log_matrix takes its rows
+// from this function for HnfUnitLogKernel::witness, so the unit logs that
+// are combined with the unit witnesses use the same rows.  The rows are a
+// deterministic function of the stored relations.  With a workspace the
+// witness rows can instead be the workspace's finish rows of the same sync
+// (hnf_finish_workspace_kernel), another basis of the same kernel lattice.
 bool hnf_unit_witness_coefficients(flint::FmpzMat& out,
                                         const ClassGroupContext& context)
         noexcept;
@@ -780,8 +786,9 @@ bool hnf_unit_witness_coefficients(flint::FmpzMat& out,
 // finish workspace the finish rows can be another basis of the same kernel
 // lattice (hnf_finish_workspace_kernel), and then only the precision the
 // finish needs can differ (its pivot choice, residual test and precision
-// escalation depend on the basis), never its values or labels.  Never
-// composed with witnesses.
+// escalation depend on the basis), never its values or labels.  The rows
+// of this function are never composed with witnesses; a workspace's finish
+// rows can be, as its witness rows (hnf_finish_workspace_kernel).
 bool hnf_unit_finish_coefficients(flint::FmpzMat& out,
                                   const ClassGroupContext& context) noexcept;
 bool hnf_unit_witnesses(std::vector<FactoredElement>& out,

@@ -402,8 +402,10 @@ struct HnfFinishWorkspace {
     flint::ArbMat relation_logs{0, 0};
     flint::ArbMat unit_logs{0, 0};
     // Kernel rows of the processed relations, kept until the next sync
-    // changes the relations: hnf_unit_finish_coefficients for the analytic
-    // finish and hnf_unit_witness_coefficients for the witness extraction.
+    // changes the relations: the finish rows for the analytic finish, and
+    // for the witness extraction a copy of the finish rows when the finish
+    // kernel of the sync came first, hnf_unit_witness_coefficients otherwise
+    // (see hnf_finish_workspace_kernel).
     // unit_logs holds the logs of the finish rows when
     // unit_logs_finish_kernel is set and of the witness rows otherwise.
     flint::FmpzMat finish_kernel{0, 0};

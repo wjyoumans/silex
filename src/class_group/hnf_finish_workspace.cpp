@@ -223,10 +223,24 @@ const flint::FmpzMat* hnf_finish_workspace_kernel(
                          : workspace.witness_kernel_valid;
     if (!valid) {
         flint::FmpzMat rows(0, 0);
-        const bool have_rows =
-                finish ? hnf_finish_workspace_finish_rows(rows, workspace,
-                                                          context)
-                       : hnf_unit_witness_coefficients(rows, context);
+        bool have_rows = false;
+        if (finish) {
+            have_rows = hnf_finish_workspace_finish_rows(rows, workspace,
+                                                         context);
+        } else if (workspace.finish_kernel_valid) {
+            // The finish kernel of this sync is a basis of the same kernel
+            // lattice, accepted on the same exact checks, so the witness
+            // takes its rows instead of a second reduction.
+            rows = flint::FmpzMat(
+                    flint::fmpz_mat_nrows(workspace.finish_kernel),
+                    flint::fmpz_mat_ncols(workspace.finish_kernel));
+            flint::fmpz_mat_set(
+                    flint::FmpzMatRef(rows),
+                    flint::FmpzMatConstRef(workspace.finish_kernel));
+            have_rows = true;
+        } else {
+            have_rows = hnf_unit_witness_coefficients(rows, context);
+        }
         if (!have_rows ||
             flint::fmpz_mat_nrows(rows) !=
                     workspace.processed_relation_count -

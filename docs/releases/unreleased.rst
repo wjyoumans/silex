@@ -159,6 +159,27 @@ Added
 Changed
 -------
 
+- The ``proven`` HNF unit witnesses reuse the analytic finish's kernel rows
+  when a finish kernel was taken at the same relation count, as at the end of
+  the relation search, instead of a second reduction of ``[c*A | I_n]``.  Both
+  are accepted on the same exact kernel checks, so they are bases of the same
+  kernel lattice and the unit generators are equally valid generators of the
+  same unit group.  On the ``proven`` corpus (179 rows compared; six large
+  cyclotomic rows timed out at 180 s on both builds) class groups, labels,
+  failure outcomes and the local primes of the unit and saturation proofs are
+  unchanged and every regulator ball overlaps the previous one.  The
+  published unit generators change on 10 rows: ``cyclotomic_19_phi18``,
+  ``cyclotomic_23_phi22``, ``cyclotomic_real_41_deg20``, ``pure_x10_plus_5``,
+  ``pure_x7_minus_2``, ``random_d6_h4_s11_proven``,
+  ``random_d7_h4_s55_proven``, ``random_d9_h2_s8_proven``,
+  ``random_d9_h4_s8_proven`` and ``simplest_quartic_t10``; on
+  ``cyclotomic_19_phi18``, ``cyclotomic_real_41_deg20`` and
+  ``simplest_quartic_t10`` ``unit_group.regulator_radius`` changes too (by
+  at most 5%).  Callgrind instruction counts: ``simplest_quartic_t10``
+  16.7% fewer (557M to 464M), ``cyclotomic_real_41_deg20`` 10.4% fewer,
+  ``pure_x6_minus_2`` 5.9% fewer, and no checked row more.  See "Class
+  groups and order units" in :doc:`../reference/algorithms_and_sources`.
+
 - The proven unit-index scan of ``OrderUnitGroup`` on maximal orders of unit
   rank at least one now also bounds the index with a regulator lower bound
   from the minimum of the trace form ``T2`` over the non-torsion units

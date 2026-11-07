@@ -94,10 +94,13 @@ bool hnf_finish_workspace_unit_log_matrix(
     }
 
     // The unit rows are the workspace's kernel rows of `kernel_rows`'s kind
-    // (see hnf_finish_workspace_kernel).  The witness rows are the ones
-    // computed without a workspace; the finish rows are a basis of the same
-    // kernel lattice that can differ from them, since the workspace extends
-    // the reduction of an earlier finish kernel.
+    // (see hnf_finish_workspace_kernel).  The finish rows are a basis of the
+    // kernel lattice that can differ from the rows computed without a
+    // workspace, since the workspace extends the reduction of an earlier
+    // finish kernel.  The witness rows are the finish rows when the finish
+    // kernel of this sync came first, and the rows computed without a
+    // workspace otherwise; the witness extraction reads the same cached
+    // rows (hnf_finish_workspace_witness_coefficients).
     const bool finish_kernel = kernel_rows == HnfUnitLogKernel::finish;
     if (workspace.unit_logs_valid &&
         workspace.unit_logs_finish_kernel != finish_kernel) {

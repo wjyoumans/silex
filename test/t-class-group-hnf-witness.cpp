@@ -967,6 +967,93 @@ int test_finish_workspace_kernel_extends_cached_reduction() {
     return 0;
 }
 
+// The witness rows of a sync at which the finish kernel was already taken
+// are the finish kernel's rows, here the extension of a cached reduction,
+// which differ from the reduction from scratch but span the same kernel
+// lattice.  A witness taken before any finish kernel of its sync is the
+// reduction from scratch, and a later finish kernel of that sync leaves it
+// unchanged.
+int test_finish_workspace_witness_reuses_finish_kernel() {
+    silex::NumberField field = degree_one_field();
+    silex::Order order = silex::test::equation_order(field);
+    silex::ClassGroupContext context(order);
+    sflint::Fmpz bound;
+    sflint::fmpz_set_si(sflint::FmpzRef(bound), 3);
+    assert(context.build_factor_base(sflint::FmpzConstRef(bound)));
+    auto* workspace = silex::detail::class_group_finish_workspace(context);
+    assert(workspace != nullptr);
+
+    for (const slong value : {24, 256, 32, 12}) {
+        append_kept_integer_relation(context, field, value);
+    }
+    assert(silex::detail::sync_hnf_finish_workspace(*workspace, context));
+    assert(silex::detail::hnf_finish_workspace_kernel(*workspace, context,
+                                                      true) != nullptr);
+    for (const slong value : {9, 96, 8}) {
+        append_kept_integer_relation(context, field, value);
+    }
+    assert(silex::detail::sync_hnf_finish_workspace(*workspace, context));
+    const sflint::FmpzMat* const finish =
+            silex::detail::hnf_finish_workspace_kernel(*workspace, context,
+                                                       true);
+    assert(finish != nullptr);
+    const sflint::FmpzMat finish_rows = copy_fmpz_mat(*finish);
+    sflint::FmpzMat scratch(0, 0);
+    assert(silex::detail::hnf_unit_witness_coefficients(scratch, context));
+    assert(!same_fmpz_mat(finish_rows, scratch));
+
+    sflint::FmpzMat witness(0, 0);
+    assert(silex::detail::hnf_finish_workspace_witness_coefficients(
+            witness, *workspace, context));
+    assert(workspace->witness_kernel_valid);
+    assert(same_fmpz_mat(witness, finish_rows));
+    assert(same_fmpz_mat(workspace->witness_kernel, finish_rows));
+    assert_same_row_lattice(witness, scratch);
+    assert_finish_workspace_exact(context, *workspace);
+
+    // The unit logs of the witness rows are the logs of the finish rows.
+    {
+        const slong precision = 128;
+        silex::EmbeddingContext embeddings(field);
+        assert(embeddings.refine(precision));
+        const slong units = sflint::fmpz_mat_nrows(finish_rows);
+        sflint::ArbMat finish_logs(units, 1);
+        assert(silex::detail::hnf_unit_log_matrix(
+                finish_logs, context, embeddings, workspace, precision,
+                silex::detail::HnfUnitLogKernel::finish));
+        sflint::ArbMat witness_logs(units, 1);
+        assert(silex::detail::hnf_unit_log_matrix(
+                witness_logs, context, embeddings, workspace, precision,
+                silex::detail::HnfUnitLogKernel::witness));
+        for (slong unit = 0; unit < units; ++unit) {
+            assert(::arb_equal(arb_mat_entry(finish_logs.raw(), unit, 0),
+                               arb_mat_entry(witness_logs.raw(), unit, 0)) !=
+                   0);
+        }
+    }
+
+    // No finish kernel yet at this sync: the witness is the reduction from
+    // scratch, and the finish kernel taken next does not replace it.
+    append_kept_integer_relation(context, field, 27);
+    assert(silex::detail::sync_hnf_finish_workspace(*workspace, context));
+    assert(!workspace->finish_kernel_valid);
+    assert(silex::detail::hnf_finish_workspace_witness_coefficients(
+            witness, *workspace, context));
+    assert(silex::detail::hnf_unit_witness_coefficients(scratch, context));
+    assert(same_fmpz_mat(witness, scratch));
+    const sflint::FmpzMat* const extended =
+            silex::detail::hnf_finish_workspace_kernel(*workspace, context,
+                                                       true);
+    assert(extended != nullptr);
+    assert(!same_fmpz_mat(*extended, scratch));
+    assert(same_fmpz_mat(workspace->witness_kernel, scratch));
+    sflint::FmpzMat again(0, 0);
+    assert(silex::detail::hnf_finish_workspace_witness_coefficients(
+            again, *workspace, context));
+    assert(same_fmpz_mat(again, scratch));
+    return 0;
+}
+
 // The final fallback (here: an empty finish kernel) keeps no extension.
 // n - rank never decreases as relations are appended, so an empty kernel
 // never follows a kept extension through the API; the test plants one.
@@ -1006,7 +1093,9 @@ int test_finish_workspace_empty_kernel_drops_extension() {
 // reaches it.  With the phase forced to fail, the finish kernel runs it
 // three times (the extended attempt, the attempt from scratch and the
 // finish_relation_kernel_basis fallback), keeps no extension and returns
-// fmpz_lll's rows; the witness kernel runs it once and returns them too.
+// fmpz_lll's rows; the witness kernel of the same sync takes those rows
+// without running it.  A witness kernel taken before the finish kernel of
+// its sync runs it once and returns fmpz_lll's rows too.
 int test_finish_workspace_phase_seam() {
     using silex::detail::FinishKernelTestFailure;
     using silex::detail::TestHookAccess;
@@ -1056,11 +1145,32 @@ int test_finish_workspace_phase_seam() {
     assert(finish != nullptr && witness != nullptr);
     assert(injected_finish == injected_before + 3);
     assert(TestHookAccess::finish_kernel_failures_injected() ==
-           injected_finish + 1);
+           injected_finish);
     assert(same_fmpz_mat(*finish, expected));
     assert(same_fmpz_mat(*witness, expected));
     assert(!workspace->finish_extension_valid);
     assert(workspace->finish_extension_relation_count == 0);
+
+    append_kept_integer_relation(context, field, 27);
+    assert(silex::detail::sync_hnf_finish_workspace(*workspace, context));
+    const sflint::FmpzMat appended = context_relations(context);
+    sflint::FmpzMat appended_expected(0, 0);
+    assert(silex::detail::relation_kernel_basis(
+            appended_expected, &route, sflint::FmpzMatConstRef(appended),
+            context.relation_rank()));
+    assert(route == silex::detail::RelationKernelBasisRoute::lll_extended);
+    const slong injected_witness_before =
+            TestHookAccess::finish_kernel_failures_injected();
+    TestHookAccess::set_finish_kernel_failure(
+            FinishKernelTestFailure::first_phase);
+    const sflint::FmpzMat* const first_witness =
+            silex::detail::hnf_finish_workspace_kernel(*workspace, context,
+                                                       false);
+    TestHookAccess::set_finish_kernel_failure(FinishKernelTestFailure::none);
+    assert(first_witness != nullptr);
+    assert(TestHookAccess::finish_kernel_failures_injected() ==
+           injected_witness_before + 1);
+    assert(same_fmpz_mat(*first_witness, appended_expected));
     return 0;
 }
 
@@ -3231,6 +3341,7 @@ int main() {
     assert(test_finish_workspace_requires_factor_base() == 0);
     assert(test_finish_workspace_sync_rank_mismatch() == 0);
     assert(test_finish_workspace_kernel_extends_cached_reduction() == 0);
+    assert(test_finish_workspace_witness_reuses_finish_kernel() == 0);
     assert(test_finish_workspace_empty_kernel_drops_extension() == 0);
     assert(test_finish_workspace_phase_seam() == 0);
     assert(test_saturation_kernel_relation_base_check() == 0);

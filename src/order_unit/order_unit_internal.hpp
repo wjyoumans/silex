@@ -1120,8 +1120,9 @@ bool hnf_regulator_multiple_from_basis(
 // workspace (a workspace caches the same rows per sync; it keeps
 // no HNF transform).
 enum class HnfUnitLogKernel : unsigned char {
-    // hnf_unit_witness_coefficients: the rows the unit witnesses are
-    // composed from, for logs that are combined with those witnesses.
+    // The rows the unit witnesses are composed from, for logs that are
+    // combined with those witnesses: hnf_unit_witness_coefficients without
+    // a workspace, the workspace's witness rows with one.
     witness,
     // hnf_unit_finish_coefficients: the analytic finish's unit count and
     // regulator product only, which do not depend on the kernel basis.
