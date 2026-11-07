@@ -146,17 +146,24 @@ struct CyclotomicGaloisImages {
 
 // Sets `n` to the index of the cyclotomic polynomial equal to the defining
 // polynomial of `field`, or to 0 when the defining polynomial is not exactly
-// some Phi_n.  The comparison is exact (FLINT fmpz_poly_is_cyclotomic, then
-// equality with fmpz_poly_cyclotomic(n)).  Fails only on an undefined field.
+// some Phi_n.  Reads the index the field recorded at construction
+// (NumberFieldAccess::cyclotomic_index: exact, by FLINT
+// fmpz_poly_is_cyclotomic on a monic integral defining polynomial).  Fails
+// only on an undefined field.
 bool cyclotomic_field_index(ulong& n, const NumberField& field) noexcept;
 
 // Builds the automorphisms sigma_k : x -> x^k, k in [2, n) coprime to n, of a
 // field of degree at least 4 defined by exactly Phi_n, or
 // sigma_k : x -> D_k(x), 2 <= k < n / 2 coprime to n, of one defined by
-// exactly psi_n (real_subfield), as exact FieldHom generator images
-// (FieldHom::set_generator_image checks f(image) = 0 in K for the defining
-// polynomial f), and their integral image matrices on the basis of `order`
-// (OrderHom::image_matrix, which checks integrality).  Leaves `available`
+// exactly psi_n (real_subfield), and their integral image matrices on the
+// basis of `order`.  On Phi_n the matrices come from the index permutation
+// zeta^i -> zeta^(i k mod n) followed by reduction modulo Phi_n (reference
+// v0.39.19 src/Map/automorphisms.jl:29-35), the matrices
+// OrderHom::image_matrix gives for x -> x^k; on psi_n they come from exact
+// FieldHom generator images (FieldHom::set_generator_image checks
+// f(image) = 0 in K for the defining polynomial f) and
+// OrderHom::image_matrix.  Either way a matrix with a non-integral entry
+// (sigma_k does not map the order into itself) fails.  Leaves `available`
 // false for any other field.  Degree-two cyclotomic fields are imaginary
 // quadratic: their class-group route keeps one prime per split rational
 // prime (an unstable base), so they are excluded.  Fails only when an exact

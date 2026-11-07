@@ -1,6 +1,7 @@
 #include "cyclotomic_galois_images_internal.hpp"
 
 #include <silex/element.hpp>
+#include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz.hpp>
 #include <silex/flint/fmpz_lll.hpp>
@@ -11,10 +12,12 @@
 #include <silex/hom.hpp>
 
 #include "../factor_base/factor_base_internal.hpp"
+#include "../number_field/number_field_internal.hpp"
 #include "../unit/unit_internal.hpp"
 
 #include <flint/fmpz_lll.h>
 #include <flint/fmpz_mat.h>
+#include <flint/fmpq_mat.h>
 #include <flint/fmpz_poly.h>
 #include <flint/nf.h>
 #include <flint/nmod_poly.h>
@@ -29,29 +32,125 @@ namespace silex::detail {
 
 bool cyclotomic_field_index(ulong& n, const NumberField& field) noexcept {
     n = 0;
-    const nf_struct* raw = field.raw_flint_field();
-    if (raw == nullptr) {
+    if (field.raw_flint_field() == nullptr) {
         return false;
     }
-    // The defining polynomial must be exactly Phi_n: integral and monic,
-    // with no rescaling or change of variable.
-    if (!fmpz_is_one(fmpq_poly_denref(raw->pol))) {
-        return true;
+    // The field records n at construction when its defining polynomial is
+    // exactly Phi_n (NumberFieldData::cyclotomic_index).
+    n = NumberFieldAccess::cyclotomic_index(field);
+    return true;
+}
+
+namespace {
+
+// Image matrices of sigma_k : zeta -> zeta^k on the basis of `order`, for
+// the field Q(zeta_n) defined by exactly Phi_n, by the index permutation
+// zeta^i -> zeta^(i k mod n) followed by reduction modulo Phi_n (reference
+// v0.39.19 src/Map/automorphisms.jl:29-35, the cyclotomic specialization of
+// _automorphisms).  Phi_n divides x^n - 1, so in the power basis row i of
+// sigma_k's matrix is the coefficient vector of x^(i k mod n) modulo Phi_n.
+// On an order with basis matrix B (rows in power coordinates) the matrix is
+// B P_k B^(-1); it is the matrix OrderHom::image_matrix gives for the
+// FieldHom x -> x^k, entry for entry, and as there an entry that is not an
+// integer means sigma_k does not map the order into itself, which fails.
+bool append_index_permutation_images(CyclotomicGaloisImages& next,
+                                     const Order& order,
+                                     ulong n) noexcept {
+    const NumberField* field = order.parent();
+    const nf_struct* raw = field->raw_flint_field();
+    const slong degree = field->degree();
+    if (raw == nullptr || degree < 1 ||
+        n <= static_cast<ulong>(degree)) {
+        return false;
     }
-    flint::FmpzPoly polynomial;
-    flint::fmpq_poly_get_numerator(flint::FmpzPolyRef(polynomial),
-                                   flint::FmpqPolyConstRef(raw->pol));
-    const ulong index = fmpz_poly_is_cyclotomic(polynomial.raw());
-    if (index == 0) {
-        return true;
-    }
+
+    // powers row m = x^m modulo Phi_n, m in [0, n).  The defining
+    // polynomial is Phi_n, monic and integral.
     flint::FmpzPoly phi;
-    fmpz_poly_cyclotomic(phi.raw(), index);
-    if (fmpz_poly_equal(phi.raw(), polynomial.raw())) {
-        n = index;
+    flint::fmpq_poly_get_numerator(flint::FmpzPolyRef(phi),
+                                   flint::FmpqPolyConstRef(raw->pol));
+    const slong rows = static_cast<slong>(n);
+    flint::FmpzMat powers(rows, degree);
+    for (slong m = 0; m < degree; ++m) {
+        fmpz_one(fmpz_mat_entry(powers.raw(), m, m));
+    }
+    flint::Fmpz top;
+    for (slong m = degree; m < rows; ++m) {
+        // x^m = x * x^(m-1); the x^degree term is replaced by
+        // -(Phi_n - x^degree).
+        fmpz_set(top.raw(), fmpz_mat_entry(powers.raw(), m - 1, degree - 1));
+        for (slong j = degree - 1; j > 0; --j) {
+            fmpz_set(fmpz_mat_entry(powers.raw(), m, j),
+                     fmpz_mat_entry(powers.raw(), m - 1, j - 1));
+        }
+        for (slong j = 0; j < degree; ++j) {
+            fmpz_submul(fmpz_mat_entry(powers.raw(), m, j), top.raw(),
+                        fmpz_poly_get_coeff_ptr(phi.raw(), j));
+        }
+    }
+
+    flint::FmpqMat basis(degree, degree);
+    if (!order.get_basis(flint::FmpqMatRef(basis))) {
+        return false;
+    }
+    const bool power_basis = fmpq_mat_is_one(basis.raw()) != 0;
+    flint::FmpzMat basis_num(degree, degree);
+    flint::FmpzMat inverse_num(degree, degree);
+    flint::Fmpz denominator;
+    if (!power_basis) {
+        flint::FmpqMat inverse(degree, degree);
+        flint::Fmpz basis_den;
+        flint::Fmpz inverse_den;
+        if (fmpq_mat_inv(inverse.raw(), basis.raw()) == 0) {
+            return false;
+        }
+        fmpq_mat_get_fmpz_mat_matwise(basis_num.raw(), basis_den.raw(),
+                                      basis.raw());
+        fmpq_mat_get_fmpz_mat_matwise(inverse_num.raw(), inverse_den.raw(),
+                                      inverse.raw());
+        fmpz_mul(denominator.raw(), basis_den.raw(), inverse_den.raw());
+    }
+
+    for (ulong k = 2; k < n; ++k) {
+        if (n_gcd(k, n) != 1) {
+            continue;
+        }
+        flint::FmpzMat matrix(degree, degree);
+        ulong exponent = 0;
+        for (slong i = 0; i < degree; ++i) {
+            // exponent = i k mod n; both summands are below n.
+            for (slong j = 0; j < degree; ++j) {
+                fmpz_set(fmpz_mat_entry(matrix.raw(), i, j),
+                         fmpz_mat_entry(powers.raw(),
+                                        static_cast<slong>(exponent), j));
+            }
+            const ulong step = k;
+            exponent = exponent >= n - step ? exponent - (n - step)
+                                            : exponent + step;
+        }
+        if (!power_basis) {
+            flint::FmpzMat left(degree, degree);
+            flint::FmpzMat product(degree, degree);
+            fmpz_mat_mul(left.raw(), basis_num.raw(), matrix.raw());
+            fmpz_mat_mul(product.raw(), left.raw(), inverse_num.raw());
+            for (slong i = 0; i < degree; ++i) {
+                for (slong j = 0; j < degree; ++j) {
+                    fmpz* entry = fmpz_mat_entry(product.raw(), i, j);
+                    if (!fmpz_divisible(entry, denominator.raw())) {
+                        return false;
+                    }
+                    fmpz_divexact(entry, entry, denominator.raw());
+                }
+            }
+            matrix = std::move(product);
+        }
+        next.exponents.push_back(k);
+        next.image_matrices.emplace_back(std::move(matrix));
     }
     return true;
 }
+
+}  // namespace
 
 bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
                                       const Order& order) noexcept {
@@ -74,6 +173,16 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
         real_subfield = n != 0;
     }
     if (n == 0 || field->degree() < 4) {
+        out = std::move(next);
+        return true;
+    }
+
+    if (!real_subfield) {
+        if (!append_index_permutation_images(next, next.order, n)) {
+            return false;
+        }
+        next.conductor = n;
+        next.available = !next.image_matrices.empty();
         out = std::move(next);
         return true;
     }

@@ -1,4 +1,5 @@
 #include <silex/class_group.hpp>
+#include <silex/cyclotomic_field.hpp>
 #include <silex/element.hpp>
 #include <silex/factor_base.hpp>
 #include <silex/flint/arb.hpp>
@@ -7,8 +8,13 @@
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz_mat.hpp>
 #include <silex/flint/fmpz_poly.hpp>
+#include <silex/hom.hpp>
 #include <silex/order_element.hpp>
 #include <silex/order_unit.hpp>
+
+#include <flint/fmpq_mat.h>
+#include <flint/fmpz_mat.h>
+#include <flint/ulong_extras.h>
 
 #include "class_group/class_group_storage_internal.hpp"
 #include "class_group/cyclotomic_galois_images_internal.hpp"
@@ -153,6 +159,106 @@ int test_image_matrices() {
     assert(silex::detail::prepare_cyclotomic_galois_images(
             none, maximal_order_of(field_from({1, 0, 1}))));
     assert(none.initialized && !none.available);
+    return 0;
+}
+
+// The image matrix of sigma_k : x -> x^k on the basis of `order` the
+// generic way: FieldHom::set_generator_image (exact check that Phi_n(x^k) =
+// 0) and OrderHom::image_matrix (basis images in order coordinates, checked
+// integral).  False when the map does not send the order into itself.
+bool generic_image_matrix(sflint::FmpzMat& out,
+                          const silex::Order& order,
+                          ulong k) {
+    const silex::NumberField& field = *order.parent();
+    silex::Element generator(field);
+    silex::Element image(field);
+    sflint::Fmpz exponent;
+    fmpz_set_ui(exponent.raw(), k);
+    assert(generator.gen());
+    assert(image.pow_fmpz(generator, sflint::FmpzConstRef(exponent)));
+    silex::FieldHom hom(field, field);
+    assert(hom.set_generator_image(image));
+    silex::OrderHom order_hom(order, order);
+    return order_hom.set_field_homomorphism(hom) &&
+           order_hom.image_matrix(out);
+}
+
+// The index-permutation image matrices (zeta^i -> zeta^(i k mod n), then
+// reduction modulo Phi_n) equal the generic FieldHom/OrderHom matrices
+// entry for entry, for composite, prime-power and n = 2 mod 4 indices, on
+// the maximal order and on the same order given by a non-identity basis;
+// on an order that sigma_k does not preserve both fail.
+int test_index_permutation_images_match_generic() {
+    const ulong indices[] = {5, 7, 8, 9, 10, 12, 14, 15, 16, 18,
+                             20, 21, 24, 25, 27, 30, 32, 36};
+    for (ulong n : indices) {
+        silex::CyclotomicField cyclotomic = silex::CyclotomicField::by_order(n);
+        assert(cyclotomic.is_defined());
+        const silex::NumberField& field = cyclotomic.field();
+        const slong degree = field.degree();
+        silex::Order maximal = maximal_order_of(field);
+
+        // Z[zeta] again, with basis 1, zeta + 1, zeta^2 + zeta, ...
+        sflint::FmpqMat shifted_basis(degree, degree);
+        for (slong i = 0; i < degree; ++i) {
+            fmpq_one(fmpq_mat_entry(shifted_basis.raw(), i, i));
+            if (i > 0) {
+                fmpq_one(fmpq_mat_entry(shifted_basis.raw(), i, i - 1));
+            }
+        }
+        silex::Order shifted = silex::Order::from_basis(
+                field, sflint::FmpqMatConstRef(shifted_basis));
+        assert(shifted.is_defined());
+
+        for (const silex::Order* order : {&maximal, &shifted}) {
+            silex::detail::CyclotomicGaloisImages images;
+            assert(silex::detail::prepare_cyclotomic_galois_images(images,
+                                                                   *order));
+            assert(images.available && !images.real_subfield);
+            assert(images.conductor == n);
+            std::size_t expected_count = 0;
+            for (ulong k = 2; k < n; ++k) {
+                if (n_gcd(k, n) != 1) {
+                    continue;
+                }
+                assert(expected_count < images.exponents.size());
+                assert(images.exponents[expected_count] == k);
+                sflint::FmpzMat generic(0, 0);
+                assert(generic_image_matrix(generic, *order, k));
+                assert(fmpz_mat_equal(
+                               generic.raw(),
+                               images.image_matrices[expected_count].raw()) !=
+                       0);
+                ++expected_count;
+            }
+            assert(images.exponents.size() == expected_count);
+            assert(images.image_matrices.size() == expected_count);
+        }
+
+        // Z[2 zeta] = Z + 2 zeta Z + 4 zeta^2 Z + ...: sigma_k(2 zeta) =
+        // 2 zeta^k is not in it, so the generic matrix is not integral and
+        // the preparation fails.
+        sflint::FmpqMat scaled_basis(degree, degree);
+        for (slong i = 0; i < degree; ++i) {
+            fmpq_set_si(fmpq_mat_entry(scaled_basis.raw(), i, i),
+                        static_cast<slong>(1) << i, 1);
+        }
+        silex::Order scaled = silex::Order::from_basis(
+                field, sflint::FmpqMatConstRef(scaled_basis));
+        assert(scaled.is_defined());
+        sflint::FmpzMat generic(0, 0);
+        bool any_generic_failure = false;
+        for (ulong k = 2; k < n; ++k) {
+            if (n_gcd(k, n) == 1 &&
+                !generic_image_matrix(generic, scaled, k)) {
+                any_generic_failure = true;
+            }
+        }
+        assert(any_generic_failure);
+        silex::detail::CyclotomicGaloisImages rejected;
+        assert(!silex::detail::prepare_cyclotomic_galois_images(rejected,
+                                                                scaled));
+    }
     return 0;
 }
 
@@ -820,6 +926,7 @@ int test_field_automorphism_images() {
 
 int main() {
     if (test_detection() != 0 || test_image_matrices() != 0 ||
+        test_index_permutation_images_match_generic() != 0 ||
         test_real_subfield_images() != 0 ||
         test_factor_base_stability() != 0 ||
         test_capped_image_gate() != 0 ||
