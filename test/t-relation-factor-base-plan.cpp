@@ -817,6 +817,20 @@ int test_radicand_plan_declines_lift_from_two_to_the_seventeen() {
                     sflint::FmpzRef(generation_bound), setup.maximal_order)) {
             return 1;
         }
+        if (row.lifted) {
+            // The generic plan keeps the compact base; the lift is tested
+            // only if that base stops short of the generation bound.
+            silex::detail::RelationFactorBasePlan compact_plan;
+            if (!silex::detail::relation_search::
+                         build_relation_factor_base_plan(
+                                 compact_plan, setup.maximal_order,
+                                 nullptr) ||
+                sflint::fmpz_cmp(
+                        sflint::FmpzConstRef(compact_plan.working_bound),
+                        sflint::FmpzConstRef(generation_bound)) >= 0) {
+                return 1;
+            }
+        }
         silex::detail::RelationFactorBasePlan plan;
         bool declined = true;
         const bool built = silex::detail::relation_search::

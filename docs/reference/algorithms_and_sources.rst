@@ -2666,8 +2666,8 @@ form route, which is the faster one there (the two routes cross between
 against ``x^2 - x + (d + 1) / 4``).  The bound ``2^17`` is a Silex cost
 parameter with no upstream source; a radicand field whose base up to the
 generation bound exceeds the limit keeps the structure certificate.  A proven request
-on such a field that the form route attempts and does not complete is retried once on
-the generic route (counter ``class_unit.imaginary_quadratic_family_fallback``),
+on a field of generic kind (not the quadratic backend) that the form route attempts and
+does not complete is retried once on the generic route (counter ``class_unit.imaginary_quadratic_family_fallback``),
 with the plan, bound and audit fields reset as in the GRH small-field retry;
 outputs are published only on success, and the proven label is unchanged.
 Radicand fields have no such fallback.
