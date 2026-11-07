@@ -12,6 +12,7 @@
 #include "factor_base_honesty_internal.hpp"
 #include "maximal_imaginary_quadratic_row_hnf_internal.hpp"
 #include "quadratic_form_reduction_internal.hpp"
+#include "quadratic_form_prime_internal.hpp"
 #include "../factor_base/factor_base_internal.hpp"
 #include "../relation/relation_internal.hpp"
 #include "relation_completion_scheduler_internal.hpp"
@@ -34,39 +35,13 @@ namespace {
 
 constexpr ulong kQuadraticRelationPhase = UWORD(11);
 constexpr ulong kQuadraticRelationModulePrime = UWORD(27449);
-constexpr slong kQuadraticRandomExponentMax = 15;
 constexpr slong kQuadraticPrincipalReductionPrecision = 200;
 
-struct QuadraticFormPrime {
-    flint::Fmpz rational_prime;
-    flint::Qfb form;
-    Ideal conjugate_ideal;
-    std::vector<flint::Qfb> powers;
-    // Root r of the minimal polynomial x^2 - t x + n of omega modulo p cached
-    // by the factor-base prime at oriented_factor_base_index, which is then
-    // p Z + (omega - r) Z; its conjugate is p Z + (omega - (t - r)) Z.
-    flint::Fmpz oriented_root;
-    // True when identify_quadratic_form_primes has checked that the prime at
-    // oriented_factor_base_index is p Z + (omega - r) Z and, when present,
-    // the prime at conjugate_factor_base_index is p Z + (omega - (t - r)) Z.
-    // quadratic_factor_base_row_hnf declines a row that needs r otherwise.
-    bool roots_match_columns = false;
-    slong oriented_factor_base_index = -1;
-    slong conjugate_factor_base_index = -1;
-    slong factor_base_orientation = 1;
-    bool ramified = false;
-};
-
-struct QuadraticFormFactor {
-    slong form_prime_index = -1;
-    slong exponent = 0;
-};
-
-struct QuadraticFormFactorization {
-    std::vector<QuadraticFormFactor> factors;
-    ulong residual = 0;
-    bool smooth_or_partial = false;
-};
+using detail::QuadraticFormFactor;
+using detail::QuadraticFormFactorization;
+using detail::QuadraticFormPrime;
+using detail::QuadraticOmegaBasis;
+using detail::kQuadraticRandomExponentMax;
 
 struct QuadraticLargePrimePartial {
     ulong residual = 0;
@@ -139,7 +114,7 @@ void quadratic_norm_form_cross_coefficient(
 bool quadratic_order_trace_and_norm(flint::Fmpz& omega_trace,
                                     flint::Fmpz& omega_norm,
                                     flint::FmpzConstRef discriminant) noexcept {
-    if (flint::fmpz_sgn(discriminant) >= 0) {
+    if (flint::fmpz_is_zero(discriminant)) {
         return false;
     }
     if (::fmpz_is_odd(discriminant.raw()) != 0) {
@@ -575,12 +550,6 @@ bool quadratic_factor_base_row_hnf(
 // exact unimodular change of basis: the rows of `to_order` are the order
 // coordinates of 1 and omega, `from_order` is its inverse, and `identity`
 // says the order's basis is (1, omega).
-struct QuadraticOmegaBasis {
-    Element omega;
-    flint::FmpzMat to_order{2, 2};
-    flint::FmpzMat from_order{2, 2};
-    bool identity = true;
-};
 
 bool quadratic_omega_basis(QuadraticOmegaBasis& out,
                            const Order& order,
@@ -649,6 +618,20 @@ bool quadratic_omega_basis(QuadraticOmegaBasis& out,
     }
 
     // Order coordinates of 1 and omega, and the inverse change of basis.
+    return quadratic_omega_basis_set_order_change(out, order);
+}
+
+}  // namespace
+
+namespace detail {
+
+bool quadratic_omega_basis_set_order_change(QuadraticOmegaBasis& out,
+                                            const Order& order) noexcept {
+    if (order.parent() == nullptr || order.degree() != 2 ||
+        !out.omega.has_parent(*order.parent())) {
+        return false;
+    }
+    const NumberField& field = *order.parent();
     Element one(field);
     OrderElement in_order(order);
     flint::FmpzMat coordinates(1, 2);
@@ -688,6 +671,13 @@ bool quadratic_omega_basis(QuadraticOmegaBasis& out,
     out.identity = ::fmpz_mat_is_one(out.to_order.raw()) != 0;
     return true;
 }
+
+}  // namespace detail
+
+namespace {
+
+using detail::quadratic_omega_basis_set_order_change;
+
 
 // Rewrites the rows of `rows`, coordinates in one Z-basis of O_K, into the
 // other through `change` (to_order or from_order of a QuadraticOmegaBasis).
@@ -817,14 +807,22 @@ bool quadratic_prime_column_has_root(const Order& order,
     return ::fmpz_mat_equal(expected.raw(), column_hnf.raw()) != 0;
 }
 
+}  // namespace
+
+namespace detail {
+
 bool identify_quadratic_form_primes(
         std::vector<QuadraticFormPrime>& out,
         const Order& order,
         const QuadraticOmegaBasis& basis,
         const FactorBase& base,
         flint::FmpzConstRef discriminant,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        std::vector<slong>* inert_columns) noexcept {
     out.clear();
+    if (inert_columns != nullptr) {
+        inert_columns->clear();
+    }
     if (order.parent() == nullptr || base.parent() == nullptr ||
         !base.parent()->has_same_data(order) ||
         !basis.omega.has_parent(*order.parent())) {
@@ -881,6 +879,13 @@ bool identify_quadratic_form_primes(
                 discriminant,
                 flint::FmpzConstRef(entry.rational_prime));
         entry.ramified = splitting == 0;
+        if (splitting < 0 && inert_columns != nullptr && length == 1) {
+            // An inert prime pO_K has no form of discriminant D; the caller
+            // that asked for inert columns gives it the rational relation
+            // (p) = pO_K itself.
+            inert_columns->push_back(start);
+            continue;
+        }
         if (splitting < 0 || (entry.ramified && length != 1) ||
             (!entry.ramified && !complete && length != 1) ||
             (!entry.ramified && complete && length != 2)) {
@@ -1031,6 +1036,53 @@ bool identify_quadratic_form_primes(
     return !out.empty();
 }
 
+}  // namespace detail
+
+namespace {
+
+using detail::identify_quadratic_form_primes;
+
+}  // namespace
+
+namespace detail {
+
+bool select_quadratic_subfactor_base(
+        std::vector<slong>& subfactor_base,
+        const std::vector<QuadraticFormPrime>& form_primes,
+        flint::FmpzConstRef discriminant,
+        double reduction_bound) noexcept {
+    subfactor_base.clear();
+    if (!std::isfinite(reduction_bound)) {
+        return false;
+    }
+    const slong minimum = ::fmpz_bits(discriminant.raw()) > 16 ? 3 : 2;
+    double product = 1.0;
+    for (slong i = 0; i < static_cast<slong>(form_primes.size()); ++i) {
+        const QuadraticFormPrime& prime =
+                form_primes[static_cast<std::size_t>(i)];
+        if (prime.ramified) {
+            continue;
+        }
+        subfactor_base.push_back(i);
+        product *= flint::fmpz_get_d(
+                flint::FmpzConstRef(prime.rational_prime));
+        if (static_cast<slong>(subfactor_base.size()) >= minimum &&
+            product > reduction_bound) {
+            break;
+        }
+    }
+    if (static_cast<slong>(subfactor_base.size()) < minimum) {
+        return false;
+    }
+    return true;
+}
+
+}  // namespace detail
+
+namespace {
+
+using detail::select_quadratic_subfactor_base;
+
 bool build_quadratic_subfactor_base(
         std::vector<slong>& subfactor_base,
         std::vector<QuadraticFormPrime>& form_primes,
@@ -1054,23 +1106,8 @@ bool build_quadratic_subfactor_base(
             return false;
         }
 
-        const slong minimum = ::fmpz_bits(discriminant.raw()) > 16 ? 3 : 2;
-        double product = 1.0;
-        for (slong i = 0; i < static_cast<slong>(form_primes.size()); ++i) {
-            QuadraticFormPrime& prime =
-                    form_primes[static_cast<std::size_t>(i)];
-            if (prime.ramified) {
-                continue;
-            }
-            subfactor_base.push_back(i);
-            product *= flint::fmpz_get_d(
-                    flint::FmpzConstRef(prime.rational_prime));
-            if (static_cast<slong>(subfactor_base.size()) >= minimum &&
-                product > reduction_bound) {
-                break;
-            }
-        }
-        if (static_cast<slong>(subfactor_base.size()) < minimum) {
+        if (!select_quadratic_subfactor_base(subfactor_base, form_primes,
+                                             discriminant, reduction_bound)) {
             return false;
         }
     }
@@ -1164,6 +1201,10 @@ bool random_quadratic_form(
     }
 }
 
+}  // namespace
+
+namespace detail {
+
 bool factor_quadratic_form(
         QuadraticFormFactorization& out,
         const flint::Qfb& form,
@@ -1210,6 +1251,12 @@ bool factor_quadratic_form(
     return true;
 }
 
+}  // namespace detail
+
+namespace {
+
+using detail::factor_quadratic_form;
+
 slong oriented_factor_exponent(
         const flint::Qfb& form,
         const QuadraticFormPrime& prime,
@@ -1223,6 +1270,10 @@ slong oriented_factor_exponent(
             flint::qfb_b(flint::QfbConstRef(form)).raw(), p << 1);
     return residue > p ? -exponent : exponent;
 }
+
+}  // namespace
+
+namespace detail {
 
 void add_form_factorization_row(
         flint::FmpzMat& row,
@@ -1248,6 +1299,12 @@ void add_form_factorization_row(
         }
     }
 }
+
+}  // namespace detail
+
+namespace {
+
+using detail::add_form_factorization_row;
 
 bool principal_generator_from_factor_base_row(
         Element& out,
@@ -1288,7 +1345,8 @@ bool principal_generator_from_factor_base_row(
                   "quadratic witness allocation failed");
         return false;
     }
-    if (!quadratic_order_trace_and_norm(
+    if (flint::fmpz_sgn(discriminant) >= 0 ||
+        !quadratic_order_trace_and_norm(
                 omega_trace, omega_norm, discriminant)) {
         SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
                   LogLevel::detail,
@@ -2267,6 +2325,7 @@ bool maximal_imaginary_quadratic_row_hnf(flint::FmpzMat& hnf,
     QuadraticOmegaBasis omega_basis;
     if (order.degree() != 2 || !order.is_maximal() ||
         !order.discriminant(flint::FmpzRef(discriminant)) ||
+        flint::fmpz_sgn(flint::FmpzConstRef(discriminant)) >= 0 ||
         !quadratic_order_trace_and_norm(
                 omega_trace, omega_norm,
                 flint::FmpzConstRef(discriminant)) ||
