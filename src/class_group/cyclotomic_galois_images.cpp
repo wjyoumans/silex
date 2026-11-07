@@ -195,41 +195,26 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
     // D_0 = 2, D_1 = x and D_(j+1) = x D_j - D_(j-1).
     Element previous(*field);
     Element current(*field);
-    if (real_subfield &&
-        (!previous.is_defined() || !current.is_defined() ||
-         !previous.set_si(2) || !current.set(generator))) {
+    if (!previous.is_defined() || !current.is_defined() ||
+        !previous.set_si(2) || !current.set(generator)) {
         return false;
     }
-    for (ulong k = 2; real_subfield ? 2 * k < n : k < n; ++k) {
+    for (ulong k = 2; 2 * k < n; ++k) {
+        // current = D_(k-1), previous = D_(k-2); image = D_k.
         Element image(*field);
-        if (!image.is_defined()) {
+        Element product(*field);
+        if (!image.is_defined() || !product.is_defined() ||
+            !product.multiply(generator, current) ||
+            !image.subtract(product, previous) ||
+            !previous.set(current) || !current.set(image)) {
             return false;
-        }
-        if (real_subfield) {
-            // current = D_(k-1), previous = D_(k-2); image = D_k.
-            Element product(*field);
-            if (!product.is_defined() ||
-                !product.multiply(generator, current) ||
-                !image.subtract(product, previous) ||
-                !previous.set(current) || !current.set(image)) {
-                return false;
-            }
         }
         if (n_gcd(k, n) != 1) {
             continue;
         }
-        // Phi_n: sigma_k(x) = x^k.  psi_n: sigma_k(x) = D_k(x).
-        // set_generator_image checks f(image) = 0 in K exactly for the
-        // defining polynomial f, and image_matrix checks that sigma_k maps
-        // the order into itself with integral coordinates.
-        if (!real_subfield) {
-            flint::Fmpz exponent;
-            fmpz_set_ui(exponent.raw(), k);
-            if (!image.pow_fmpz(generator,
-                                flint::FmpzConstRef(exponent))) {
-                return false;
-            }
-        }
+        // psi_n: sigma_k(x) = D_k(x).  set_generator_image checks
+        // psi_n(image) = 0 in K exactly, and image_matrix checks that
+        // sigma_k maps the order into itself with integral coordinates.
         FieldHom hom(*field, *field);
         OrderHom order_hom(next.order, next.order);
         flint::FmpzMat matrix(0, 0);
