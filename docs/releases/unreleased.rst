@@ -159,6 +159,17 @@ Added
 Changed
 -------
 
+- ``grh`` class and unit requests on imaginary quadratic fields (maximal
+  orders) now use the imaginary quadratic form relation search, with the
+  factor-base bound of the ``grh`` policy, instead of the LLL relation
+  search.  The class group invariants, the unit rank and the class/unit
+  labels are unchanged, and the completeness basis is still
+  ``exact_class_number`` below ``|D| = 2^34`` and ``belabas_friedman`` from
+  there on.  The factor base, the relation set and with them the published
+  class group generators and presentation can differ from earlier releases.
+  If the form route fails, the request is rerun once on the earlier ``grh``
+  route.  ``proven`` requests are unchanged.
+
 - The ``grh`` small-field attempt now stops as stalled after six unit
   extractions that leave the unit group below full rank, instead of eight,
   before the Galois-image retry.  Six is the lowest safe limit: on the
