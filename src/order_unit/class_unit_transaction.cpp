@@ -857,6 +857,10 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
         stall->images_prepared =
                 transaction_context.grh_small_field_images_prepared;
         stall->images_ready = transaction_context.grh_small_field_images_ready;
+        if (stall->early_stall_images != nullptr) {
+            ComputeTestSeams::record_grh_small_field_unready_extractions(
+                    transaction_context.grh_small_field_unready_extractions);
+        }
     }
     if (!success) {
         return ClassUnitAttemptOutcome::computation_failed;
@@ -1011,13 +1015,14 @@ bool compute_class_unit_transaction(
         // on the units found).  The class generators and fundamental units
         // are representatives and may differ between routes, all equally
         // valid.  The only risk is an attempt that would have reached full
-        // rank and published after more than K below-rank extractions: it
+        // rank and published after K or more below-rank extractions: it
         // now pays the retry, and possibly the fallback, and if both of
         // those fail the transaction reports the fallback's failure, that
         // is, the outcome of a transaction without the small-field attempt,
         // where the old code would have published.  On the degree
         // 4 to 8 grh corpus rows measured, the longest such run on an
-        // attempt that publishes is 5.
+        // attempt that publishes is 5, one below K
+        // (kGrhSmallFieldEarlyStallExtractions).
         CyclotomicGaloisImages galois_images;
         SmallFieldAttemptStall stall;
         if (small_field_base_stable &&

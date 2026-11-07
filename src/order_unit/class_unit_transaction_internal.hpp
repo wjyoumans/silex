@@ -255,10 +255,20 @@ struct ClassUnitTransactionContext {
 
 // Unit extractions below full rank after which a grh small-field first
 // attempt that can take the Galois-image retry stops as rank-stalled
-// (grh_small_field_early_rank_stall).  Silex's limit, not the reference's:
-// on the degree 4 to 8 grh class/unit corpus rows measured, the longest run
-// of such extractions in a first attempt that publishes is 5.
-inline constexpr slong kGrhSmallFieldEarlyStallExtractions = 8;
+// (grh_small_field_early_rank_stall).  Silex's limit, not the reference's.
+// The stop fires at the K-th such extraction, so K must exceed the longest
+// run of them in a first attempt that publishes; 6 is the lowest value that
+// does.  On the degree 4 to 8 grh class/unit corpus rows measured, that
+// longest run is 5, on x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic,
+// t = 10); at K = 5 that row stops and pays the retry (+6.7% callgrind
+// instructions, and its published output changes), and at K = 4 so
+// does t = 6 (+22%).  Lowering K from 8 to 6 changed no published output on
+// those rows and, by shortening its discarded first attempt, cut x^4 - 7,
+// the one corpus row that takes the retry, from 46.3M to 39.8M callgrind
+// instructions.  The margin is one extraction: a change to the relation search that
+// lengthens a publishing row's run to K makes that row pay the retry
+// (test_grh_small_field_early_stall_margin pins it).
+inline constexpr slong kGrhSmallFieldEarlyStallExtractions = 6;
 
 // Called by the grh class/unit loop (compute_with_relation_class_group_)
 // after each unit extraction that leaves the unit group below full rank.

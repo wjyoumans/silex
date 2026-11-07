@@ -3836,6 +3836,117 @@ int test_grh_unit_rank_precheck_wrong_deficit_at_early_stall() {
     return 0;
 }
 
+// The margin of the early rank stall (kGrhSmallFieldEarlyStallExtractions,
+// grh_small_field_early_rank_stall) on the production path (no floor
+// forced, default refills).  The stop fires at the K-th unit extraction
+// below full rank of a first attempt, so K is safe when it exceeds every
+// such run of an attempt that publishes, and cheapest when it exceeds the
+// longest by one.  The longest on the measured grh corpus is 5, on
+// simplest quartic t = 10, so K = 6: at K = 5 that row stops early and pays
+// the Galois-image retry, and with any larger K this test fails too.
+// x^4 - 10x^3 - 6x^2 + 10x + 1 (t = 10; D = 390224, h = 1, unit rank 3) and
+// x^4 - 6x^3 - 6x^2 + 6x + 1 (t = 6; D = 35152, h = 1, unit rank 3, cyclic
+// of order 4) publish from their first attempt on the small base: no early
+// stop, no retry, no images; t = 10 makes exactly K - 1 extractions below
+// full rank, t = 6 fewer (4).  x^4 - 7 (h = 2, unit rank 2), the corpus
+// row that does need the retry, stops at the K-th such extraction (with
+// K = 8 it ran on to its relation budget after 6) and publishes through the
+// retry with images.  Bounds: the small bases 49, 16 and 14.
+// GP 2.17: bnf = bnfinit(f, 1); bnf.cyc; bnf.reg; bnfcertify(bnf) (= 1);
+// nfdisc(f); polgalois(f) (t = 6: C(4)).
+int test_grh_small_field_early_stall_margin() {
+    using silex::detail::TestHookAccess;
+    const slong limit = silex::detail::kGrhSmallFieldEarlyStallExtractions;
+    struct Row {
+        const char* name;
+        slong coefficients[4];
+        slong class_number;
+        slong unit_rank;
+        const char* regulator;
+        slong small_base_bound;
+        bool retries;
+    };
+    const Row rows[] = {
+            {"simplest quartic t = 10",
+             {1, 10, -6, -10},
+             1,
+             3,
+             "18.307001405872469213932667499922795904247568956747 +/- 1e-45",
+             49,
+             false},
+            {"simplest quartic t = 6",
+             {1, 6, -6, -6},
+             1,
+             3,
+             "8.9306200100541384909665729219922797862049810554 +/- 1e-45",
+             16,
+             false},
+            {"x^4 - 7",
+             {-7, 0, 0, 0},
+             2,
+             2,
+             "14.229975145405511722395637833443108790 +/- 1e-35",
+             14,
+             true},
+    };
+    slong longest_published_run = -1;
+    for (const Row& row : rows) {
+        const unsigned long retries =
+                TestHookAccess::grh_small_field_galois_image_retries();
+        const unsigned long early_stalls =
+                TestHookAccess::grh_small_field_early_rank_stalls();
+        sflint::Fmpz bound;
+        slong images = -1;
+        if (!grh_class_unit_transaction(bound, images, row.coefficients, 4,
+                                        row.class_number, row.unit_rank,
+                                        row.regulator) ||
+            !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound),
+                                   row.small_base_bound)) {
+            std::cerr << "grh early stall margin: " << row.name
+                      << " not published on the small base\n";
+            return 1;
+        }
+        const slong unready =
+                TestHookAccess::grh_small_field_last_unready_extractions();
+        const unsigned long expected = row.retries ? 1 : 0;
+        if (TestHookAccess::grh_small_field_galois_image_retries() !=
+                    retries + expected ||
+            TestHookAccess::grh_small_field_early_rank_stalls() !=
+                    early_stalls + expected ||
+            (row.retries ? images <= 0 : images != 0)) {
+            std::cerr << "grh early stall margin: " << row.name
+                      << (row.retries ? " did not stop at the extraction "
+                                        "limit and publish through"
+                                      : " paid")
+                      << " the Galois-image retry (" << unready
+                      << " extractions below full rank, limit " << limit
+                      << ")\n";
+            return 1;
+        }
+        if (row.retries) {
+            if (unready != limit) {
+                std::cerr << "grh early stall margin: " << row.name
+                          << " stopped after " << unready
+                          << " extractions below full rank, limit "
+                          << limit << "\n";
+                return 1;
+            }
+        } else if (unready > longest_published_run) {
+            longest_published_run = unready;
+        }
+    }
+    if (longest_published_run != limit - 1) {
+        std::cerr << "grh early stall margin: the longest run of "
+                     "extractions below full rank on a publishing first "
+                     "attempt is "
+                  << longest_published_run << ", limit " << limit
+                  << "; kGrhSmallFieldEarlyStallExtractions is no longer "
+                     "one above it\n";
+        return 1;
+    }
+    return 0;
+}
+
 // A grh request of positive unit rank may take factor-base generation from
 // GRH: its base contains every prime ideal of norm at most the GRH bound
 // min(BDF, Bach) (Bach 1990, Thm 4; Belabas-Diaz y Diaz-Friedman 2008,
@@ -4900,6 +5011,7 @@ int main() {
             test_grh_small_field_rank_neutral_relation_limit);
     status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_grh_unit_rank_precheck_wrong_deficit_at_early_stall();
+    status |= test_grh_small_field_early_stall_margin();
     status |= test_real_quadratic_h_gt_one_proven_saturation();
     // Assumes the floored grh base (floor forced).
     status |= with_grh_small_field_floor_forced(

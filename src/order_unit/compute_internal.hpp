@@ -295,6 +295,16 @@ public:
         grh_small_field_early_rank_stalls_.fetch_add(
                 1, std::memory_order_relaxed);
     }
+    // run_class_unit_attempt (class_unit_transaction.cpp): records, once
+    // per grh small-field first attempt that can stop early, its unit
+    // extractions below full rank (grh_small_field_early_rank_stall's
+    // count, which stops at kGrhSmallFieldEarlyStallExtractions).  One
+    // relaxed store per attempt; it never changes a result.
+    static void record_grh_small_field_unready_extractions(
+            slong extractions) noexcept {
+        grh_small_field_last_unready_extractions_.store(
+                extractions, std::memory_order_relaxed);
+    }
 
     // run_class_unit_attempt (class_unit_transaction.cpp): when nonnegative,
     // the grh small-field attempt's limit on relations left out of its
@@ -406,6 +416,8 @@ private:
             grh_small_field_galois_image_retries_{0};
     inline static std::atomic<unsigned long>
             grh_small_field_early_rank_stalls_{0};
+    inline static std::atomic<slong>
+            grh_small_field_last_unready_extractions_{-1};
     inline static std::atomic<bool> grh_small_field_attempt_skipped_{false};
     inline static std::atomic<bool> rank_stall_refill_growth_disabled_{false};
     inline static std::atomic<bool> unit_rank_precheck_disabled_{false};

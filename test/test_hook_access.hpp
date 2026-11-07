@@ -440,6 +440,13 @@ public:
         return ComputeTestSeams::grh_small_field_early_rank_stalls_.load(
                 std::memory_order_relaxed);
     }
+    // The unit extractions below full rank of the last grh small-field first
+    // attempt that could stop early (grh_small_field_early_rank_stall), up
+    // to the one that stopped it; -1 before any such attempt.  Read-only.
+    static slong grh_small_field_last_unready_extractions() noexcept {
+        return ComputeTestSeams::grh_small_field_last_unready_extractions_
+                .load(std::memory_order_relaxed);
+    }
     // While on, a grh refill round that leaves the unit group below full
     // rank keeps the refill target of next_relation_refill_target instead
     // of growing it (stalled_unit_relation_refill_target), so a test written

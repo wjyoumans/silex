@@ -159,6 +159,20 @@ Added
 Changed
 -------
 
+- The ``grh`` small-field attempt now stops as stalled after six unit
+  extractions that leave the unit group below full rank, instead of eight,
+  before the Galois-image retry.  Six is the lowest safe limit: on the
+  measured ``grh`` corpus rows of degree four to eight the longest run of
+  such extractions in an attempt that publishes is five
+  (``simplest_quartic_t10``; at five it would pay the retry and its output
+  would change).  Outputs are identical on the 80 ``grh`` rows of degree
+  four to eight, and only ``pure_x4_minus_7`` takes the retry, as before.
+  Its discarded first attempt is shorter, and the row falls from 46.3M to
+  about 39.8M callgrind instructions (``Ir`` only; no wall-time claim).
+  An input whose first attempt would have published after six or seven
+  such extractions now runs the retry and then the minimum-size fallback,
+  as described for the stop below.
+
 - The proven real-quadratic class-group index test now evaluates L(1, chi)
   at 16 bits first, with the default-precision evaluation (and the doubled
   step when the quotient straddles 1) as the fallback, instead of always
