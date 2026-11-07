@@ -10,8 +10,24 @@
 // conjugate, and the Hensel-lifting square root.  The existing accessors
 // (backend_kind, quadratic_radicand, Order::quadratic_conductor) keep their
 // values.
+//
+// Class group layer: `proven` class/unit requests on imaginary quadratic
+// fields of generic backend kind take the maximal imaginary quadratic form
+// backend (asserted with profiling counters under the diagnostics preset)
+// and publish what the generic route publishes on the same field object
+// (the test-only route override), with an isomorphic class group
+// presentation.  A form route that fails at run time falls back to the
+// generic route within the request; a plan that would need the structure
+// certificate keeps the generic route.
 
+#include <silex/class_group.hpp>
+#include <silex/diagnostics.hpp>
 #include <silex/element.hpp>
+#include <silex/factor_base.hpp>
+#include <silex/flint/fmpz_mat.hpp>
+#include <silex/flint/fmpz_vec.hpp>
+#include <silex/ideal.hpp>
+#include <silex/order_unit.hpp>
 #include <silex/flint/fmpq.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz.hpp>
@@ -26,9 +42,11 @@
 #include <flint/fmpz_poly.h>
 
 #include "element/element_internal.hpp"
+#include "test_hook_access.hpp"
 
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -198,6 +216,233 @@ void test_element_layer(const NumberField& field) {
     }
 }
 
+struct RouteCounter {
+    slong form_setups = 0;
+    slong fallbacks = 0;
+};
+
+void route_callback(void* user,
+                    silex::DiagnosticsModule,
+                    silex::ProfileEvent event,
+                    const char*,
+                    const char* label) noexcept {
+    if (label == nullptr) {
+        return;
+    }
+    RouteCounter& counter = *static_cast<RouteCounter*>(user);
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label,
+                    "class_group.maximal_imaginary_quadratic_relations."
+                    "form_setup") == 0) {
+        ++counter.form_setups;
+    }
+    if (event == silex::ProfileEvent::event &&
+        std::strcmp(label,
+                    "class_unit.imaginary_quadratic_family_fallback") == 0) {
+        ++counter.fallbacks;
+    }
+}
+
+// Asserts a route counter only where profiling is compiled in.
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+#define ASSERT_ROUTE(condition) assert(condition)
+#else
+#define ASSERT_ROUTE(condition) ((void) 0)
+#endif
+
+struct ClassUnitResult {
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    RouteCounter routes;
+};
+
+void compute_proven(ClassUnitResult& out, const Order& order) {
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::class_group),
+            route_callback, &out.routes);
+    sflint::Fmpz bound;
+    assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                order));
+    silex::ClassGroupComputeOptions options;
+    options.max_candidates = 100000;
+    options.max_relations = 4000;
+    options.requested_certification = silex::CertificationMode::proven;
+    options.diagnostics = &diagnostics;
+    assert(out.units.compute_with_class_group(
+            out.class_group, order, sflint::FmpzConstRef(bound), options,
+            128));
+    assert(out.class_group.certification_status() ==
+           silex::CertificationMode::proven);
+    assert(out.units.certification_status() ==
+           silex::CertificationMode::proven);
+}
+
+// The family result agrees with the generic one on the same order: equal
+// invariants and torsion, and the family's invariant generators map to a
+// generating set of the generic class group (for the cyclic groups used
+// here: the coordinate of the generator is a unit modulo h).
+void assert_same_class_unit_group(const ClassUnitResult& family,
+                                  const ClassUnitResult& generic) {
+    const slong count = family.class_group.invariant_count();
+    assert(count == generic.class_group.invariant_count());
+    assert(count <= 1);
+    sflint::Fmpz family_order;
+    sflint::Fmpz generic_order;
+    assert(family.class_group.order(sflint::FmpzRef(family_order)));
+    assert(generic.class_group.order(sflint::FmpzRef(generic_order)));
+    assert(fmpz_equal(family_order.raw(), generic_order.raw()));
+    if (count == 1) {
+        // The generator of one presentation, as a class of the other: a
+        // generator ideal factors over the other base when its primes lie
+        // in it, so at least one direction applies.  For a cyclic group of
+        // order h, a coordinate prime to h shows both generate it.
+        bool compared = false;
+        for (int direction = 0; direction < 2; ++direction) {
+            const silex::ClassGroupContext& from =
+                    direction == 0 ? family.class_group : generic.class_group;
+            const silex::ClassGroupContext& to =
+                    direction == 0 ? generic.class_group : family.class_group;
+            const Order* order = from.parent();
+            assert(order != nullptr);
+            silex::FractionalIdeal generator(*order);
+            sflint::FmpzMat coordinates(1, 1);
+            assert(from.invariant_generator(generator, 0));
+            if (!to.ideal_class_coordinates(sflint::FmpzMatRef(coordinates),
+                                            generator)) {
+                continue;
+            }
+            sflint::Fmpz gcd;
+            fmpz_gcd(gcd.raw(), fmpz_mat_entry(coordinates.raw(), 0, 0),
+                     generic_order.raw());
+            assert(fmpz_is_one(gcd.raw()));
+            compared = true;
+        }
+        assert(compared);
+    }
+    sflint::Fmpz family_torsion;
+    sflint::Fmpz generic_torsion;
+    assert(family.units.torsion_order(sflint::FmpzRef(family_torsion)));
+    assert(generic.units.torsion_order(sflint::FmpzRef(generic_torsion)));
+    assert(fmpz_equal(family_torsion.raw(), generic_torsion.raw()));
+}
+
+struct ImaginaryCase {
+    slong c;  // x^2 + b x + c, generic backend kind
+    slong b;
+    slong class_number;
+};
+
+// Every one is of generic backend kind; the equation order has index 1,
+// 2 or 3 in O_K, so the order basis is (1, omega) or another Z-basis.
+const ImaginaryCase kImaginaryCases[] = {
+        {6, -1, 3},    // x^2 - x + 6, D = -23
+        {15, 1, 3},    // x^2 + x + 15, D = -59
+        {12, -1, 5},   // x^2 - x + 12, D = -47
+        {24, 2, 3},    // x^2 + 2x + 24, D = -23, index 2
+        {51, 4, 5},    // x^2 + 4x + 51, D = -47, index 2
+        {52, 1, 3},    // x^2 + x + 52, D = -23, index 3
+        {20, 0, 2},    // x^2 + 20, D = -20, index 2
+        {1, 1, 1},     // Phi_3, D = -3
+        {7, -1, 1},    // x^2 - x + 7, D = -3, index 3
+};
+
+Order maximal_order_of(const NumberField& field) {
+    Order equation = Order::equation_order(field);
+    Order maximal(field);
+    assert(maximal.maximal_order(equation));
+    return maximal;
+}
+
+void test_imaginary_form_route(const ImaginaryCase& row) {
+    const NumberField field = field_of({row.c, row.b, 0, false});
+    assert(field.backend_kind() == NumberFieldBackendKind::generic);
+    const Order order = maximal_order_of(field);
+
+    silex::detail::TestHookAccess::reset_imaginary_quadratic_family_fallbacks();
+    ClassUnitResult family;
+    compute_proven(family, order);
+    ASSERT_ROUTE(family.routes.form_setups > 0);
+    ASSERT_ROUTE(family.routes.fallbacks == 0);
+    sflint::Fmpz class_number;
+    assert(family.class_group.order(sflint::FmpzRef(class_number)));
+    assert(fmpz_equal_si(class_number.raw(), row.class_number));
+
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(true,
+                                                                      false);
+    ClassUnitResult generic;
+    compute_proven(generic, order);
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      false);
+    assert(generic.routes.form_setups == 0);
+    assert_same_class_unit_group(family, generic);
+
+    // A form route failing at run time falls back to the generic route in
+    // the same request and publishes its result.
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      true);
+    ClassUnitResult fallback;
+    compute_proven(fallback, order);
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      false);
+    assert(silex::detail::TestHookAccess::
+                   imaginary_quadratic_family_fallbacks() == 1);
+    ASSERT_ROUTE(fallback.routes.fallbacks == 1);
+    assert(fallback.routes.form_setups == 0);
+    assert_same_class_unit_group(fallback, generic);
+}
+
+// A field of quadratic backend kind keeps today's form route, ignores the
+// test switches (no fallback), and keeps the structure-certificate route;
+// a field of generic kind whose plan would need the structure certificate
+// keeps the generic route.
+void test_radicand_backend_and_structure_certificate() {
+    const NumberField radicand_field = field_of({47, 0, -47, true});
+    assert(radicand_field.backend_kind() ==
+           NumberFieldBackendKind::quadratic);
+    const Order radicand_order = maximal_order_of(radicand_field);
+    silex::detail::TestHookAccess::reset_imaginary_quadratic_family_fallbacks();
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(true,
+                                                                      true);
+    ClassUnitResult radicand;
+    compute_proven(radicand, radicand_order);
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      false);
+    ASSERT_ROUTE(radicand.routes.form_setups > 0);
+    assert(silex::detail::TestHookAccess::
+                   imaginary_quadratic_family_fallbacks() == 0);
+
+    // x^2 - x + 1007 has the field of x^2 + 4027 (D = -4027).  A column
+    // limit of 1 puts the base up to the generation bound past the limit,
+    // as test_structure_certificate_skips_honesty (t-factor-base-honesty)
+    // does on that field.
+    const NumberField structure_field = field_of({4027, 0, -4027, true});
+    const Order structure_order = maximal_order_of(structure_field);
+    const NumberField family_field = field_of({1007, -1, 0, false});
+    assert(family_field.backend_kind() == NumberFieldBackendKind::generic);
+    const Order family_order = maximal_order_of(family_field);
+    silex::detail::TestHookAccess::
+            set_quadratic_structure_certificate_column_limit(1);
+    ClassUnitResult structure;
+    compute_proven(structure, structure_order);
+    ClassUnitResult kept_generic;
+    compute_proven(kept_generic, family_order);
+    silex::detail::TestHookAccess::
+            set_quadratic_structure_certificate_column_limit(0);
+    ASSERT_ROUTE(structure.routes.form_setups > 0);
+    assert(kept_generic.routes.form_setups == 0);
+    assert(kept_generic.routes.fallbacks == 0);
+    sflint::Fmpz structure_class_number;
+    sflint::Fmpz kept_class_number;
+    assert(structure.class_group.order(
+            sflint::FmpzRef(structure_class_number)));
+    assert(kept_generic.class_group.order(sflint::FmpzRef(kept_class_number)));
+    assert(fmpz_equal(structure_class_number.raw(), kept_class_number.raw()));
+}
+
 }  // namespace
 
 int main() {
@@ -206,6 +451,10 @@ int main() {
         test_accessors_keep_values(row, field);
         test_element_layer(field);
     }
+    for (const ImaginaryCase& row : kImaginaryCases) {
+        test_imaginary_form_route(row);
+    }
+    test_radicand_backend_and_structure_certificate();
     std::printf("quadratic family routes: %zu fields\n",
                 sizeof(kCases) / sizeof(kCases[0]));
     return 0;

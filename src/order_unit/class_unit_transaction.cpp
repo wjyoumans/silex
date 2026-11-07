@@ -302,18 +302,32 @@ bool select_policy(
 
     flint::fmpz_set(flint::FmpzRef(selected_bound), requested_bound);
     if (quadratic_relation_completion_table || order.degree() >= 3) {
+        // A field of quadratic backend kind (x^2 - d) takes the form
+        // backend's plan as before, and its failure fails the policy.  Any
+        // other imaginary quadratic field takes it when the order passes
+        // the backend's order-based test, and otherwise, or when that plan
+        // declines (the structure-certificate case), keeps today's generic
+        // plan.
+        const bool radicand_backend =
+                order.parent()->backend_kind() ==
+                NumberFieldBackendKind::quadratic;
+        flint::Fmpz form_discriminant;
         const bool specialized_imaginary_quadratic =
                 order.degree() == 2 && policy.unit_rank == 0 &&
-                order.parent()->backend_kind() ==
-                        NumberFieldBackendKind::quadratic;
-        const bool plan_built = specialized_imaginary_quadratic
-                ? relation_search::
-                          build_maximal_imaginary_quadratic_factor_base_plan(
-                                  relation_factor_base_plan, order,
-                                  options.diagnostics)
-                : relation_search::build_relation_factor_base_plan(
-                          relation_factor_base_plan, order,
-                          options.diagnostics);
+                (radicand_backend ||
+                 maximal_imaginary_quadratic_form_order(form_discriminant,
+                                                        order));
+        bool plan_built = specialized_imaginary_quadratic &&
+                relation_search::
+                        build_maximal_imaginary_quadratic_factor_base_plan(
+                                relation_factor_base_plan, order,
+                                options.diagnostics);
+        if (!plan_built &&
+            (!specialized_imaginary_quadratic || !radicand_backend)) {
+            relation_factor_base_plan = RelationFactorBasePlan{};
+            plan_built = relation_search::build_relation_factor_base_plan(
+                    relation_factor_base_plan, order, options.diagnostics);
+        }
         if (!plan_built) {
             return false;
         }
@@ -1108,6 +1122,44 @@ bool compute_class_unit_transaction(
                 units, class_group, order, transaction_factor_base_bound,
                 grh_norm_bounded_base, grh_small_field, transaction_options,
                 run_plan, precision, audit, false);
+    }
+    // A family route that fails at run time falls back to the generic route
+    // within the same request (docs/specs/field-families.md, F1 a): the
+    // imaginary quadratic form route of a field whose backend kind is not
+    // quadratic.  The failed attempt's candidates were discarded
+    // (run_class_unit_attempt touches neither output unless it publishes),
+    // and the generic plan, its bound and a fresh attempt run from scratch,
+    // so publication stays atomic.  A field of quadratic backend kind keeps
+    // today's failure semantics: its form route failing fails the request.
+    if (outcome != ClassUnitAttemptOutcome::published &&
+        relation_factor_base_plan.maximal_imaginary_quadratic_form_route &&
+        order.parent()->backend_kind() != NumberFieldBackendKind::quadratic) {
+        SILEX_PROFILE_EVENT(options.diagnostics,
+                            DiagnosticsModule::class_group,
+                            "class_unit.imaginary_quadratic_family_fallback");
+        ImaginaryQuadraticFormRouteTestSeams::count_fallback();
+        SILEX_LOG(options.diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail,
+                  "imaginary quadratic form route did not complete; "
+                  "rerunning on the generic route");
+        relation_factor_base_plan = RelationFactorBasePlan{};
+        if (relation_search::build_relation_factor_base_plan(
+                    relation_factor_base_plan, order, options.diagnostics)) {
+            flint::fmpz_set(flint::FmpzRef(transaction_factor_base_bound),
+                            flint::FmpzConstRef(
+                                    relation_factor_base_plan.working_bound));
+            flint::fmpz_set(
+                    flint::FmpzRef(audit.policy.selected_factor_base_bound),
+                    flint::FmpzConstRef(transaction_factor_base_bound));
+            audit.factor_base_honesty_failure = FactorBaseHonestyFailure{};
+            audit.last_validation_outcome = nullptr;
+            audit.factor_base_size_limit_exceeded = false;
+            audit.relation_search_budget_cap = RelationSearchBudgetCap::none;
+            outcome = run_class_unit_attempt(
+                    units, class_group, order, transaction_factor_base_bound,
+                    grh_norm_bounded_base, grh_small_field,
+                    transaction_options, run_plan, precision, audit, false);
+        }
     }
     if (outcome == ClassUnitAttemptOutcome::computation_failed) {
         audit.failure_stage = ClassUnitStage::total;

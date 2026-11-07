@@ -244,6 +244,33 @@ public:
                 columns > 0 ? columns : 0, std::memory_order_relaxed);
     }
 
+    // Switches of the imaginary quadratic form route on fields whose
+    // backend kind is not quadratic (ImaginaryQuadraticFormRouteTestSeams):
+    // `force_generic` keeps such a field on the generic route,
+    // `fail_at_run_time` makes its form route fail after the eligibility
+    // test, so compute_class_unit_transaction falls back to the generic
+    // route.  Both off restore production behavior.
+    static void set_imaginary_quadratic_form_route(
+            bool force_generic,
+            bool fail_at_run_time) noexcept {
+        ImaginaryQuadraticFormRouteTestSeams::force_generic_.store(
+                force_generic, std::memory_order_relaxed);
+        ImaginaryQuadraticFormRouteTestSeams::fail_at_run_time_.store(
+                fail_at_run_time, std::memory_order_relaxed);
+    }
+
+    // Number of from-scratch fallbacks of a failed imaginary quadratic form
+    // route since the last reset.
+    static slong imaginary_quadratic_family_fallbacks() noexcept {
+        return ImaginaryQuadraticFormRouteTestSeams::fallbacks_.load(
+                std::memory_order_relaxed);
+    }
+
+    static void reset_imaginary_quadratic_family_fallbacks() noexcept {
+        ImaginaryQuadraticFormRouteTestSeams::fallbacks_.store(
+                0, std::memory_order_relaxed);
+    }
+
     // Labels a set unit group proven without any check.  Tests use it to
     // build a proven-labelled group whose later rejection must come from the
     // class-group gate itself.  Does nothing for an unset group.

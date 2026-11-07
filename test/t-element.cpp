@@ -2513,9 +2513,13 @@ int main() {
     assert(generic_x.norm(sflint::FmpqRef(norm)));
     assert(sflint::fmpq_equal_si(norm, -39));
 
+    // A quadratic-family field of generic backend kind takes the quadratic
+    // conjugate formula through the family metadata.
     assert(generic_out.set_si(7));
-    assert(!generic_x.conjugate(generic_out));
-    assert(generic_out.equal_si(7));
+    assert(generic_x.conjugate(generic_out));
+    assert(generic_out.get_fmpq_poly(sflint::FmpqPolyRef(output_poly)));
+    assert(qcoeff_equal_si(output_poly, 0, 3));
+    assert(qcoeff_equal_si(output_poly, 1, -2));
 
     silex::Element half_theta(field);
     assert(half_theta.scalar_div_si(theta, 2));

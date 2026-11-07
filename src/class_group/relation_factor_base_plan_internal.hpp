@@ -25,7 +25,23 @@ struct RelationFactorBasePlan {
     // class group is certified by its structure certificate instead of the
     // generation bound (ClassGroupGenerationBasis::structure_certificate).
     bool imaginary_quadratic_structure_certificate = false;
+    // Set by specialize_maximal_imaginary_quadratic_factor_base_plan on
+    // success: the plan is the maximal imaginary quadratic form backend's.
+    // On a field whose backend kind is not quadratic the form backend runs
+    // only under such a plan (maximal_imaginary_quadratic_form_order).
+    bool maximal_imaginary_quadratic_form_route = false;
 };
+
+// The order-based test of the maximal imaginary quadratic form backend, its
+// factor-base plan and the class/unit transaction: degree 2, maximal,
+// signature (0, 1), D = disc(O_K) < 0 (Order::discriminant) fitting an
+// slong.  A field of quadratic backend kind (x^2 - d, d squarefree) also
+// keeps today's conductor test; a field of another backend kind (any other
+// quadratic polynomial) passes unless the test-only override
+// ImaginaryQuadraticFormRouteTestSeams::force_generic is set.  Writes D to
+// `discriminant` when it returns true.
+bool maximal_imaginary_quadratic_form_order(flint::Fmpz& discriminant,
+                                            const Order& order) noexcept;
 
 ZetaBfResidueDegreeCache* relation_factor_base_plan_residue_degrees(
         RelationFactorBasePlan& plan,
@@ -153,6 +169,36 @@ public:
 private:
     friend class TestHookAccess;
     inline static std::atomic<slong> column_limit_{0};
+};
+
+// Test-only switches of the imaginary quadratic form route on fields whose
+// backend kind is not quadratic (by_polynomial(x^2 + b x + c) other than
+// x^2 - d with d squarefree).  force_generic makes
+// maximal_imaginary_quadratic_form_order decline such a field, so it keeps
+// the generic route (the route override of the field-family differential
+// tests).  fail_at_run_time makes the form backend fail such a field after
+// its eligibility test, so a test can observe the from-scratch fallback of
+// compute_class_unit_transaction; fallbacks() counts those fallbacks.  Only
+// detail::TestHookAccess sets or reads them; production code reads the
+// switches and increments the counter with relaxed atomics, and no decision
+// reads the counter.  A field of quadratic backend kind ignores them.
+class ImaginaryQuadraticFormRouteTestSeams {
+public:
+    static bool force_generic() noexcept {
+        return force_generic_.load(std::memory_order_relaxed);
+    }
+    static bool fail_at_run_time() noexcept {
+        return fail_at_run_time_.load(std::memory_order_relaxed);
+    }
+    static void count_fallback() noexcept {
+        fallbacks_.fetch_add(1, std::memory_order_relaxed);
+    }
+
+private:
+    friend class TestHookAccess;
+    inline static std::atomic<bool> force_generic_{false};
+    inline static std::atomic<bool> fail_at_run_time_{false};
+    inline static std::atomic<slong> fallbacks_{0};
 };
 
 // Test-only counters of the analytic-bound searches that stop doubling at the

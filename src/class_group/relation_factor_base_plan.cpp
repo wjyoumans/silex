@@ -997,19 +997,8 @@ bool build_maximal_imaginary_quadratic_factor_base_plan(
     SILEX_PROFILE_SCOPE(
             diagnostics, DiagnosticsModule::class_group,
             "class_group.maximal_imaginary_quadratic_factor_base_plan");
-    Signature signature_value;
     flint::Fmpz discriminant;
-    flint::Fmpz conductor;
-    if (order.parent() == nullptr || order.degree() != 2 ||
-        !order.is_maximal() ||
-        order.parent()->backend_kind() != NumberFieldBackendKind::quadratic ||
-        !order.quadratic_conductor(flint::FmpzRef(conductor)) ||
-        !flint::fmpz_is_one(flint::FmpzConstRef(conductor)) ||
-        !signature(signature_value, *order.parent()) ||
-        signature_value.r1() != 0 || signature_value.r2() != 1 ||
-        !order.discriminant(flint::FmpzRef(discriminant)) ||
-        flint::fmpz_sgn(flint::FmpzConstRef(discriminant)) >= 0 ||
-        !flint::fmpz_fits_si(flint::FmpzConstRef(discriminant))) {
+    if (!maximal_imaginary_quadratic_form_order(discriminant, order)) {
         return false;
     }
 
@@ -1217,20 +1206,10 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& plan,
         const Order& order,
         const DiagnosticsContext* diagnostics) noexcept {
-    Signature signature_value;
     flint::Fmpz discriminant;
-    flint::Fmpz conductor;
+    plan.maximal_imaginary_quadratic_form_route = false;
     if (!plan.valid || !plan.order.has_same_data(order) ||
-        order.parent() == nullptr || order.degree() != 2 ||
-        !order.is_maximal() ||
-        order.parent()->backend_kind() != NumberFieldBackendKind::quadratic ||
-        !order.quadratic_conductor(flint::FmpzRef(conductor)) ||
-        !flint::fmpz_is_one(flint::FmpzConstRef(conductor)) ||
-        !signature(signature_value, *order.parent()) ||
-        signature_value.r1() != 0 || signature_value.r2() != 1 ||
-        !order.discriminant(flint::FmpzRef(discriminant)) ||
-        flint::fmpz_sgn(flint::FmpzConstRef(discriminant)) >= 0 ||
-        !flint::fmpz_fits_si(flint::FmpzConstRef(discriminant))) {
+        !maximal_imaginary_quadratic_form_order(discriminant, order)) {
         return false;
     }
 
@@ -1307,6 +1286,14 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
                 return false;
             }
             if (exceeds_limit) {
+                // The structure certificate reads the quadratic backend's
+                // radicand and residue roots (class_group.cpp,
+                // QuadraticStructureCertificate), so a field of another
+                // backend kind keeps the generic route instead.
+                if (order.parent()->backend_kind() !=
+                    NumberFieldBackendKind::quadratic) {
+                    return false;
+                }
                 // The base up to the generation bound cannot be built, so
                 // keep the compact base and certify the class group by its
                 // structure (ClassGroupGenerationBasis::
@@ -1318,6 +1305,7 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
         }
     }
     assert(quadratic_plan_has_generation_route(plan, order));
+    plan.maximal_imaginary_quadratic_form_route = true;
     return true;
 }
 
@@ -1416,4 +1404,28 @@ bool nonindex_prime_residue_degrees(
 }
 
 }  // namespace relation_search
+
+bool maximal_imaginary_quadratic_form_order(flint::Fmpz& discriminant,
+                                            const Order& order) noexcept {
+    if (order.parent() == nullptr || order.degree() != 2 ||
+        !order.is_maximal()) {
+        return false;
+    }
+    if (order.parent()->backend_kind() == NumberFieldBackendKind::quadratic) {
+        flint::Fmpz conductor;
+        if (!order.quadratic_conductor(flint::FmpzRef(conductor)) ||
+            !flint::fmpz_is_one(flint::FmpzConstRef(conductor))) {
+            return false;
+        }
+    } else if (ImaginaryQuadraticFormRouteTestSeams::force_generic()) {
+        return false;
+    }
+    Signature signature_value;
+    return signature(signature_value, *order.parent()) &&
+           signature_value.r1() == 0 && signature_value.r2() == 1 &&
+           order.discriminant(flint::FmpzRef(discriminant)) &&
+           flint::fmpz_sgn(flint::FmpzConstRef(discriminant)) < 0 &&
+           flint::fmpz_fits_si(flint::FmpzConstRef(discriminant));
+}
+
 }  // namespace silex::detail

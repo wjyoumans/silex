@@ -1,7 +1,9 @@
 #include <silex/class_group.hpp>
 
+#include <silex/flint/fmpq.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/qfb.hpp>
+#include <silex/order_element.hpp>
 #include <silex/signature.hpp>
 
 #include "../ideal/ideal_access_internal.hpp"
@@ -556,19 +558,147 @@ bool quadratic_factor_base_row_hnf(
            ::fmpz_equal(norm.raw(), correction.raw()) != 0;
 }
 
-bool quadratic_integral_generator(Element& out,
-                                  const NumberField& field,
-                                  flint::FmpzConstRef radicand) noexcept {
-    Element theta(field);
-    Element shifted(field);
-    if (!out.is_defined() || !theta.is_defined() || !shifted.is_defined() ||
-        !theta.gen()) {
+// The basis (1, omega) of O_K the form backend works in, built from the
+// order's discriminant D and the field's generator theta, never from the
+// radicand (docs/specs/field-families.md C2, the move of
+// docs/specs/real-quadratic-forms.md Section 8).  Both 2 theta - Tr(theta)
+// and sqrt D generate K, so (2 theta - Tr(theta))^2 = Tr(theta)^2 -
+// 4 N(theta) = s^2 D for a positive rational s, and sqrt D =
+// (2 theta - Tr(theta)) / s; omega = (t + sqrt D) / 2 with t = D mod 2, of
+// trace t and norm (t - D) / 4 (quadratic_order_trace_and_norm).  On x^2 - d
+// with d squarefree this is theta for D = 4 d and (1 + theta) / 2 for D = d,
+// the omega the backend built from the radicand before.  The order's own
+// Z-basis of O_K may differ from (1, omega) (x^2 - x + 7, of index 3 over
+// O_K = Z[(1 + sqrt(-3)) / 2], or x^2 + 2 x + 12); the two differ by an
+// exact unimodular change of basis: the rows of `to_order` are the order
+// coordinates of 1 and omega, `from_order` is its inverse, and `identity`
+// says the order's basis is (1, omega).
+struct QuadraticOmegaBasis {
+    Element omega;
+    flint::FmpzMat to_order{2, 2};
+    flint::FmpzMat from_order{2, 2};
+    bool identity = true;
+};
+
+bool quadratic_omega_basis(QuadraticOmegaBasis& out,
+                           const Order& order,
+                           flint::FmpzConstRef discriminant) noexcept {
+    if (order.parent() == nullptr || order.degree() != 2 ||
+        flint::fmpz_is_zero(discriminant)) {
         return false;
     }
-    if (flint::fmpz_fdiv_ui(radicand, 4) == 1) {
-        return shifted.add_si(theta, 1) && out.scalar_div_si(shifted, 2);
+    const NumberField& field = *order.parent();
+    Element theta(field);
+    flint::Fmpq theta_trace;
+    flint::Fmpq theta_norm;
+    flint::Fmpq ratio;
+    flint::Fmpq scratch;
+    if (!theta.is_defined() || !theta.gen() ||
+        !theta.trace(flint::FmpqRef(theta_trace)) ||
+        !theta.norm(flint::FmpqRef(theta_norm))) {
+        return false;
     }
-    return out.set(theta);
+    // ratio = (Tr^2 - 4 N) / D = s^2.
+    ::fmpq_mul(ratio.raw(), theta_trace.raw(), theta_trace.raw());
+    ::fmpq_mul_2exp(scratch.raw(), theta_norm.raw(), 2);
+    ::fmpq_sub(ratio.raw(), ratio.raw(), scratch.raw());
+    ::fmpq_div_fmpz(ratio.raw(), ratio.raw(), discriminant.raw());
+    if (::fmpq_sgn(ratio.raw()) <= 0 ||
+        ::fmpz_is_square(fmpq_numref(ratio.raw())) == 0 ||
+        ::fmpz_is_square(fmpq_denref(ratio.raw())) == 0) {
+        return false;
+    }
+    // ratio = 1 / s.
+    ::fmpz_sqrt(fmpq_numref(ratio.raw()), fmpq_numref(ratio.raw()));
+    ::fmpz_sqrt(fmpq_denref(ratio.raw()), fmpq_denref(ratio.raw()));
+    ::fmpq_inv(ratio.raw(), ratio.raw());
+
+    // omega = (t - Tr(theta) / s) / 2 + theta / s.
+    const slong t = ::fmpz_is_odd(discriminant.raw()) != 0 ? 1 : 0;
+    flint::FmpqPoly omega_poly;
+    ::fmpq_mul(scratch.raw(), theta_trace.raw(), ratio.raw());
+    ::fmpq_neg(scratch.raw(), scratch.raw());
+    ::fmpq_add_si(scratch.raw(), scratch.raw(), t);
+    ::fmpq_div_2exp(scratch.raw(), scratch.raw(), 1);
+    ::fmpq_poly_set_coeff_fmpq(omega_poly.raw(), 0, scratch.raw());
+    ::fmpq_poly_set_coeff_fmpq(omega_poly.raw(), 1, ratio.raw());
+    out.omega = Element(field);
+    if (!out.omega.is_defined() ||
+        !out.omega.set_fmpq_poly(flint::FmpqPolyConstRef(omega_poly))) {
+        return false;
+    }
+    // Exact check: omega has trace t and norm (t - D) / 4.
+    flint::Fmpq omega_trace;
+    flint::Fmpq omega_norm;
+    flint::Fmpz expected_norm;
+    ::fmpz_sub_si(expected_norm.raw(), discriminant.raw(), t);
+    ::fmpz_neg(expected_norm.raw(), expected_norm.raw());
+    if (!out.omega.trace(flint::FmpqRef(omega_trace)) ||
+        !out.omega.norm(flint::FmpqRef(omega_norm)) ||
+        ::fmpq_equal_si(omega_trace.raw(), t) == 0 ||
+        ::fmpz_fdiv_ui(expected_norm.raw(), 4) != 0) {
+        return false;
+    }
+    ::fmpz_fdiv_q_2exp(expected_norm.raw(), expected_norm.raw(), 2);
+    if (::fmpz_is_one(fmpq_denref(omega_norm.raw())) == 0 ||
+        ::fmpz_equal(fmpq_numref(omega_norm.raw()), expected_norm.raw()) ==
+                0) {
+        return false;
+    }
+
+    // Order coordinates of 1 and omega, and the inverse change of basis.
+    Element one(field);
+    OrderElement in_order(order);
+    flint::FmpzMat coordinates(1, 2);
+    if (!one.is_defined() || !in_order.is_defined() || !one.one()) {
+        return false;
+    }
+    const Element* basis_elements[2] = {&one, &out.omega};
+    for (slong i = 0; i < 2; ++i) {
+        if (!in_order.set_element(*basis_elements[i]) ||
+            !in_order.get_coordinates(flint::FmpzMatRef(coordinates))) {
+            return false;
+        }
+        for (slong j = 0; j < 2; ++j) {
+            ::fmpz_set(::fmpz_mat_entry(out.to_order.raw(), i, j),
+                       ::fmpz_mat_entry(coordinates.raw(), 0, j));
+        }
+    }
+    flint::Fmpz determinant;
+    ::fmpz_mat_det(determinant.raw(), out.to_order.raw());
+    if (!::fmpz_is_pm1(determinant.raw())) {
+        return false;
+    }
+    // from_order = det * [[m11, -m01], [-m10, m00]].
+    auto entry = [](flint::FmpzMat& matrix, slong i, slong j) noexcept {
+        return ::fmpz_mat_entry(matrix.raw(), i, j);
+    };
+    ::fmpz_mul(entry(out.from_order, 0, 0), determinant.raw(),
+               entry(out.to_order, 1, 1));
+    ::fmpz_mul(entry(out.from_order, 1, 1), determinant.raw(),
+               entry(out.to_order, 0, 0));
+    ::fmpz_mul(entry(out.from_order, 0, 1), determinant.raw(),
+               entry(out.to_order, 0, 1));
+    ::fmpz_neg(entry(out.from_order, 0, 1), entry(out.from_order, 0, 1));
+    ::fmpz_mul(entry(out.from_order, 1, 0), determinant.raw(),
+               entry(out.to_order, 1, 0));
+    ::fmpz_neg(entry(out.from_order, 1, 0), entry(out.from_order, 1, 0));
+    out.identity = ::fmpz_mat_is_one(out.to_order.raw()) != 0;
+    return true;
+}
+
+// Rewrites the rows of `rows`, coordinates in one Z-basis of O_K, into the
+// other through `change` (to_order or from_order of a QuadraticOmegaBasis).
+bool quadratic_change_basis(flint::FmpzMat& rows,
+                            const flint::FmpzMat& change) noexcept {
+    if (flint::fmpz_mat_ncols(flint::FmpzMatConstRef(rows)) != 2) {
+        return false;
+    }
+    flint::FmpzMat product(flint::fmpz_mat_nrows(flint::FmpzMatConstRef(rows)),
+                           2);
+    ::fmpz_mat_mul(product.raw(), rows.raw(), change.raw());
+    ::fmpz_mat_swap(product.raw(), rows.raw());
+    return true;
 }
 
 bool quadratic_form_prime_shift(
@@ -650,11 +780,14 @@ bool quadratic_form_prime_orientation_matches(
 }
 
 // True when the factor-base prime at `index` is p Z + (omega - root) Z:
-// its HNF in the order basis (1, omega) equals the HNF of the rows (p, 0)
-// and (-root, 1), formed as quadratic_factor_base_row_hnf forms it.  This
-// checks the prime itself rather than the convention under which its cached
-// root was recorded.  False also when the prime or its HNF is unavailable.
+// its HNF in the order basis equals the HNF of the rows (p, 0) and
+// (-root, 1) in the basis (1, omega), formed as
+// quadratic_factor_base_row_hnf forms it and mapped to the order basis.
+// This checks the prime itself rather than the convention under which its
+// cached root was recorded.  False also when the prime or its HNF is
+// unavailable.
 bool quadratic_prime_column_has_root(const Order& order,
+                                     const QuadraticOmegaBasis& basis,
                                      const FactorBase& base,
                                      slong index,
                                      flint::FmpzConstRef rational_prime,
@@ -675,6 +808,9 @@ bool quadratic_prime_column_has_root(const Order& order,
     ::fmpz_neg(::fmpz_mat_entry(rows.raw(), 1, 0),
                ::fmpz_mat_entry(rows.raw(), 1, 0));
     ::fmpz_one(::fmpz_mat_entry(rows.raw(), 1, 1));
+    if (!basis.identity && !quadratic_change_basis(rows, basis.to_order)) {
+        return false;
+    }
     ::fmpz_mat_hnf_xgcd(expected.raw(), rows.raw());
     return ::fmpz_mat_equal(expected.raw(), column_hnf.raw()) != 0;
 }
@@ -682,24 +818,29 @@ bool quadratic_prime_column_has_root(const Order& order,
 bool identify_quadratic_form_primes(
         std::vector<QuadraticFormPrime>& out,
         const Order& order,
+        const QuadraticOmegaBasis& basis,
         const FactorBase& base,
         flint::FmpzConstRef discriminant,
         const DiagnosticsContext* diagnostics) noexcept {
     out.clear();
     if (order.parent() == nullptr || base.parent() == nullptr ||
-        !base.parent()->has_same_data(order)) {
+        !base.parent()->has_same_data(order) ||
+        !basis.omega.has_parent(*order.parent())) {
         return false;
     }
 
-    flint::Fmpz radicand;
     flint::Fmpz omega_trace;
     flint::Fmpz omega_norm;
-    Element omega(*order.parent());
-    if (!order.parent()->quadratic_radicand(flint::FmpzRef(radicand)) ||
-        !quadratic_integral_generator(
-                omega, *order.parent(), flint::FmpzConstRef(radicand))) {
-        return false;
-    }
+    const Element& omega = basis.omega;
+    // A prime's cached residue root is omega modulo p only on the quadratic
+    // backend, whose decomposition factors the minimal polynomial of this
+    // omega (prime_ideal.cpp, residue_polynomial_uses_quadratic_integral_
+    // generator), with the order basis (1, omega).  Elsewhere each prime is
+    // identified by comparing it with p Z + (omega - r) Z for the two roots
+    // r of x^2 - t x + n modulo p (quadratic_prime_column_has_root).
+    const bool cached_roots_are_omega =
+            basis.identity && order.parent()->backend_kind() ==
+                                      NumberFieldBackendKind::quadratic;
     // Only the root check below uses the trace t; without it every prime is
     // left unchecked and the row HNF builder declines.
     const bool omega_trace_ready = quadratic_order_trace_and_norm(
@@ -744,6 +885,23 @@ bool identify_quadratic_form_primes(
             return false;
         }
 
+        // Without cached omega roots: the root r of each prime, compared
+        // as ideals, kept for the oriented prime below.
+        flint::Fmpz oriented_shift;
+        flint::Fmpz conjugate_shift;
+        if (!cached_roots_are_omega) {
+            if (!omega_trace_ready ||
+                !quadratic_form_prime_shift(oriented_shift, discriminant,
+                                            flint::QfbConstRef(entry.form))) {
+                return false;
+            }
+            ::fmpz_mod(oriented_shift.raw(), oriented_shift.raw(),
+                       entry.rational_prime.raw());
+            ::fmpz_sub(conjugate_shift.raw(), omega_trace.raw(),
+                       oriented_shift.raw());
+            ::fmpz_mod(conjugate_shift.raw(), conjugate_shift.raw(),
+                       entry.rational_prime.raw());
+        }
         for (slong offset = 0; offset < length; ++offset) {
             slong factor_base_index = -1;
             bool orientation_matches = false;
@@ -752,11 +910,25 @@ bool identify_quadratic_form_primes(
                 return false;
             }
             const PrimeIdeal* prime = base.prime_at(factor_base_index);
-            if (prime == nullptr ||
-                !quadratic_form_prime_orientation_matches(
-                        orientation_matches, *prime, discriminant,
-                        flint::FmpzConstRef(entry.rational_prime),
-                        flint::QfbConstRef(entry.form))) {
+            if (prime == nullptr) {
+                return false;
+            }
+            if (cached_roots_are_omega) {
+                if (!quadratic_form_prime_orientation_matches(
+                            orientation_matches, *prime, discriminant,
+                            flint::FmpzConstRef(entry.rational_prime),
+                            flint::QfbConstRef(entry.form))) {
+                    return false;
+                }
+            } else if (quadratic_prime_column_has_root(
+                               order, basis, base, factor_base_index,
+                               flint::FmpzConstRef(entry.rational_prime),
+                               flint::FmpzConstRef(oriented_shift))) {
+                orientation_matches = true;
+            } else if (!quadratic_prime_column_has_root(
+                               order, basis, base, factor_base_index,
+                               flint::FmpzConstRef(entry.rational_prime),
+                               flint::FmpzConstRef(conjugate_shift))) {
                 return false;
             }
             if (orientation_matches) {
@@ -810,6 +982,18 @@ bool identify_quadratic_form_primes(
              entry.conjugate_factor_base_index < 0)) {
             return false;
         }
+        if (!cached_roots_are_omega) {
+            // Each prime of the block was identified above as
+            // p Z + (omega - r) Z with r its root, so the columns match.
+            flint::fmpz_set(flint::FmpzRef(entry.oriented_root),
+                            flint::FmpzConstRef(
+                                    entry.factor_base_orientation > 0
+                                            ? oriented_shift
+                                            : conjugate_shift));
+            entry.roots_match_columns = true;
+            out.emplace_back(std::move(entry));
+            continue;
+        }
         const PrimeIdeal* oriented_prime =
                 base.prime_at(entry.oriented_factor_base_index);
         const flint::Fmpz* oriented_root =
@@ -828,13 +1012,15 @@ bool identify_quadratic_form_primes(
             entry.roots_match_columns =
                     omega_trace_ready &&
                     quadratic_prime_column_has_root(
-                            order, base, entry.oriented_factor_base_index,
+                            order, basis, base,
+                            entry.oriented_factor_base_index,
                             flint::FmpzConstRef(entry.rational_prime),
                             flint::FmpzConstRef(entry.oriented_root)) &&
                     (entry.ramified ||
                      entry.conjugate_factor_base_index < 0 ||
                      quadratic_prime_column_has_root(
-                             order, base, entry.conjugate_factor_base_index,
+                             order, basis, base,
+                             entry.conjugate_factor_base_index,
                              flint::FmpzConstRef(entry.rational_prime),
                              flint::FmpzConstRef(conjugate_root)));
         }
@@ -1064,6 +1250,7 @@ void add_form_factorization_row(
 bool principal_generator_from_factor_base_row(
         Element& out,
         const Order& order,
+        const QuadraticOmegaBasis& basis,
         const FactorBase& base,
         const std::vector<QuadraticFormPrime>& form_primes,
         flint::FmpzMatConstRef row,
@@ -1141,8 +1328,12 @@ bool principal_generator_from_factor_base_row(
                 return false;
             }
         }
+        // The HNF is in the order basis; the norm form below reads a
+        // Z-basis of the row ideal in the basis (1, omega).
         if (!numerator.get_hnf(flint::FmpzMatRef(hnf)) ||
-            !numerator.norm(flint::FmpzRef(numerator_norm))) {
+            !numerator.norm(flint::FmpzRef(numerator_norm)) ||
+            (!basis.identity &&
+             !quadratic_change_basis(hnf, basis.from_order))) {
             SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
                       LogLevel::detail,
                       "quadratic witness row ideal HNF or norm extraction "
@@ -1191,10 +1382,12 @@ bool principal_generator_from_factor_base_row(
                     flint::FmpzConstRef(product));
 
     Element integral_element(*order.parent());
-    // The coordinates prove membership in the row ideal spanned by hnf.
-    // Equal element and ideal norms then make (integral_element) a contained
-    // ideal of index one.
+    // The coordinates, in the basis (1, omega), prove membership in the row
+    // ideal spanned by hnf.  Equal element and ideal norms then make
+    // (integral_element) a contained ideal of index one.
     if (!integral_element.is_defined() ||
+        (!basis.identity &&
+         !quadratic_change_basis(coordinates, basis.to_order)) ||
         !integral_generator.set_coordinates(
                 flint::FmpzMatConstRef(coordinates)) ||
         !integral_generator.get_element(integral_element) ||
@@ -1274,23 +1467,43 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
             active_diagnostics, DiagnosticsModule::class_group,
             "class_group.maximal_imaginary_quadratic_relations");
 
-    Signature signature_value;
     flint::Fmpz discriminant;
-    flint::Fmpz conductor;
-    if (order.parent() == nullptr || order.degree() != 2 ||
-        !order.is_maximal() ||
-        order.parent()->backend_kind() != NumberFieldBackendKind::quadratic ||
-        !order.quadratic_conductor(flint::FmpzRef(conductor)) ||
-        !flint::fmpz_is_one(flint::FmpzConstRef(conductor)) ||
-        !signature(signature_value, *order.parent()) ||
-        signature_value.r1() != 0 || signature_value.r2() != 1 ||
-        !order.discriminant(flint::FmpzRef(discriminant)) ||
-        flint::fmpz_sgn(flint::FmpzConstRef(discriminant)) >= 0 ||
-        !flint::fmpz_fits_si(flint::FmpzConstRef(discriminant)) ||
+    if (!detail::maximal_imaginary_quadratic_form_order(discriminant,
+                                                        order) ||
         !flint::fmpz_abs_fits_ui(factor_base_bound) ||
         options.target_relation_kernel_units != 0 ||
         options.max_candidates <= 0 || options.max_relations <= 0 ||
         base_.parent() == nullptr || !base_.parent()->has_same_data(order)) {
+        return SpecializedRelationBackendStatus::unavailable;
+    }
+    // A field of another backend kind than quadratic (any quadratic
+    // polynomial but x^2 - d with d squarefree) takes the form backend only
+    // under the plan built for it in a `proven` class/unit transaction
+    // (specialize_maximal_imaginary_quadratic_factor_base_plan), whose
+    // failure the transaction answers with the generic route
+    // (compute_class_unit_transaction, F1 a of docs/specs/field-families.md);
+    // anywhere else it keeps the generic route.
+    const bool radicand_backend = order.parent()->backend_kind() ==
+                                  NumberFieldBackendKind::quadratic;
+    if (!radicand_backend) {
+        const detail::RelationFactorBasePlan* const plan =
+                class_unit_transaction_context_ != nullptr
+                        ? class_unit_transaction_context_
+                                  ->relation_factor_base_plan
+                        : nullptr;
+        if (plan == nullptr || !plan->valid ||
+            !plan->maximal_imaginary_quadratic_form_route ||
+            !plan->order.has_same_data(order)) {
+            return SpecializedRelationBackendStatus::unavailable;
+        }
+        if (detail::ImaginaryQuadraticFormRouteTestSeams::
+                    fail_at_run_time()) {
+            return SpecializedRelationBackendStatus::failed;
+        }
+    }
+    QuadraticOmegaBasis omega_basis;
+    if (!quadratic_omega_basis(omega_basis, order,
+                               flint::FmpzConstRef(discriminant))) {
         return SpecializedRelationBackendStatus::unavailable;
     }
 
@@ -1311,7 +1524,7 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
                 "class_group.maximal_imaginary_quadratic_relations."
                 "form_setup");
         const bool form_primes_ready = identify_quadratic_form_primes(
-                form_primes, order, base_,
+                form_primes, order, omega_basis, base_,
                 flint::FmpzConstRef(discriminant), active_diagnostics);
         exact_discriminant_minus_three =
                 form_primes_ready &&
@@ -1419,7 +1632,7 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
             RelationAppendOutcome outcome = RelationAppendOutcome::none;
             if (!generator.is_defined() || !relation.is_defined() ||
                 !principal_generator_from_factor_base_row(
-                        generator, order, base_, form_primes,
+                        generator, order, omega_basis, base_, form_primes,
                         flint::FmpzMatConstRef(row),
                         flint::FmpzConstRef(discriminant),
                         active_diagnostics) ||
@@ -1632,7 +1845,8 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
                             staged_relation_rows[staged_index]);
                     if (!generator.is_defined() ||
                         !principal_generator_from_factor_base_row(
-                                generator, order, base_, form_primes, row,
+                                generator, order, omega_basis, base_,
+                                form_primes, row,
                                 flint::FmpzConstRef(discriminant),
                                 active_diagnostics) ||
                         !append_verified_relation(
@@ -1675,8 +1889,8 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
                     Element generator(*order.parent());
                     if (!generator.is_defined() ||
                         !principal_generator_from_factor_base_row(
-                                generator, order, base_, form_primes,
-                                row_window.const_ref(),
+                                generator, order, omega_basis, base_,
+                                form_primes, row_window.const_ref(),
                                 flint::FmpzConstRef(discriminant),
                                 active_diagnostics) ||
                         !append_verified_relation(
@@ -1955,21 +2169,37 @@ bool maximal_imaginary_quadratic_row_hnf(flint::FmpzMat& hnf,
     flint::Fmpz omega_trace;
     flint::Fmpz omega_norm;
     std::vector<QuadraticFormPrime> form_primes;
+    QuadraticOmegaBasis omega_basis;
     if (order.degree() != 2 || !order.is_maximal() ||
         !order.discriminant(flint::FmpzRef(discriminant)) ||
         !quadratic_order_trace_and_norm(
                 omega_trace, omega_norm,
                 flint::FmpzConstRef(discriminant)) ||
+        !quadratic_omega_basis(omega_basis, order,
+                               flint::FmpzConstRef(discriminant)) ||
         !identify_quadratic_form_primes(
-                form_primes, order, base,
+                form_primes, order, omega_basis, base,
                 flint::FmpzConstRef(discriminant), nullptr)) {
         return false;
     }
     if (route == QuadraticRowHnfRoute::binary_form) {
-        return quadratic_factor_base_row_hnf(
-                hnf, norm, denominator, base, form_primes, row,
-                flint::FmpzConstRef(omega_trace),
-                flint::FmpzConstRef(omega_norm));
+        // The builder's HNF is in the basis (1, omega); map it to the order
+        // basis, where the Ideal route's HNF is.
+        if (!quadratic_factor_base_row_hnf(
+                    hnf, norm, denominator, base, form_primes, row,
+                    flint::FmpzConstRef(omega_trace),
+                    flint::FmpzConstRef(omega_norm))) {
+            return false;
+        }
+        if (!omega_basis.identity) {
+            if (!quadratic_change_basis(hnf, omega_basis.to_order)) {
+                return false;
+            }
+            flint::FmpzMat mapped(2, 2);
+            ::fmpz_mat_hnf_xgcd(mapped.raw(), hnf.raw());
+            ::fmpz_mat_swap(mapped.raw(), hnf.raw());
+        }
+        return true;
     }
     Ideal numerator(order);
     return numerator.is_defined() &&
@@ -1988,13 +2218,16 @@ bool MaximalImaginaryQuadraticRowTestEntry::row_generator(
         bool use_row_hnf_builder) noexcept {
     flint::Fmpz discriminant;
     std::vector<QuadraticFormPrime> form_primes;
+    QuadraticOmegaBasis omega_basis;
     return order.degree() == 2 && order.is_maximal() &&
            order.discriminant(flint::FmpzRef(discriminant)) &&
+           quadratic_omega_basis(omega_basis, order,
+                                 flint::FmpzConstRef(discriminant)) &&
            identify_quadratic_form_primes(
-                   form_primes, order, base,
+                   form_primes, order, omega_basis, base,
                    flint::FmpzConstRef(discriminant), nullptr) &&
            principal_generator_from_factor_base_row(
-                   out, order, base, form_primes, row,
+                   out, order, omega_basis, base, form_primes, row,
                    flint::FmpzConstRef(discriminant), nullptr,
                    use_row_hnf_builder);
 }
