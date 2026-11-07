@@ -2,6 +2,7 @@
 
 #include "element_internal.hpp"
 #include "fmpz_poly_product_internal.hpp"
+#include "../number_field/number_field_internal.hpp"
 
 #include <silex/diagnostics.hpp>
 #include <silex/flint/fmpz_poly.hpp>
@@ -24,6 +25,47 @@ bool ensure_parent(Element& out, const NumberField& field) noexcept {
 }
 
 }  // namespace detail
+
+namespace {
+
+// The quadratic family metadata of `field` (NumberField::family() ==
+// quadratic: a monic integral quadratic defining polynomial, recognized at
+// construction), or null.  The quadratic element formulas below follow this
+// metadata, not the backend kind, so x^2 + b x + c fields reach them too:
+// they are the x^2 - d formulas after the exact change of basis
+// theta = (u + v sqrt(d)) / w of QuadraticField::generator_in_radicand.
+const detail::NumberFieldData* quadratic_family_data(
+        const NumberField& field) noexcept {
+    const detail::NumberFieldData* data =
+            detail::NumberFieldAccess::data(field);
+    return data != nullptr && data->family == NumberFieldFamily::quadratic &&
+                   data->has_quadratic_metadata
+            ? data
+            : nullptr;
+}
+
+// True when theta = sqrt(d) itself (u = 0, v = w = 1), the generator shape
+// x^2 - d with d squarefree, where the formulas need no change of basis.
+bool generator_is_radicand(const detail::NumberFieldData& data) noexcept {
+    return fmpz_is_zero(data.generator_u.raw()) != 0 &&
+           fmpz_is_one(data.generator_v.raw()) != 0 &&
+           fmpz_is_one(data.generator_w.raw()) != 0;
+}
+
+// Writes a + b theta = p + q sqrt(d): p = a + b u / w, q = b v / w.
+void quadratic_radicand_coordinates(flint::Fmpq& p,
+                                    flint::Fmpq& q,
+                                    const flint::Fmpq& a,
+                                    const flint::Fmpq& b,
+                                    const detail::NumberFieldData& data) noexcept {
+    fmpq_mul_fmpz(p.raw(), b.raw(), data.generator_u.raw());
+    fmpq_div_fmpz(p.raw(), p.raw(), data.generator_w.raw());
+    fmpq_add(p.raw(), p.raw(), a.raw());
+    fmpq_mul_fmpz(q.raw(), b.raw(), data.generator_v.raw());
+    fmpq_div_fmpz(q.raw(), q.raw(), data.generator_w.raw());
+}
+
+}  // namespace
 
 Element::Element(const NumberField& parent) noexcept {
     define(parent);
@@ -383,11 +425,20 @@ bool Element::is_square(
         known = false;
     }
 
-    if (!known && parent_.degree() != 1 &&
-        parent_.backend_kind() == NumberFieldBackendKind::quadratic) {
-        flint::Fmpz radicand;
-        if (parent_.quadratic_radicand(flint::FmpzRef(radicand))) {
-            known = detail::is_square_quadratic(flag, candidate, *this, radicand.raw());
+    if (!known && parent_.degree() != 1) {
+        const detail::NumberFieldData* quadratic =
+                quadratic_family_data(parent_);
+        if (quadratic != nullptr) {
+            known = generator_is_radicand(*quadratic)
+                    ? detail::is_square_quadratic(
+                              flag, candidate, *this,
+                              quadratic->family_radicand.raw())
+                    : detail::is_square_quadratic_generator(
+                              flag, candidate, *this,
+                              quadratic->family_radicand.raw(),
+                              quadratic->generator_u.raw(),
+                              quadratic->generator_v.raw(),
+                              quadratic->generator_w.raw());
         }
     }
 
@@ -503,12 +554,23 @@ bool Element::trace(flint::FmpqRef out) const noexcept {
     }
 
     const nf_struct* field = parent_.raw_flint_field();
-    if (parent_.backend_kind() == NumberFieldBackendKind::quadratic) {
+    const detail::NumberFieldData* quadratic = quadratic_family_data(parent_);
+    if (quadratic != nullptr) {
+        // Tr(p + q sqrt(d)) = 2 p.
         flint::FmpqPoly polynomial;
         flint::Fmpq constant;
 
         nf_elem_get_fmpq_poly(polynomial.raw(), value_.raw(), field);
         fmpq_poly_get_coeff_fmpq(constant.raw(), polynomial.raw(), 0);
+        if (!generator_is_radicand(*quadratic)) {
+            flint::Fmpq linear;
+            flint::Fmpq q;
+            flint::Fmpq p;
+            fmpq_poly_get_coeff_fmpq(linear.raw(), polynomial.raw(), 1);
+            quadratic_radicand_coordinates(p, q, constant, linear,
+                                           *quadratic);
+            fmpq_swap(constant.raw(), p.raw());
+        }
         fmpq_mul_2exp(out.raw(), constant.raw(), 1);
         return true;
     }
@@ -648,9 +710,9 @@ bool Element::norm(flint::FmpqRef out) const noexcept {
     }
 
     const nf_struct* field = parent_.raw_flint_field();
-    flint::Fmpz radicand;
-    if (parent_.backend_kind() == NumberFieldBackendKind::quadratic &&
-        parent_.quadratic_radicand(flint::FmpzRef(radicand))) {
+    const detail::NumberFieldData* quadratic = quadratic_family_data(parent_);
+    if (quadratic != nullptr) {
+        // N(p + q sqrt(d)) = p^2 - d q^2.
         flint::FmpqPoly polynomial;
         flint::Fmpq constant;
         flint::Fmpq linear;
@@ -659,10 +721,19 @@ bool Element::norm(flint::FmpqRef out) const noexcept {
         nf_elem_get_fmpq_poly(polynomial.raw(), value_.raw(), field);
         fmpq_poly_get_coeff_fmpq(constant.raw(), polynomial.raw(), 0);
         fmpq_poly_get_coeff_fmpq(linear.raw(), polynomial.raw(), 1);
+        if (!generator_is_radicand(*quadratic)) {
+            flint::Fmpq p;
+            flint::Fmpq q;
+            quadratic_radicand_coordinates(p, q, constant, linear,
+                                           *quadratic);
+            fmpq_swap(constant.raw(), p.raw());
+            fmpq_swap(linear.raw(), q.raw());
+        }
 
         fmpq_mul(out.raw(), constant.raw(), constant.raw());
         fmpq_mul(term.raw(), linear.raw(), linear.raw());
-        fmpq_mul_fmpz(term.raw(), term.raw(), radicand.raw());
+        fmpq_mul_fmpz(term.raw(), term.raw(),
+                      quadratic->family_radicand.raw());
         fmpq_sub(out.raw(), out.raw(), term.raw());
         return true;
     }
@@ -677,17 +748,32 @@ bool Element::norm(flint::FmpqRef out) const noexcept {
 }
 
 bool Element::conjugate(Element& out) const noexcept {
-    if (!has_same_parent(out) ||
-        parent_.backend_kind() != NumberFieldBackendKind::quadratic) {
+    const detail::NumberFieldData* quadratic =
+            has_same_parent(out) ? quadratic_family_data(parent_) : nullptr;
+    if (quadratic == nullptr) {
         return false;
     }
 
+    // p + q sqrt(d) -> p - q sqrt(d); with theta = (u + v sqrt(d)) / w this
+    // is a + b theta -> (a + 2 b u / w) - b theta.
     const nf_struct* field = parent_.raw_flint_field();
     flint::FmpqPoly polynomial;
     flint::Fmpq linear;
 
     nf_elem_get_fmpq_poly(polynomial.raw(), value_.raw(), field);
     fmpq_poly_get_coeff_fmpq(linear.raw(), polynomial.raw(), 1);
+    if (fmpz_is_zero(quadratic->generator_u.raw()) == 0) {
+        flint::Fmpq constant;
+        flint::Fmpq shift;
+        fmpq_poly_get_coeff_fmpq(constant.raw(), polynomial.raw(), 0);
+        fmpq_mul_fmpz(shift.raw(), linear.raw(),
+                      quadratic->generator_u.raw());
+        fmpq_mul_2exp(shift.raw(), shift.raw(), 1);
+        fmpq_div_fmpz(shift.raw(), shift.raw(),
+                      quadratic->generator_w.raw());
+        fmpq_add(constant.raw(), constant.raw(), shift.raw());
+        fmpq_poly_set_coeff_fmpq(polynomial.raw(), 0, constant.raw());
+    }
     fmpq_neg(linear.raw(), linear.raw());
     fmpq_poly_set_coeff_fmpq(polynomial.raw(), 1, linear.raw());
     nf_elem_set_fmpq_poly(out.value_.raw(), polynomial.raw(), field);

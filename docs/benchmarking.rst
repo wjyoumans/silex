@@ -95,6 +95,9 @@ Native workload surface
    * - ``b-silex-lat_hnf``, ``b-silex-lat_lll``,
        ``b-silex-lat_intersection``
      - Exact lattice kernels and reduction quality.
+   * - ``b-silex-nf_elt_quadratic``
+     - Quadratic element trace, norm, conjugate and square root on
+       ``x^2 + 47`` and ``x^2 - x + 12`` (the same field).
    * - ``b-silex-nf_ord_maximal_order``,
        ``b-silex-nf_ord_pmaximal_overorder``
      - Direct quadratic rows and native generic smoke rows.

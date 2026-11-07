@@ -168,7 +168,14 @@ Changed
   identical outputs.  The presets compile with ``-fno-fat-lto-objects``, so a
   static ``libsilex.a`` built from them holds LTO bytecode only and needs the
   same compiler to link.
-
+- ``Element::trace``, ``norm``, ``conjugate`` and ``is_square`` use the
+  quadratic formulas on every field whose ``family()`` is ``quadratic``,
+  including fields defined by ``x^2 - x + c`` or any other monic integral
+  quadratic, through the exact change of basis to ``sqrt(d)`` given by
+  ``QuadraticField::generator_in_radicand``.  ``Element::conjugate``, which
+  returned ``false`` unless ``backend_kind()`` was ``quadratic``, now
+  succeeds on those fields.  Traces, norms and square roots are unchanged
+  (each is exact on both routes).  See :doc:`../reference/quadratic_fields`.
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the

@@ -81,6 +81,8 @@ silex_add_benchmark(b-silex-fmpz_smat_rank
         fmpz_smat/b-fmpz_smat_rank.cpp)
 silex_add_benchmark(b-silex-fmpz_smat_hnf_ctx
         fmpz_smat/b-fmpz_smat_hnf_ctx.cpp)
+silex_add_benchmark(b-silex-nf_elt_quadratic
+        nf_elt/b-element_quadratic.cpp)
 silex_add_benchmark(b-silex-nf_ord_maximal_order
         nf_ord/b-order_maximal_order.cpp)
 silex_add_benchmark(b-silex-nf_ord_pmaximal_overorder
@@ -183,6 +185,15 @@ silex_benchmark_release_rows(b-silex-fmpz_smat_rank
     BM_fmpz_smat_mod_rank_add_rows)
 silex_benchmark_release_rows(b-silex-fmpz_smat_hnf_ctx
     BM_fmpz_smat_hnf_ctx_add_rows)
+silex_benchmark_release_rows(b-silex-nf_elt_quadratic
+    BM_element_quadratic_trace_radicand
+    BM_element_quadratic_trace_family
+    BM_element_quadratic_norm_radicand
+    BM_element_quadratic_norm_family
+    BM_element_quadratic_conjugate_radicand
+    BM_element_quadratic_conjugate_family
+    BM_element_quadratic_is_square_radicand
+    BM_element_quadratic_is_square_family)
 silex_benchmark_release_rows(b-silex-nf_ord_maximal_order
     BM_order_maximal_order_quadratic_fast
     BM_order_maximal_order_generic_quadratic

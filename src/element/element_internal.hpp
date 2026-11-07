@@ -202,6 +202,22 @@ bool is_square_quadratic(bool& is_square,
                          const Element& input,
                          const fmpz_t radicand) noexcept;
 
+// Exact square root of `input` in a quadratic field whose generator theta is
+// (u + v sqrt(radicand)) / w with v, w > 0 (the quadratic family metadata,
+// QuadraticField::generator_in_radicand): the computation of
+// is_square_quadratic after the exact change of basis
+// a + b theta = (a + b u / w) + (b v / w) sqrt(radicand), with the root mapped
+// back by sqrt(radicand) = (w theta - u) / v and checked exactly.  False
+// means unsupported (v or w not positive); `is_square` is set only on
+// success.
+bool is_square_quadratic_generator(bool& is_square,
+                                   Element& root,
+                                   const Element& input,
+                                   const fmpz_t radicand,
+                                   const fmpz_t u,
+                                   const fmpz_t v,
+                                   const fmpz_t w) noexcept;
+
 // Exact `exponent`-th root of `input` when it is a rational constant.
 bool is_power_rational_constant(bool& is_power,
                                 Element& root,

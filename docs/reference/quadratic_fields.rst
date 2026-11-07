@@ -49,6 +49,15 @@ backend only for the generator shape ``x^2 - d``.  A field defined by
 ``backend_kind()`` stays generic; read its radicand with
 ``QuadraticField::radicand``.
 
+The quadratic element formulas follow the family, not the backend kind:
+on every field with ``family() == quadratic``, ``Element::trace``,
+``Element::norm``, ``Element::conjugate`` and ``Element::is_square`` write
+the element as ``p + q sqrt(d)`` through the generator above (an exact
+change of basis) and use ``Tr = 2 p``, ``N = p^2 - d q^2``, the conjugate
+``p - q sqrt(d)`` and the quadratic square root, whose result is checked
+by squaring.  ``Element::conjugate`` therefore succeeds on a field defined
+by ``x^2 - x + c`` as on one defined by ``x^2 - d``.
+
 .. code-block:: cpp
 
    #include <silex/flint/fmpz.hpp>

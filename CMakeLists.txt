@@ -944,6 +944,16 @@ if(SILEX_BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test/data/cyclotomic_relative_class_number_reference.txt)
     list(APPEND SILEX_TEST_NAMES silex-cyclotomic-relative-class-number)
 
+    add_executable(t-silex-quadratic-family-routes
+        test/t-quadratic-family-routes.cpp)
+    target_link_libraries(t-silex-quadratic-family-routes PRIVATE Silex::silex)
+    target_include_directories(t-silex-quadratic-family-routes PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    silex_apply_target_warnings(t-silex-quadratic-family-routes)
+    add_test(NAME silex-quadratic-family-routes
+        COMMAND t-silex-quadratic-family-routes)
+    list(APPEND SILEX_TEST_NAMES silex-quadratic-family-routes)
+
     add_executable(t-silex-element test/t-element.cpp)
     target_link_libraries(t-silex-element PRIVATE Silex::silex)
     silex_apply_target_warnings(t-silex-element)

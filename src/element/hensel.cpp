@@ -236,12 +236,45 @@ bool verified_square_root(Element& root,
     return check.multiply(root, root) && check.equal(input);
 }
 
+// The generator theta = (u + v sqrt(d)) / w of a quadratic field (v, w > 0),
+// for square roots computed in the basis (1, sqrt(d)).
+struct QuadraticRadicandBasis {
+    const fmpz* u = nullptr;
+    const fmpz* v = nullptr;
+    const fmpz* w = nullptr;
+};
+
+// Sets `root` to r + s sqrt(d), given in the basis (1, sqrt(d)), and checks
+// root^2 == input exactly.  Without `basis` the generator is sqrt(d) itself;
+// otherwise sqrt(d) = (w theta - u) / v, so the root is
+// (r - s u / v) + (s w / v) theta.
+bool verified_square_root_in_radicand_basis(
+        Element& root,
+        const Element& input,
+        const fmpq_t r,
+        const fmpq_t s,
+        const QuadraticRadicandBasis* basis) noexcept {
+    if (basis == nullptr) {
+        return verified_square_root(root, input, r, s);
+    }
+    flint::Fmpq constant;
+    flint::Fmpq linear;
+    fmpq_mul_fmpz(constant.raw(), s, basis->u);
+    fmpq_div_fmpz(constant.raw(), constant.raw(), basis->v);
+    fmpq_sub(constant.raw(), r, constant.raw());
+    fmpq_mul_fmpz(linear.raw(), s, basis->w);
+    fmpq_div_fmpz(linear.raw(), linear.raw(), basis->v);
+    return verified_square_root(root, input, constant.raw(), linear.raw());
+}
+
 bool quadratic_try_sqrt_m(Element& root,
                           const Element& input,
                           const fmpq_t a,
                           const fmpq_t b,
                           const fmpz_t d,
-                          const fmpq_t m) noexcept {
+                          const fmpq_t m,
+                          const QuadraticRadicandBasis* basis =
+                                  nullptr) noexcept {
     flint::Fmpq u;
     flint::Fmpq r;
     flint::Fmpq s;
@@ -256,7 +289,8 @@ bool quadratic_try_sqrt_m(Element& root,
     if (fmpq_is_zero(r.raw()) == 0) {
         fmpq_div(s.raw(), b, r.raw());
         fmpq_div_2exp(s.raw(), s.raw(), 1);
-        return verified_square_root(root, input, r.raw(), s.raw());
+        return verified_square_root_in_radicand_basis(
+                root, input, r.raw(), s.raw(), basis);
     }
 
     if (fmpq_is_zero(b) == 0) {
@@ -268,7 +302,8 @@ bool quadratic_try_sqrt_m(Element& root,
         return false;
     }
 
-    return verified_square_root(root, input, r.raw(), s.raw());
+    return verified_square_root_in_radicand_basis(root, input, r.raw(),
+                                                  s.raw(), basis);
 }
 
 bool fmpq_poly_reduce_modulus(flint::FmpzModPoly& out,
@@ -4444,30 +4479,28 @@ bool is_square_rational_constant(bool& is_square,
     return true;
 }
 
-bool is_square_quadratic(bool& is_square,
-                         Element& root,
-                         const Element& input,
-                         const fmpz_t radicand) noexcept {
-    flint::FmpqPoly polynomial;
-    flint::Fmpq a;
-    flint::Fmpq b;
+namespace {
+
+// Square root of a + b sqrt(d) (a, b in the basis (1, sqrt(d))), with the
+// root published through verified_square_root_in_radicand_basis.
+bool is_square_in_radicand_basis(bool& is_square,
+                                 Element& root,
+                                 const Element& input,
+                                 const fmpq_t a,
+                                 const fmpq_t b,
+                                 const fmpz_t radicand,
+                                 const QuadraticRadicandBasis* basis) noexcept {
     flint::Fmpq norm;
     flint::Fmpq tmp;
     flint::Fmpq m;
 
-    if (!input.get_fmpq_poly(flint::FmpqPolyRef(polynomial))) {
-        return false;
-    }
-    fmpq_poly_get_coeff_fmpq(a.raw(), polynomial.raw(), 0);
-    fmpq_poly_get_coeff_fmpq(b.raw(), polynomial.raw(), 1);
-
-    if (fmpq_is_zero(a.raw()) != 0 && fmpq_is_zero(b.raw()) != 0) {
+    if (fmpq_is_zero(a) != 0 && fmpq_is_zero(b) != 0) {
         is_square = true;
         return root.zero();
     }
 
-    fmpq_mul(norm.raw(), a.raw(), a.raw());
-    fmpq_mul(tmp.raw(), b.raw(), b.raw());
+    fmpq_mul(norm.raw(), a, a);
+    fmpq_mul(tmp.raw(), b, b);
     fmpq_mul_fmpz(tmp.raw(), tmp.raw(), radicand);
     fmpq_sub(norm.raw(), norm.raw(), tmp.raw());
 
@@ -4475,14 +4508,66 @@ bool is_square_quadratic(bool& is_square,
         is_square = false;
         return true;
     }
-    if (quadratic_try_sqrt_m(root, input, a.raw(), b.raw(), radicand, m.raw())) {
+    if (quadratic_try_sqrt_m(root, input, a, b, radicand, m.raw(), basis)) {
         is_square = true;
         return true;
     }
 
     fmpq_neg(m.raw(), m.raw());
-    is_square = quadratic_try_sqrt_m(root, input, a.raw(), b.raw(), radicand, m.raw());
+    is_square =
+            quadratic_try_sqrt_m(root, input, a, b, radicand, m.raw(), basis);
     return true;
+}
+
+}  // namespace
+
+bool is_square_quadratic(bool& is_square,
+                         Element& root,
+                         const Element& input,
+                         const fmpz_t radicand) noexcept {
+    flint::FmpqPoly polynomial;
+    flint::Fmpq a;
+    flint::Fmpq b;
+
+    if (!input.get_fmpq_poly(flint::FmpqPolyRef(polynomial))) {
+        return false;
+    }
+    fmpq_poly_get_coeff_fmpq(a.raw(), polynomial.raw(), 0);
+    fmpq_poly_get_coeff_fmpq(b.raw(), polynomial.raw(), 1);
+    return is_square_in_radicand_basis(is_square, root, input, a.raw(),
+                                       b.raw(), radicand, nullptr);
+}
+
+bool is_square_quadratic_generator(bool& is_square,
+                                   Element& root,
+                                   const Element& input,
+                                   const fmpz_t radicand,
+                                   const fmpz_t u,
+                                   const fmpz_t v,
+                                   const fmpz_t w) noexcept {
+    if (fmpz_sgn(v) <= 0 || fmpz_sgn(w) <= 0) {
+        return false;
+    }
+    flint::FmpqPoly polynomial;
+    flint::Fmpq a;
+    flint::Fmpq b;
+    flint::Fmpq p;
+    flint::Fmpq q;
+
+    if (!input.get_fmpq_poly(flint::FmpqPolyRef(polynomial))) {
+        return false;
+    }
+    fmpq_poly_get_coeff_fmpq(a.raw(), polynomial.raw(), 0);
+    fmpq_poly_get_coeff_fmpq(b.raw(), polynomial.raw(), 1);
+    // a + b theta = (a + b u / w) + (b v / w) sqrt(d).
+    fmpq_mul_fmpz(p.raw(), b.raw(), u);
+    fmpq_div_fmpz(p.raw(), p.raw(), w);
+    fmpq_add(p.raw(), p.raw(), a.raw());
+    fmpq_mul_fmpz(q.raw(), b.raw(), v);
+    fmpq_div_fmpz(q.raw(), q.raw(), w);
+    const QuadraticRadicandBasis basis{u, v, w};
+    return is_square_in_radicand_basis(is_square, root, input, p.raw(),
+                                       q.raw(), radicand, &basis);
 }
 
 bool is_power_rational_constant(bool& is_power,
