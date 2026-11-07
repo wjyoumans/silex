@@ -461,6 +461,17 @@ public:
         return ComputeTestSeams::finish_refinement_empty_passes_.load(
                 std::memory_order_relaxed);
     }
+    // The random sweeps that grown proven prepass finish refinements have
+    // repeated to reach their batch (ComputeTestSeams::
+    // count_finish_refinement_repeat_sweep), and a reset to zero.
+    static unsigned long finish_refinement_repeat_sweeps() noexcept {
+        return ComputeTestSeams::finish_refinement_repeat_sweeps_.load(
+                std::memory_order_relaxed);
+    }
+    static void reset_finish_refinement_repeat_sweeps() noexcept {
+        ComputeTestSeams::finish_refinement_repeat_sweeps_.store(
+                0, std::memory_order_relaxed);
+    }
 
     // Sets the failure injected into every later run of FLINT's certified
     // first LLL phase (CertifiedLllTestSeams, lat/certified_lll_internal.hpp),

@@ -339,6 +339,13 @@ public:
         }
         return false;
     }
+    // run_relation_production_prepass_route_: counts the random sweeps a
+    // grown finish refinement (next_finish_refinement_batch) repeats to reach
+    // its batch.  Relaxed increments; never change a result.
+    static void count_finish_refinement_repeat_sweep() noexcept {
+        finish_refinement_repeat_sweeps_.fetch_add(1,
+                                                   std::memory_order_relaxed);
+    }
     // compute_with_relation_class_group_: counts the unit extractions the
     // precheck skipped and the skipped extractions run late at a
     // relation-search stall exit.  Relaxed increments; never change a
@@ -408,6 +415,8 @@ private:
             unit_rank_precheck_late_extractions_{0};
     inline static std::atomic<bool> finish_refinement_growth_disabled_{false};
     inline static std::atomic<slong> finish_refinement_empty_passes_{0};
+    inline static std::atomic<unsigned long>
+            finish_refinement_repeat_sweeps_{0};
     inline static std::atomic<unsigned long>
             grh_minimum_base_deferred_builds_{0};
 };

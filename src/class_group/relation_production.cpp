@@ -606,16 +606,45 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                                 active_diagnostics,
                                 DiagnosticsModule::class_group,
                                 "class_group.contract_analytic_refinement");
-                        if (!(finish_refinement_grows &&
-                              detail::ComputeTestSeams::
-                                      take_finish_refinement_empty_pass())) {
-                            prepass_ok = collect_random_relations(
+                        auto random_sweep = [&]() noexcept {
+                            return collect_random_relations(
                                     *this, order, &norm_prefilter,
                                     cache.target_relation_count,
                                     relation_kernel_units_target, options,
                                     cache, subfactor_base_schedule,
                                     route_state, false, false,
                                     active_diagnostics);
+                        };
+                        slong sweep_before = relation_count();
+                        if (!(finish_refinement_grows &&
+                              detail::ComputeTestSeams::
+                                      take_finish_refinement_empty_pass())) {
+                            prepass_ok = random_sweep();
+                        }
+                        // One random sweep adds at most one relation per
+                        // useful pivot, which can be fewer than a grown
+                        // batch.  Repeat the sweep, as the reference inner
+                        // `do { ... } while (need)` loop of Buchall_param
+                        // repeats rnd_rel with need recomputed after each
+                        // pass, until the batch is reached, the candidate or
+                        // relation cap is hit, or a sweep adds nothing; the
+                        // next finish check then sees the whole batch.  Each
+                        // repeat adds a relation, so the repeats end.
+                        while (finish_refinement_grows && prepass_ok &&
+                               relation_count() > sweep_before &&
+                               relation_count() <
+                                       cache.target_relation_count &&
+                               route_state.candidates_tried <
+                                       options.max_candidates &&
+                               route_state.accepted_relations <
+                                       options.max_relations) {
+                            if (compute_need(need_decision)) {
+                                update_need(need_decision);
+                            }
+                            detail::ComputeTestSeams::
+                                    count_finish_refinement_repeat_sweep();
+                            sweep_before = relation_count();
+                            prepass_ok = random_sweep();
                         }
                         // Drop only the grown surplus the refinement did not
                         // reach, so the next check is asked for when the
