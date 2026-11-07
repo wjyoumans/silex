@@ -4191,6 +4191,31 @@ Deviations in ``src/residue_ring/unit_group.cpp`` that this route reaches:
   instead, at cost ``O(l)``.  Every route returns the same logarithm, the
   unique digit in ``[0, l)``.
 
+Relative class number diagnostic.  Under debug checks
+(``SILEX_ENABLE_DEBUG_CHECKS`` and an ``expensive`` class-group level in the
+``DiagnosticsContext``), after a class/unit transaction publishes the class
+group of a maximal order recorded as ``Q(zeta_n)``, Silex checks that the
+exact relative class number ``h^- = h / h^+`` divides the published class
+number (``h = h^- h^+``); a failure goes to the debug-failure callback.  The
+check reads the published objects only and never changes a result or a
+label, and Silex has no public ``h^-`` accessor.  ``h^-`` is computed as
+PARI 2.17.3 ``subcyclohminus`` does for ``H = {1}`` (``pclgp.c:4081``,
+``rel_class_num`` line 3903, ``unit_index`` line 3888, and its
+documentation): ``h^- = Q w prod_K N(-B_{1,chi}/2)`` over the imaginary
+cyclic subfields ``K`` (Washington, *Introduction to Cyclotomic Fields*,
+GTM 83, Theorem 4.17), with ``f`` the conductor of ``Q(zeta_n)``,
+``w = lcm(2, f)`` and ``Q = 1`` exactly when ``f`` is a prime power, else
+``Q = 2``.  Silex enumerates the odd Dirichlet characters modulo ``f`` with
+FLINT ``dirichlet``, one per Galois orbit, takes
+``B_{1,chi} = (1/f_chi) sum_{a <= f_chi} a chi(a)`` of the primitive
+character, and evaluates the norm as the resultant with ``Phi_d``,
+``d = ord chi``.  PARI evaluates ``B_{1,chi}`` by the half sum
+``-(2 - conj(chi)(2))^{-1} sum_{a <= f_chi/2} chi(a)`` from the same
+documentation.  The diagnostic makes no check for conductors above 10000, a
+resource bound only.  ``test/t-cyclotomic-relative-class-number.cpp``
+compares ``h^-`` and ``Q`` with ``subcyclohminus`` from PARI/GP 2.17.4 for
+every ``n <= 200``.
+
 Factored elements and analytic products
 ---------------------------------------
 

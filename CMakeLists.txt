@@ -217,6 +217,7 @@ add_library(silex
     src/class_group/relation_search_driver.cpp
     src/class_group/small_norm_relation_search.cpp
     src/class_group/cyclotomic_galois_images.cpp
+    src/class_group/cyclotomic_relative_class_number.cpp
     src/class_group/relation_candidate.cpp
     src/class_group/relation_search.cpp
     src/factored_element/compact_reconstruction.cpp
@@ -913,6 +914,18 @@ if(SILEX_BUILD_TESTS)
         list(APPEND SILEX_TEST_NAMES
             silex-field-family-cyclotomic-${cyclotomic_range})
     endforeach()
+
+    add_executable(t-silex-cyclotomic-relative-class-number
+        test/t-cyclotomic-relative-class-number.cpp)
+    target_link_libraries(t-silex-cyclotomic-relative-class-number
+        PRIVATE Silex::silex)
+    target_include_directories(t-silex-cyclotomic-relative-class-number
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    silex_apply_target_warnings(t-silex-cyclotomic-relative-class-number)
+    add_test(NAME silex-cyclotomic-relative-class-number
+        COMMAND t-silex-cyclotomic-relative-class-number
+                ${CMAKE_CURRENT_SOURCE_DIR}/test/data/cyclotomic_relative_class_number_reference.txt)
+    list(APPEND SILEX_TEST_NAMES silex-cyclotomic-relative-class-number)
 
     add_executable(t-silex-element test/t-element.cpp)
     target_link_libraries(t-silex-element PRIVATE Silex::silex)

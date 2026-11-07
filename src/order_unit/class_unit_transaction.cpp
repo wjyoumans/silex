@@ -3,6 +3,7 @@
 
 #include "../class_group/class_group_storage_internal.hpp"
 #include "../class_group/cyclotomic_galois_images_internal.hpp"
+#include "../class_group/cyclotomic_relative_class_number_internal.hpp"
 #include "../class_group/relation_search_driver_internal.hpp"
 #include "../class_group/relation_completion_scheduler_internal.hpp"
 #include "../class_group/relation_factor_base_plan_internal.hpp"
@@ -1128,6 +1129,14 @@ bool compute_class_unit_transaction(
     audit.unit_proof_status = class_group.unit_proof_status();
     audit.regulator_proof_status = class_group.regulator_proof_status();
     audit.final_result_published = true;
+    // Diagnostic only, after the pair is published: on a cyclotomic maximal
+    // order, the exact relative class number h^- divides the published class
+    // number.  It reads both objects and changes no result or label.
+    SILEX_DEBUG_CHECK(
+            options.diagnostics, DiagnosticsModule::class_group,
+            DebugLevel::expensive,
+            "cyclotomic relative class number divides the class number",
+            cyclotomic_class_number_diagnostic_holds(class_group, order));
     audit.record_timing(ClassUnitStage::final_result_publication, 0.0);
     audit.record_timing(ClassUnitStage::total,
                         elapsed_milliseconds(total_start));
