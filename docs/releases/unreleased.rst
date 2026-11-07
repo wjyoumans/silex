@@ -174,11 +174,10 @@ Changed
   T2 basis of a prime ideal once and carries it to the Galois conjugates of
   that ideal through the exact automorphism matrices, instead of rebuilding
   and reducing a basis for each conjugate.  Every witness is still verified
-  exactly and the output (targets, witnesses and random state) is unchanged;
-  other fields take the previous path.  On a busy machine the class-group
-  candidate stage (which contains the scan) of ``cyclotomic_51_phi32`` took
-  159 s against 1028 s before, ``Q(zeta_84)`` 0.18 s against 0.8 s, and
-  ``Q(zeta_23)`` 0.3 s against 2.2 s.
+  exactly.  The basis, the candidate order and the counts can differ from the
+  target's own setup, so the witness found can differ, and no target that the
+  own setup witnesses loses its witness; other fields take the previous path.
+  See :doc:`../reference/algorithms_and_sources`.
 
 - The ``benchmarks`` and ``profile-release`` CMake presets now build with
   link-time optimization (``CMAKE_INTERPROCEDURAL_OPTIMIZATION``); the

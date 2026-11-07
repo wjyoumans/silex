@@ -1773,6 +1773,40 @@ The diagnostics profile labels are
 basis, the order of candidates and the counts can differ from the double-row
 route's.
 
+On a field defined by exactly a cyclotomic polynomial ``Phi_n`` or a
+real-subfield polynomial ``psi_n`` of degree at least 4, the ``proven``
+honesty witness search reuses one reduced T2 basis across the Galois
+conjugates of a prime ideal (``ConjugateT2Basis`` in
+``factor_base_honesty.cpp``).  This is Silex's own choice: PARI's honesty
+check (``buch2.c:be_honest``) builds every target's reduction itself.  The
+automorphisms ``sigma_k`` and their integral image matrices ``M_k`` on the
+order basis come only from ``prepare_cyclotomic_galois_images``, which builds
+them only for those defining polynomials and checks each image exactly; every
+other field takes the previous path.  The Galois group permutes the primes
+above ``p`` transitively (Neukirch, *Algebraic Number Theory*, Prop. I.9.1),
+so the later targets above ``p`` are images ``sigma_k(P)`` of the first
+target ``P``.  T2 is invariant under every automorphism: the weighted
+Minkowski rows give T2 as the sum of ``|tau(x)|^2`` over all ``n``
+embeddings ``tau``, and ``tau o sigma`` runs over the embeddings as ``tau``
+does.  So when the rows of ``B`` are a reduced T2 basis of ``P`` in order
+coordinates, the rows of ``B M_k`` are a basis of ``sigma_k(P)`` with the
+same exact T2 Gram matrix, and the stored quadratic-form data of ``B``
+enumerates it.  The index ``k`` of a target ``Q`` is found with a separator:
+a row ``beta`` of ``B`` that lies in no other prime of the decomposition of
+``p``.  Since ``sigma_k`` permutes those primes, ``sigma_k(beta)`` lies in
+``Q`` exactly when ``Q = sigma_k(P)``, which is tested by exact HNF
+membership; with no separator or no such ``k`` the target takes its own
+setup.  The reuse runs only at stage 0, for the target's own ideal (no
+twist), and not for exact-quadratic data.  Every candidate is still accepted
+only by the exact ``factor_base_principal_witness`` check, and exhaustion is
+never a claim.  When the image enumeration finds no witness, the search
+resets its counts and the prefilter count and runs the target's own setup,
+as the double-row and exact-quadratic retries do, so no target that the own
+setup witnesses loses its witness.  The basis, the order of candidates and
+the counts can differ from the own setup's, so the witness found can differ.
+The diagnostics profile labels are ``class_group.honesty_conjugate_t2_basis``
+and ``class_group.honesty_enumerate_witness.conjugate_t2_fallback``.
+
 Adjoining a dependent unit ``y`` to a full-rank unit group follows Hecke
 v0.38.6 ``src/NumFieldOrd/NfOrd/Unit/UnitGrpCtx.jl:_add_dependent_unit!`` and
 ``Unit/Relation.jl:_find_rational_relation!``.  Silex computes the

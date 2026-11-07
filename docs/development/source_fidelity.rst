@@ -83,6 +83,21 @@ loses it.  The selected basis, candidate order and counts
 can differ from the earlier setup's.  See
 :doc:`../reference/algorithms_and_sources`.
 
+On fields defined by exactly ``Phi_n`` or ``psi_n``, the ``proven`` honesty
+witness search enumerates a Galois conjugate ``sigma_k(P)`` of the first
+target ``P`` above ``p`` from the image ``B M_k`` of ``P``'s reduced T2 basis
+under the exact automorphism matrix, instead of reducing a basis of its own
+as PARI ``buch2.c:be_honest`` does.  T2 is invariant under automorphisms (the
+weighted Minkowski rows give T2 as the sum over all ``n`` embeddings), so the
+image has the same exact Gram matrix.  The conjugate is identified by a
+separator row of ``B`` lying in no other prime above ``p``, tested by exact
+membership.  Every candidate must pass the exact
+``factor_base_principal_witness`` check and exhaustion is never a claim; when
+the image enumeration finds no witness, the counts are reset and the target's
+own setup runs, so no target that the own setup witnesses loses its witness.
+The basis, candidate order and counts can differ from the own setup's.  See
+:doc:`../reference/algorithms_and_sources`.
+
 Unit reduction applies approximate coefficients.  Hecke v0.38.6
 ``src/NumFieldOrd/NfOrd/Clgp/Map.jl:reduce_mod_units`` (lines 638-658) computes
 ``round_approx`` when exact rounding raises ``InexactError``, then doubles the
