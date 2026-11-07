@@ -314,36 +314,42 @@ void round_against_basis(flint::FmpzMat& out,
     out = std::move(row);
 }
 
-}  // namespace
+// The reference's order bound on |Aut(K)| (_order_bound) as
+// prepare_field_automorphism_images uses it.  `usable` is false when the
+// field is not handled (degree below 2, defining polynomial not monic and
+// integral); otherwise `f` is the defining polynomial, `bound` the gcd of n
+// and the positive root counts of f modulo the unramified primes tested,
+// and `lift_prime` the tested prime with the fewest positive root count
+// (0 when no tested prime has a root).  Fails only on an undefined field or
+// a zero discriminant.
+struct FieldAutomorphismOrderBound {
+    bool usable = false;
+    flint::FmpzPoly f;
+    slong bound = 1;
+    ulong lift_prime = 0;
+};
 
-bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
-                                       const Order& order) noexcept {
-    CyclotomicGaloisImages next;
-    const NumberField* field = order.parent();
-    if (field == nullptr || !order.has_basis()) {
-        return false;
-    }
-    next.order = order;
-    next.initialized = true;
-    const nf_struct* raw = field->raw_flint_field();
+bool compute_field_automorphism_order_bound(FieldAutomorphismOrderBound& out,
+                                            const NumberField& field) noexcept {
+    const nf_struct* raw = field.raw_flint_field();
     if (raw == nullptr) {
         return false;
     }
-    const slong n = field->degree();
-    flint::FmpzPoly f;
+    const slong n = field.degree();
+    out.usable = false;
+    out.bound = 1;
+    out.lift_prime = 0;
     if (n < 2 || !fmpz_is_one(fmpq_poly_denref(raw->pol))) {
-        out = std::move(next);
         return true;
     }
-    flint::fmpq_poly_get_numerator(flint::FmpzPolyRef(f),
+    flint::fmpq_poly_get_numerator(flint::FmpzPolyRef(out.f),
                                    flint::FmpqPolyConstRef(raw->pol));
-    if (fmpz_poly_degree(f.raw()) != n ||
-        !fmpz_is_one(fmpz_poly_lead(f.raw()))) {
-        out = std::move(next);
+    if (fmpz_poly_degree(out.f.raw()) != n ||
+        !fmpz_is_one(fmpz_poly_lead(out.f.raw()))) {
         return true;
     }
     flint::Fmpz discriminant;
-    fmpz_poly_discriminant(discriminant.raw(), f.raw());
+    fmpz_poly_discriminant(discriminant.raw(), out.f.raw());
     if (fmpz_is_zero(discriminant.raw())) {
         return false;
     }
@@ -361,7 +367,7 @@ bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
             continue;
         }
         ++tested;
-        const slong roots = root_count_mod_p(f, p);
+        const slong roots = root_count_mod_p(out.f, p);
         if (roots > 0) {
             bound = static_cast<slong>(
                     n_gcd(static_cast<ulong>(bound),
@@ -372,14 +378,52 @@ bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
             }
         }
     }
-    if (bound == 1 || lift_prime == 0) {
+    out.usable = true;
+    out.bound = bound;
+    out.lift_prime = lift_prime;
+    return true;
+}
+
+}  // namespace
+
+bool field_automorphism_order_bound(slong& bound,
+                                    const Order& order) noexcept {
+    const NumberField* field = order.parent();
+    if (field == nullptr) {
+        return false;
+    }
+    FieldAutomorphismOrderBound computed;
+    if (!compute_field_automorphism_order_bound(computed, *field)) {
+        return false;
+    }
+    bound = computed.usable && computed.lift_prime != 0 ? computed.bound : 1;
+    return true;
+}
+
+bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
+                                       const Order& order) noexcept {
+    CyclotomicGaloisImages next;
+    const NumberField* field = order.parent();
+    if (field == nullptr || !order.has_basis()) {
+        return false;
+    }
+    next.order = order;
+    next.initialized = true;
+    FieldAutomorphismOrderBound computed;
+    if (!compute_field_automorphism_order_bound(computed, *field)) {
+        return false;
+    }
+    const slong n = field->degree();
+    const flint::FmpzPoly& f = computed.f;
+    const slong bound = computed.bound;
+    if (!computed.usable || bound == 1 || computed.lift_prime == 0) {
         out = std::move(next);
         return true;
     }
 
     // Roots of f modulo the lifting prime: a = the image of x modulo
     // P = (p, x - a), the others candidate images of x.
-    p = lift_prime;
+    const ulong p = computed.lift_prime;
     std::vector<ulong> roots;
     {
         flint::NmodPoly reduced(p);

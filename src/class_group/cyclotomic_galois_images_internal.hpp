@@ -218,6 +218,17 @@ inline constexpr slong kFieldAutomorphismLiftBitsPerDegree = 8;
 bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
                                        const Order& order) noexcept;
 
+// The order bound prepare_field_automorphism_images computes before it
+// lifts any root (reference _order_bound as ported above): the gcd of the
+// degree n and the positive root counts of the defining polynomial modulo
+// the unramified primes it tests.  |Aut(K)| divides `bound`, so that call
+// finds at most `bound` automorphisms, the identity included, and a field
+// with 1 < `bound` < n is not normal.  `bound` is 1 when the
+// call finds none without lifting (a field it does not handle, or no tested
+// prime with a root).  Fails only when the call would fail before lifting.
+bool field_automorphism_order_bound(slong& bound,
+                                    const Order& order) noexcept;
+
 // True when every rational-prime block of `base` contains all prime ideals
 // above its rational prime; see the stability note above.
 bool factor_base_rational_prime_blocks_complete(

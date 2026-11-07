@@ -24,6 +24,8 @@
 #include <flint/ulong_extras.h>
 
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <utility>
 
 namespace silex::detail {
@@ -1103,18 +1105,63 @@ bool compute_class_unit_transaction_impl(
         // (kGrhSmallFieldEarlyStallExtractions).
         CyclotomicGaloisImages galois_images;
         SmallFieldAttemptStall stall;
+        // T-1366 PROTOTYPE (wip): direct retry predicate.
+        const char* t1366_mode_env = std::getenv("T1366_MODE");
+        const bool t1366_direct = t1366_mode_env != nullptr &&
+                                  t1366_mode_env[0] == '1';
+        const bool t1366_eval = std::getenv("T1366_EVAL") != nullptr;
+        bool t1366_fire = false;
+        bool t1366_prepared = false;
+        bool t1366_ready = false;
         if (small_field_base_stable &&
             order.degree() >= kSmallFieldGaloisImageMinDegree) {
             stall.early_stall_images = &galois_images;
+            slong aut_bound = 1;
+            if (!field_automorphism_order_bound(aut_bound, order)) {
+                aut_bound = 1;
+            }
+            long found = -1;
+            if (t1366_eval) {
+                CyclotomicGaloisImages scratch;
+                if (prepare_field_automorphism_images(scratch, order)) {
+                    found = static_cast<long>(scratch.image_matrices.size());
+                }
+            }
+            if (aut_bound > 1 && aut_bound < order.degree()) {
+                if (t1366_direct) {
+                    t1366_prepared = true;
+                    t1366_ready =
+                            prepare_field_automorphism_images(galois_images,
+                                                              order) &&
+                            galois_images.available;
+                    t1366_fire = t1366_ready;
+                    stall.early_stall_images = nullptr;
+                } else {
+                    t1366_fire = true;
+                }
+            }
+            std::fprintf(stderr, "T1366_PRED bound=%ld found=%ld fire=%d\n",
+                         static_cast<long>(aut_bound), found,
+                         t1366_fire ? 1 : 0);
         }
-        if (ComputeTestSeams::grh_small_field_attempt_skipped()) {
+        if (t1366_direct && t1366_fire) {
+            outcome = ClassUnitAttemptOutcome::computation_failed;
+            stall.rank_stalled = true;
+            stall.images_prepared = true;
+            stall.images_ready = true;
+        } else if (ComputeTestSeams::grh_small_field_attempt_skipped()) {
             outcome = ClassUnitAttemptOutcome::computation_failed;
         } else {
+            std::fprintf(stderr, "T1366_FIRST\n");
             outcome = run_class_unit_attempt(
                     units, class_group, order, grh_small_field.bound,
                     grh_small_field.base, grh_small_field,
                     small_field_options, run_plan, precision, audit, true,
                     nullptr, &stall);
+            if (t1366_prepared) {
+                stall.images_prepared = true;
+                stall.images_ready = t1366_ready;
+            }
         }
         // Galois-image retry.  When the attempt stalled with a unit group of
         // less than full rank on a field of degree at least
@@ -1153,6 +1200,7 @@ bool compute_class_unit_transaction_impl(
                         options.diagnostics, DiagnosticsModule::class_group,
                         "class_unit.grh_small_field_galois_image_retry");
                 ComputeTestSeams::count_grh_small_field_galois_image_retry();
+                std::fprintf(stderr, "T1366_RETRY\n");
                 SILEX_LOG(options.diagnostics, DiagnosticsModule::class_group,
                           LogLevel::detail,
                           "grh small-field factor base stalled below full "
