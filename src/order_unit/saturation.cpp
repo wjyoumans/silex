@@ -3638,7 +3638,8 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
     // order is fixed here, and the bound depends only on the order.  It is
     // skipped when even its largest radius could not lower that index
     // bound.  Index bounds from both lower bounds are valid, so the scan
-    // takes the smaller.
+    // takes the smaller.  Only orders known to be maximal use it for now;
+    // every other order scans to the regulator index bound alone.
     bool t2_minimum_tried = false;
     bool have_t2_minimum = false;
     flint::Arb t2_minimum_lower;
@@ -3649,8 +3650,9 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
             flint::fmpz_sgn(flint::FmpzConstRef(index_bound)) <= 0) {
             return publish(working, ProofState::unavailable, any_changed);
         }
-        if (rank > 0 && !t2_minimum_tried &&
-            !flint::fmpz_is_one(flint::FmpzConstRef(index_bound))) {
+        if (rank > 0 && !t2_minimum_tried && order->is_maximal() &&
+            !flint::fmpz_is_one(flint::FmpzConstRef(index_bound)) &&
+            !detail::T2MinimumIndexBoundTestSeams::disabled()) {
             t2_minimum_tried = true;
             SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::unit_group,
                                 "unit_group.prove_index_bound.t2_minimum");

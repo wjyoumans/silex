@@ -362,6 +362,24 @@ bool order_t2_minimum_regulator_lower_bound(flint::ArbRef out,
 bool order_t2_minimum_regulator_ceiling(flint::ArbRef out,
                                         const Order& order,
                                         slong precision) noexcept;
+class TestHookAccess;
+
+// Switch that only detail::TestHookAccess (test/test_hook_access.hpp) can
+// set.  Off by default and never set by production code; one relaxed atomic
+// load per prove_index_bound call that would compute the T2-minimum bound.
+class T2MinimumIndexBoundTestSeams {
+public:
+    // True while armed: prove_index_bound uses only the regulator index
+    // bound, as it did before the T2-minimum bound, so a fixture can still
+    // reach the primes that bound would skip.
+    static bool disabled() noexcept {
+        return disabled_.load(std::memory_order_relaxed);
+    }
+
+private:
+    friend class TestHookAccess;
+    inline static std::atomic<bool> disabled_{false};
+};
 bool compact_places(slong& places, EmbeddingContext& embeddings) noexcept;
 // Row i is the product-mode log embedding of generators[i] at `precision`.
 // A non-null `memo` (see FactoredLogMemo) only reuses rows a fresh call

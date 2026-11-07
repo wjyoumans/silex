@@ -234,6 +234,15 @@ public:
     // nonzero `max_q` replaces the machine-word upper end of the q range, so
     // a test can reach the guard or the end of the range quickly.  Zero
     // restores each default.
+    // Arms or disarms the T2-minimum regulator bound in prove_index_bound:
+    // while armed the scan runs to the regulator index bound alone.  Skips no
+    // invariant: both index bounds are valid, and the scan only checks more
+    // primes.
+    static void set_t2_minimum_index_bound_disabled(bool armed) noexcept {
+        T2MinimumIndexBoundTestSeams::disabled_.store(
+                armed, std::memory_order_relaxed);
+    }
+
     static void set_stable_proof_scan_limits(slong max_aux_primes,
                                              ulong max_q) noexcept {
         StableProofTestSeams::max_aux_primes_.store(

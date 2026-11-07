@@ -1045,6 +1045,92 @@ bool same_factor_lists(const std::vector<silex::FactoredElement>& left,
     return true;
 }
 
+// While alive, prove_index_bound scans to the regulator index bound alone,
+// without the T2-minimum regulator lower bound (REG-t2min-regulator-bound)
+// that maximal orders use beside it.  Fixtures that exist to reach a given
+// ell keep their path with it.
+struct T2MinimumIndexBoundOffForTesting {
+    T2MinimumIndexBoundOffForTesting() noexcept {
+        silex::detail::TestHookAccess::set_t2_minimum_index_bound_disabled(
+                true);
+    }
+    ~T2MinimumIndexBoundOffForTesting() {
+        silex::detail::TestHookAccess::set_t2_minimum_index_bound_disabled(
+                false);
+    }
+    T2MinimumIndexBoundOffForTesting(const T2MinimumIndexBoundOffForTesting&) =
+            delete;
+    T2MinimumIndexBoundOffForTesting& operator=(
+            const T2MinimumIndexBoundOffForTesting&) = delete;
+};
+
+bool same_unit_proof_record(const silex::OrderUnitGroup& left,
+                            slong left_index,
+                            const silex::OrderUnitGroup& right,
+                            slong right_index) noexcept {
+    const auto a = left.unit_proof_record(left_index);
+    const auto b = right.unit_proof_record(right_index);
+    return a.has_value() && b.has_value() &&
+           sflint::fmpz_equal(a->ell, b->ell) && a->status == b->status &&
+           sflint::fmpz_equal(a->aux_prime_bound, b->aux_prime_bound) &&
+           a->local_primes == b->local_primes && a->changed == b->changed;
+}
+
+std::vector<silex::FactoredElement> free_generator_list(
+        const silex::NumberField& field,
+        const silex::OrderUnitGroup& group) {
+    std::vector<silex::FactoredElement> out;
+    for (slong j = 0; j < group.free_rank(); ++j) {
+        out.emplace_back(field);
+        assert(group.free_generator(out.back(), j));
+    }
+    return out;
+}
+
+// `off` holds the prove_index_bound result for `start` (aux_target_len 1,
+// `aux_bound`, max_restarts 2, precision 256) with the T2-minimum bound off,
+// ending in `status` with `changed`.  Proves `start` again with the bound on,
+// on a maximal order, and checks that the scan publishes the same status,
+// certification, changed flag and free generators from a strict prefix of
+// the records of `off` that ends at ell = `last_ell`: the bound lowers the
+// index bound, so the scan stops earlier, and nothing else changes.
+bool t2_minimum_scan_is_shorter_prefix(const silex::OrderUnitGroup& off,
+                                       silex::ProofState status,
+                                       bool changed,
+                                       const silex::Order& order,
+                                       const silex::OrderUnitGroup& start,
+                                       sflint::FmpzConstRef aux_bound,
+                                       silex::EmbeddingContext& embeddings,
+                                       slong last_ell) {
+    assert(order.is_maximal());
+    silex::OrderUnitGroup on(order);
+    silex::ProofState on_status = silex::ProofState::not_checked;
+    bool on_changed = !changed;
+    if (!on.prove_index_bound(on_status, on_changed, start, 1, aux_bound, 2,
+                              embeddings, 256) ||
+        on_status != status || on_changed != changed ||
+        on.certification_status() != off.certification_status()) {
+        return false;
+    }
+    const silex::NumberField& field = *order.parent();
+    if (!same_factor_lists(free_generator_list(field, on),
+                           free_generator_list(field, off))) {
+        return false;
+    }
+    const slong count = on.unit_proof_record_count();
+    if (count <= 0 || count >= off.unit_proof_record_count()) {
+        return false;
+    }
+    for (slong i = 0; i < count; ++i) {
+        if (!same_unit_proof_record(on, i, off, i)) {
+            return false;
+        }
+    }
+    const auto last = on.unit_proof_record(count - 1);
+    return last.has_value() &&
+           sflint::fmpz_equal_si(sflint::FmpzConstRef(last->ell), last_ell);
+}
+
 std::vector<silex::FactoredElement> copy_factored_values(
         const std::vector<silex::FactoredElement>& values) {
     std::vector<silex::FactoredElement> out;
@@ -10853,9 +10939,14 @@ int test_prove_index_bound_cyclotomic13_undecided_root() {
     silex::OrderUnitGroup proved(order);
     silex::ProofState status = silex::ProofState::not_checked;
     bool changed = true;
-    assert(proved.prove_index_bound(status, changed, start, 1,
-                                    sflint::FmpzConstRef(aux_bound), 2,
-                                    embeddings, 256));
+    {
+        // The T2-minimum bound stops the scan after ell = 7 (checked
+        // below), so this proof runs without it.
+        const T2MinimumIndexBoundOffForTesting t2_minimum_off;
+        assert(proved.prove_index_bound(status, changed, start, 1,
+                                        sflint::FmpzConstRef(aux_bound), 2,
+                                        embeddings, 256));
+    }
     assert(status == silex::ProofState::verified);
     assert(!changed);
     assert(proved.certification_status() == silex::CertificationMode::proven);
@@ -10866,6 +10957,9 @@ int test_prove_index_bound_cyclotomic13_undecided_root() {
             proved,
             "120.7840313626563127293175827399128565840801560246896328383867"
             "406585225412356786592960914162040943733"));
+    assert(t2_minimum_scan_is_shorter_prefix(
+            proved, status, changed, order, start,
+            sflint::FmpzConstRef(aux_bound), embeddings, 7));
     return 0;
 }
 
@@ -13873,9 +13967,14 @@ int test_prove_index_bound_prescan_stable_first() {
         proved.set_diagnostics(&diagnostics);
         silex::ProofState status = silex::ProofState::not_checked;
         bool changed = true;
-        assert(proved.prove_index_bound(status, changed, start, 1,
-                                        sflint::FmpzConstRef(aux_bound), 2,
-                                        embeddings, 256));
+        {
+            // The T2-minimum bound stops the scan after ell = 2 (checked
+            // below on the full q range), so this proof runs without it.
+            const T2MinimumIndexBoundOffForTesting t2_minimum_off;
+            assert(proved.prove_index_bound(status, changed, start, 1,
+                                            sflint::FmpzConstRef(aux_bound),
+                                            2, embeddings, 256));
+        }
         assert(!changed);
         // The records are those of the path without the early selection
         // (checked against it): ell = 2, then ell = 3.
@@ -13893,6 +13992,9 @@ int test_prove_index_bound_prescan_stable_first() {
             assert(check_unit_proof_record(proved, 1, 3,
                                            silex::ProofState::verified, 10, 3,
                                            false));
+            assert(t2_minimum_scan_is_shorter_prefix(
+                    proved, status, changed, order, start,
+                    sflint::FmpzConstRef(aux_bound), embeddings, 2));
         } else {
             // The range ends before q = 13: the selection keeps eps, the
             // pre-scan tests it (not a cube), and the stable fallback fails
@@ -13990,6 +14092,9 @@ int test_prove_index_bound_prescan_not_verified_then_adjoined_root() {
                     silex::DiagnosticsModule::unit_group),
             prescan_adjoin_callback, &events);
     const StableProofScanLimitsForTesting limits(0, 10);
+    // The T2-minimum bound would end the scan after ell = 2, before the
+    // ell = 3 pass this test is about, so the proof runs without it.
+    const T2MinimumIndexBoundOffForTesting t2_minimum_off;
     silex::OrderUnitGroup proved(order);
     proved.set_diagnostics(&diagnostics);
     silex::ProofState status = silex::ProofState::not_checked;
@@ -14402,9 +14507,14 @@ int test_prove_index_bound_quartic70640() {
     silex::OrderUnitGroup proved(order);
     silex::ProofState status = silex::ProofState::not_checked;
     bool changed = true;
-    assert(proved.prove_index_bound(status, changed, start, 1,
-                                    sflint::FmpzConstRef(aux_bound), 2,
-                                    embeddings, 256));
+    {
+        // The T2-minimum bound stops the scan after ell = 2 (checked
+        // below), so this proof runs without it.
+        const T2MinimumIndexBoundOffForTesting t2_minimum_off;
+        assert(proved.prove_index_bound(status, changed, start, 1,
+                                        sflint::FmpzConstRef(aux_bound), 2,
+                                        embeddings, 256));
+    }
     assert(status == silex::ProofState::verified);
     assert(!changed);
     assert(proved.certification_status() == silex::CertificationMode::proven);
@@ -14420,6 +14530,9 @@ int test_prove_index_bound_quartic70640() {
             proved,
             "14.46098754389304356185892633589732684899498168515774627523333"
             "6609135104418249234251372768481728608544835148228"));
+    assert(t2_minimum_scan_is_shorter_prefix(
+            proved, status, changed, order, start,
+            sflint::FmpzConstRef(aux_bound), embeddings, 2));
     return 0;
 }
 
