@@ -229,6 +229,7 @@ void test_element_layer(const NumberField& field) {
 struct RouteCounter {
     slong form_setups = 0;
     slong fallbacks = 0;
+    slong grh_fallbacks = 0;
 };
 
 void route_callback(void* user,
@@ -251,6 +252,12 @@ void route_callback(void* user,
                     "class_unit.imaginary_quadratic_family_fallback") == 0) {
         ++counter.fallbacks;
     }
+    if (event == silex::ProfileEvent::event &&
+        std::strcmp(label,
+                    "class_unit.imaginary_quadratic_grh_form_fallback") ==
+                0) {
+        ++counter.grh_fallbacks;
+    }
 }
 
 // Asserts a route counter only where profiling is compiled in.
@@ -266,7 +273,9 @@ struct ClassUnitResult {
     RouteCounter routes;
 };
 
-void compute_proven(ClassUnitResult& out, const Order& order) {
+void compute_in_mode(ClassUnitResult& out,
+                     const Order& order,
+                     silex::CertificationMode mode) {
     silex::DiagnosticsContext diagnostics;
     silex::diagnostics_context_init(diagnostics);
     silex::diagnostics_set_profiling(
@@ -280,15 +289,17 @@ void compute_proven(ClassUnitResult& out, const Order& order) {
     silex::ClassGroupComputeOptions options;
     options.max_candidates = 100000;
     options.max_relations = 4000;
-    options.requested_certification = silex::CertificationMode::proven;
+    options.requested_certification = mode;
     options.diagnostics = &diagnostics;
     assert(out.units.compute_with_class_group(
             out.class_group, order, sflint::FmpzConstRef(bound), options,
             128));
-    assert(out.class_group.certification_status() ==
-           silex::CertificationMode::proven);
-    assert(out.units.certification_status() ==
-           silex::CertificationMode::proven);
+    assert(out.class_group.certification_status() == mode);
+    assert(out.units.certification_status() == mode);
+}
+
+void compute_proven(ClassUnitResult& out, const Order& order) {
+    compute_in_mode(out, order, silex::CertificationMode::proven);
 }
 
 // The family result agrees with the generic one on the same order: equal
@@ -403,6 +414,62 @@ void test_imaginary_form_route(const ImaginaryCase& row) {
     ASSERT_ROUTE(fallback.routes.fallbacks == 1);
     assert(fallback.routes.form_setups == 0);
     assert_same_class_unit_group(fallback, generic);
+}
+
+// A grh request takes the imaginary quadratic form route; when that route
+// fails at run time the request reruns on today's grh LLL route (the route
+// the override forces) and publishes its result, not the proven generic
+// route of the F1 a fallback.
+void test_grh_form_route_falls_back_to_lll(const ImaginaryCase& row) {
+    const NumberField field = field_of({row.c, row.b, 0, false});
+    const Order order = maximal_order_of(field);
+    constexpr silex::CertificationMode grh = silex::CertificationMode::grh;
+
+    silex::detail::TestHookAccess::reset_imaginary_quadratic_family_fallbacks();
+    ClassUnitResult form;
+    compute_in_mode(form, order, grh);
+    ASSERT_ROUTE(form.routes.form_setups > 0);
+    ASSERT_ROUTE(form.routes.grh_fallbacks == 0);
+    sflint::Fmpz class_number;
+    assert(form.class_group.order(sflint::FmpzRef(class_number)));
+    assert(fmpz_equal_si(class_number.raw(), row.class_number));
+
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(true,
+                                                                      false);
+    ClassUnitResult lll;
+    compute_in_mode(lll, order, grh);
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      false);
+    assert(lll.routes.form_setups == 0);
+    // The two routes publish on different bases, whose generators need not
+    // factor over each other's base: compare the invariants and torsion.
+    assert(form.class_group.invariant_count() ==
+           lll.class_group.invariant_count());
+    for (slong i = 0; i < form.class_group.invariant_count(); ++i) {
+        sflint::Fmpz form_invariant;
+        sflint::Fmpz lll_invariant;
+        assert(form.class_group.invariant(sflint::FmpzRef(form_invariant), i));
+        assert(lll.class_group.invariant(sflint::FmpzRef(lll_invariant), i));
+        assert(fmpz_equal(form_invariant.raw(), lll_invariant.raw()));
+    }
+    sflint::Fmpz form_torsion;
+    sflint::Fmpz lll_torsion;
+    assert(form.units.torsion_order(sflint::FmpzRef(form_torsion)));
+    assert(lll.units.torsion_order(sflint::FmpzRef(lll_torsion)));
+    assert(fmpz_equal(form_torsion.raw(), lll_torsion.raw()));
+
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      true);
+    ClassUnitResult fallback;
+    compute_in_mode(fallback, order, grh);
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      false);
+    assert(silex::detail::TestHookAccess::
+                   imaginary_quadratic_family_fallbacks() == 1);
+    ASSERT_ROUTE(fallback.routes.grh_fallbacks == 1);
+    ASSERT_ROUTE(fallback.routes.fallbacks == 0);
+    assert(fallback.routes.form_setups == 0);
+    assert_same_class_unit_group(fallback, lll);
 }
 
 // A field of quadratic backend kind keeps today's form route, ignores the
@@ -559,6 +626,7 @@ int main() {
     }
     for (const ImaginaryCase& row : kImaginaryCases) {
         test_imaginary_form_route(row);
+        test_grh_form_route_falls_back_to_lll(row);
     }
     test_radicand_backend_and_structure_certificate();
     test_family_compact_base_keeps_generic_route();

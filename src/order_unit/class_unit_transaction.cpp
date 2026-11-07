@@ -221,7 +221,7 @@ double elapsed_milliseconds(
 }
 
 // The grh policy of a maximal imaginary quadratic order: the form backend
-// (relation_completion_table, PARI quadclassunit's relation search as the
+// (relation_completion_table, the reference quadclassunit relation search as the
 // `proven` route ports it) on a base lifted to the GRH generation bound
 // min(BDF, Bach), with the index-one acceptance grh requests use on these
 // fields (exact class number below |D| = 2^34, Belabas-Friedman above;
@@ -286,7 +286,8 @@ bool select_policy(
         detail::PrimeDecompositionCache& grh_decompositions,
         const Order& order,
         flint::FmpzConstRef requested_bound,
-        const ClassGroupComputeOptions& options) noexcept {
+        const ClassGroupComputeOptions& options,
+        bool allow_grh_form_route) noexcept {
     policy = ClassUnitExecutionPolicy{};
     relation_factor_base_plan = RelationFactorBasePlan{};
     if ((options.requested_certification != CertificationMode::grh &&
@@ -315,7 +316,8 @@ bool select_policy(
     // exact result is relabelled conservatively at the transaction boundary.
     if (options.requested_certification == CertificationMode::grh &&
         policy.degree != 1) {
-        if (select_grh_imaginary_quadratic_form_policy(
+        if (allow_grh_form_route &&
+            select_grh_imaginary_quadratic_form_policy(
                     policy, selected_bound, relation_factor_base_plan, order,
                     options.diagnostics)) {
             return true;
@@ -938,16 +940,17 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
     return ClassUnitAttemptOutcome::published;
 }
 
-}  // namespace
-
-bool compute_class_unit_transaction(
+// compute_class_unit_transaction; `allow_grh_form_route` false keeps a grh
+// request off the imaginary quadratic form route (its run-time fallback).
+bool compute_class_unit_transaction_impl(
         OrderUnitGroup& units,
         ClassGroupContext& class_group,
         const Order& order,
         flint::FmpzConstRef factor_base_bound,
         const ClassGroupComputeOptions& options,
         slong precision,
-        ClassUnitTransactionReport& audit) noexcept {
+        ClassUnitTransactionReport& audit,
+        bool allow_grh_form_route) noexcept {
     audit.reset();
     const auto total_start = std::chrono::steady_clock::now();
     if (options.requested_certification != CertificationMode::grh &&
@@ -974,7 +977,7 @@ bool compute_class_unit_transaction(
                 audit.policy, transaction_factor_base_bound,
                 relation_factor_base_plan, grh_norm_bounded_base,
                 grh_small_field, grh_decompositions, order, factor_base_bound,
-                transaction_options)) {
+                transaction_options, allow_grh_form_route)) {
         audit.failure_stage = ClassUnitStage::factor_base_bound;
         audit.failure_reason = "execution_policy_selection_failed";
         audit.record_timing(
@@ -1199,6 +1202,33 @@ bool compute_class_unit_transaction(
                 grh_norm_bounded_base, grh_small_field, transaction_options,
                 run_plan, precision, audit, false);
     }
+    // The imaginary quadratic form route of a grh request (C3 of
+    // docs/specs/field-families.md) that fails at run time falls back to
+    // today's grh route, the LLL policy select_policy chooses without it,
+    // for both backend kinds, so every grh request that publishes without
+    // the form route still publishes.  The failed attempt published nothing
+    // (run_class_unit_attempt touches neither output unless it publishes),
+    // and the fallback is a fresh transaction: policy, bound, bases and
+    // report from scratch, with the failed attempt's time added to the
+    // total.  It adds no failure reason: the request fails only as the grh
+    // LLL route fails.
+    if (outcome != ClassUnitAttemptOutcome::published &&
+        relation_factor_base_plan.imaginary_quadratic_grh_generation) {
+        SILEX_PROFILE_EVENT(options.diagnostics,
+                            DiagnosticsModule::class_group,
+                            "class_unit.imaginary_quadratic_grh_form_fallback");
+        ImaginaryQuadraticFormRouteTestSeams::count_fallback();
+        SILEX_LOG(options.diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail,
+                  "grh imaginary quadratic form route did not complete; "
+                  "rerunning on the grh LLL route");
+        const double failed_attempt_ms = elapsed_milliseconds(total_start);
+        const bool published = compute_class_unit_transaction_impl(
+                units, class_group, order, factor_base_bound, options,
+                precision, audit, false);
+        audit.record_timing(ClassUnitStage::total, failed_attempt_ms);
+        return published;
+    }
     // A family route that fails at run time falls back to the generic route
     // within the same request (docs/specs/field-families.md, F1 a): the
     // imaginary quadratic form route of a field whose backend kind is not
@@ -1269,6 +1299,21 @@ bool compute_class_unit_transaction(
     audit.record_timing(ClassUnitStage::total,
                         elapsed_milliseconds(total_start));
     return true;
+}
+
+}  // namespace
+
+bool compute_class_unit_transaction(
+        OrderUnitGroup& units,
+        ClassGroupContext& class_group,
+        const Order& order,
+        flint::FmpzConstRef factor_base_bound,
+        const ClassGroupComputeOptions& options,
+        slong precision,
+        ClassUnitTransactionReport& audit) noexcept {
+    return compute_class_unit_transaction_impl(units, class_group, order,
+                                               factor_base_bound, options,
+                                               precision, audit, true);
 }
 
 }  // namespace silex::detail
