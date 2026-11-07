@@ -17350,6 +17350,13 @@ int test_grh_small_field_base_unfloored_through_degree_eight() {
     silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
     silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
                                                                       false);
+    // The form base reaches the unconditional requirement (bound 20 >= 15),
+    // so generation is unconditional under the grh labels.
+    assert(form_run.generation_status == silex::ProofState::verified);
+    assert(form_run.generation_certification ==
+           silex::CertificationMode::proven);
+    assert(form_run.generation_basis ==
+           silex::ClassGroupGenerationBasis::minkowski_type);
     assert(form_run.invariants == run.invariants);
     assert(run.ok && run.audit.final_result_published);
     assert(disabled.ok && disabled.audit.final_result_published);

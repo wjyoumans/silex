@@ -1491,7 +1491,8 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
     // than the generic route (kImaginaryQuadraticFormLiftMaxBits).  That is
     // the only valid plan without the form route that such a transaction
     // holds for a maximal imaginary quadratic order of quadratic backend
-    // kind; a GRH transaction holds no plan.
+    // kind; a GRH form transaction holds its own plan
+    // (`imaginary_quadratic_grh_generation`), not the generic one.
     const bool radicand_backend = order.parent()->backend_kind() ==
                                   NumberFieldBackendKind::quadratic;
     const detail::RelationFactorBasePlan* const plan =

@@ -165,7 +165,11 @@ Changed
   search.  The class group invariants, the unit rank and the class/unit
   labels are unchanged, and the completeness basis is still
   ``exact_class_number`` below ``|D| = 2^34`` and ``belabas_friedman`` from
-  there on.  The factor base, the relation set and with them the published
+  there on.  On small discriminants the generation basis can now report
+  unconditional generation (for example ``x^2 + 185`` reads
+  ``minkowski_type`` and ``proven`` instead of ``bdf`` and ``grh``), because
+  the form base reaches the unconditional bound; the class/unit labels stay
+  ``grh``.  The factor base, the relation set and with them the published
   class group generators and presentation can differ from earlier releases.
   If the form route fails, the request is rerun once on the earlier ``grh``
   route.  ``proven`` requests are unchanged.

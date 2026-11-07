@@ -241,9 +241,11 @@ public:
     // the twin-class bound), or when a `proven` imaginary quadratic class
     // group was certified by its structure certificate (basis
     // structure_certificate; factor_base_generation_status() then stays as
-    // built, since no generation bound was checked), `grh` when a `grh` class/unit request built the base
-    // to contain every prime ideal up to the GRH generation bound
-    // min(BDF, Bach), or Bach's bound alone when the BDF criterion cannot be
+    // built, since no generation bound was checked), `grh` when a `grh` class/unit request built a base
+    // that generates the class group under GRH up to the GRH generation bound
+    // min(BDF, Bach): every prime ideal up to the bound, or, on the
+    // imaginary quadratic form route, a representative of each prime pair
+    // (no inert primes) that spans the same group, or Bach's bound alone when the BDF criterion cannot be
     // computed or decided, and generation is not also unconditional (basis
     // bdf or bach, whichever theorem gave that bound), and `unknown`
     // otherwise (basis none).  GRH generation never changes

@@ -3224,6 +3224,29 @@ measured on an idle machine over ``|D|`` from about ``2^30`` to ``2^44``
 degree-one ``grh`` route uses the exact degree-one route described below and
 records none either.
 
+A ``grh`` request on a maximal imaginary quadratic order takes the
+imaginary quadratic form relation search, with the factor-base bound of the
+``grh`` policy; the earlier LLL route is kept only as a fallback.  The form
+base does not contain every prime ideal up to the GRH bound.  The GRH
+generation record is written by proof targets instead: for each prime
+``p`` up to the bound, one prime of a split pair (the other is its inverse
+class), no inert prime ``p`` with ``p^2`` up to the bound (``pO`` is
+principal), and every ramified prime; this is the per-prime test of the
+unconditional generation check, and the record needs the build bound to reach
+the GRH bound.  When the form base also reaches the unconditional bound,
+generation is recorded as unconditional, so a ``grh`` result can report
+generation basis ``minkowski_type`` with certification ``proven``; the
+class/unit labels stay ``grh``.  Staged rows are admitted with an exact
+principal generator each, without the structure certificate.  For
+``|D| >= 2^34`` the search stops at a checkpoint once the candidate lattice
+passes the index-one test (the validation's own test, with a
+Belabas--Friedman ``hR``), as PARI's ``buch1.c`` ``get_R`` continues the
+search while the index test fails; the validation then repeats the test
+independently.  If the form route fails at run time the request is rerun
+once on the LLL route (counter
+``class_unit.imaginary_quadratic_grh_form_fallback``); the published class
+group generators and presentation can differ between the two routes.
+
 Each published class group reports where GRH entered, component by
 component, through ``factor_base_generation_certification()``,
 ``factor_base_generation_basis()``,

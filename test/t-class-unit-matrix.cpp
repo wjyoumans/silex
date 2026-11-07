@@ -2672,6 +2672,9 @@ int test_imaginary_quadratic_grh_large_discriminant() {
         return 1;
     }
 
+    // The form route must publish on its own here; the fallback to the LLL
+    // route would publish the same h and labels.
+    silex::detail::TestHookAccess::reset_imaginary_quadratic_family_fallbacks();
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
     if (!units.compute_with_class_group(
@@ -2680,6 +2683,8 @@ int test_imaginary_quadratic_grh_large_discriminant() {
         std::cerr << name << ": class/unit computation failed\n";
         return 1;
     }
+    assert(silex::detail::TestHookAccess::
+                   imaginary_quadratic_family_fallbacks() == 0);
 
     sflint::Fmpz class_order;
     assert(class_group.order(sflint::FmpzRef(class_order)) &&
@@ -2727,6 +2732,9 @@ int test_imaginary_quadratic_grh_cutoff_boundary() {
         return 1;
     }
 
+    // The form route must publish on its own here; the fallback to the LLL
+    // route would publish the same h and labels.
+    silex::detail::TestHookAccess::reset_imaginary_quadratic_family_fallbacks();
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
     if (!units.compute_with_class_group(
@@ -2735,6 +2743,8 @@ int test_imaginary_quadratic_grh_cutoff_boundary() {
         std::cerr << name << ": class/unit computation failed\n";
         return 1;
     }
+    assert(silex::detail::TestHookAccess::
+                   imaginary_quadratic_family_fallbacks() == 0);
 
     sflint::Fmpz class_order;
     assert(class_group.order(sflint::FmpzRef(class_order)) &&

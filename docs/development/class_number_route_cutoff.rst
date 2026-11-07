@@ -4,7 +4,7 @@ Class number route cutoff
 A ``grh`` class/unit request on an imaginary quadratic field takes the class
 number from one of two routes, chosen by the bit length of the discriminant
 (``grh_imaginary_quadratic_lattice_min_abs_discriminant_bits`` in
-``src/class_group/class_group.cpp``, value 35):
+``src/class_group/class_group_certification_internal.hpp``, value 35):
 
 - ``|D| < 2^34``: the exact class number, counted from the reduced forms of
   discriminant ``D``, in time growing like ``sqrt(|D|)``.  The completeness

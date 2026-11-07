@@ -442,7 +442,9 @@ void test_grh_form_route_falls_back_to_lll(const ImaginaryCase& row) {
                                                                       false);
     assert(lll.routes.form_setups == 0);
     // The two routes publish on different bases, whose generators need not
-    // factor over each other's base: compare the invariants and torsion.
+    // factor over each other's base: compare the invariants and torsion, and
+    // the generators (Section 5) in each direction where the generator
+    // ideal factors over the other base.
     assert(form.class_group.invariant_count() ==
            lll.class_group.invariant_count());
     for (slong i = 0; i < form.class_group.invariant_count(); ++i) {
@@ -451,6 +453,30 @@ void test_grh_form_route_falls_back_to_lll(const ImaginaryCase& row) {
         assert(form.class_group.invariant(sflint::FmpzRef(form_invariant), i));
         assert(lll.class_group.invariant(sflint::FmpzRef(lll_invariant), i));
         assert(fmpz_equal(form_invariant.raw(), lll_invariant.raw()));
+    }
+    if (form.class_group.invariant_count() == 1) {
+        // Cyclic of order h: a coordinate prime to h shows the generator of
+        // one presentation generates the group of the other.  Non-cyclic
+        // groups are not checked here.
+        sflint::Fmpz order_h;
+        assert(form.class_group.order(sflint::FmpzRef(order_h)));
+        for (int direction = 0; direction < 2; ++direction) {
+            const silex::ClassGroupContext& from =
+                    direction == 0 ? form.class_group : lll.class_group;
+            const silex::ClassGroupContext& to =
+                    direction == 0 ? lll.class_group : form.class_group;
+            silex::FractionalIdeal generator(*from.parent());
+            sflint::FmpzMat coordinates(1, 1);
+            assert(from.invariant_generator(generator, 0));
+            if (!to.ideal_class_coordinates(sflint::FmpzMatRef(coordinates),
+                                            generator)) {
+                continue;
+            }
+            sflint::Fmpz gcd;
+            fmpz_gcd(gcd.raw(), fmpz_mat_entry(coordinates.raw(), 0, 0),
+                     order_h.raw());
+            assert(fmpz_is_one(gcd.raw()));
+        }
     }
     sflint::Fmpz form_torsion;
     sflint::Fmpz lll_torsion;
