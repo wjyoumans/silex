@@ -1913,6 +1913,89 @@ int test_scan_skips_primes_by_cyclotomic_closed_form() {
     return 0;
 }
 
+// The Galois-conjugate reuse of the reduced T2 basis (ConjugateT2Basis in
+// factor_base_honesty.cpp).  Q(zeta_7) (Phi_7, degree 6) and Q(zeta_11)^+
+// (psi_11 = x^5 + x^4 - 4x^3 - 3x^2 + 3x + 1, degree 5) have class number 1,
+// so the empty base witnesses every prime.  With required bound 50, the
+// primes 29 and 43 split completely in Q(zeta_7) (p = 1 mod 7), and 23 and
+// 43 in Q(zeta_11)^+ (p = +-1 mod 11); after the first target above each,
+// the others are Galois images of it, and the scan enumerates them from the
+// image of its reduced basis: 2 * 4 targets in Q(zeta_7) (the last prime
+// above each p is discharged by (p)) and 2 * 3 in Q(zeta_11)^+, each
+// witnessed there with no fallback.  The scan must give the same result as with
+// the reuse disabled (every target's own T2 setup), and with expensive debug
+// checks every image basis lies in its target and every accepted witness
+// passes the full-factorization test.  A field with no automorphism data
+// (x^3 - 2) never reuses.
+int test_scan_reuses_conjugate_t2_basis() {
+    namespace search = silex::detail::relation_search;
+    silex::DiagnosticsContext diagnostics;
+    diagnostics.debug_level = silex::DebugLevel::expensive;
+    diagnostics.debug_modules = silex::diagnostics_all_modules;
+    slong debug_failures = 0;
+    diagnostics.debug_failure_user = &debug_failures;
+    diagnostics.debug_failure_callback = [](
+            void* user, silex::DiagnosticsModule, silex::DebugLevel,
+            const char*, const char*, int, const char*, const char*) noexcept {
+        ++*static_cast<slong*>(user);
+    };
+    struct Row {
+        std::vector<slong> coefficients;
+        slong reuses;
+    };
+    const std::vector<Row> rows = {
+            {{1, 1, 1, 1, 1, 1, 1}, 8},
+            {{1, 3, -3, -4, 1, 1}, 6},
+            {{-2, 0, 0, 1}, 0},
+    };
+    for (const Row& row : rows) {
+        FieldSetup setup = maximal_order_setup(row.coefficients);
+        sflint::Fmpz bound;
+        sflint::fmpz_set_ui(sflint::FmpzRef(bound), UWORD(50));
+        silex::FactorBase base(setup.maximal_order);
+        if (!base.is_defined() || base.length() != 0) {
+            return 1;
+        }
+        search::FactorBaseHonestyScanAudit expected;
+        bool expected_honest = false;
+        silex::detail::TestHookAccess::
+                set_factor_base_honesty_conjugate_reuse_disabled(true);
+        const bool expected_ok = search::factor_base_honesty_check(
+                expected_honest, base, sflint::FmpzConstRef(bound),
+                sflint::FmpzConstRef(bound), nullptr, UWORD(7), true, 128,
+                search::FactorBaseWitnessEscalation::none, nullptr,
+                &expected);
+        silex::detail::TestHookAccess::
+                set_factor_base_honesty_conjugate_reuse_disabled(false);
+        if (!expected_ok || !expected_honest ||
+            expected.conjugate_t2_reuses != 0 ||
+            expected.conjugate_t2_fallbacks != 0) {
+            return 2;
+        }
+        search::FactorBaseHonestyScanAudit audit;
+        bool honest = false;
+        const bool ok = search::factor_base_honesty_check(
+                honest, base, sflint::FmpzConstRef(bound),
+                sflint::FmpzConstRef(bound), nullptr, UWORD(7), true, 128,
+                search::FactorBaseWitnessEscalation::none, &diagnostics,
+                &audit);
+        if (!ok || honest != expected_honest ||
+            audit.rational_prime_checks != expected.rational_prime_checks ||
+            audit.witness_targets != expected.witness_targets ||
+            audit.witnessed_targets != expected.witnessed_targets ||
+            audit.max_search_stage != expected.max_search_stage ||
+            audit.final_random_state != expected.final_random_state ||
+            debug_failures != 0) {
+            return 3;
+        }
+        if (audit.conjugate_t2_reuses != row.reuses ||
+            audit.conjugate_t2_fallbacks != 0) {
+            return 4;
+        }
+    }
+    return 0;
+}
+
 // A maximal quadratic order never queries the residue-degree route: with
 // p <= bound, the route could accept p only when p is inert, and the
 // Kronecker test accepts every inert p first.  In Q(sqrt(5)) (x^2 - x - 1,
@@ -4974,6 +5057,7 @@ int main() {
     assert(test_quadratic_backend_runs_no_honesty_scan() == 0);
     assert(test_scan_skips_primes_with_no_ideal_under_bound() == 0);
     assert(test_scan_skips_primes_by_cyclotomic_closed_form() == 0);
+    assert(test_scan_reuses_conjugate_t2_basis() == 0);
     assert(test_scan_quadratic_does_not_query_residue_degree_route() == 0);
     assert(test_element_step_cap_hits_observed() == 0);
     assert(test_forced_honesty_miss_takes_rank_one_retry_path() == 0);

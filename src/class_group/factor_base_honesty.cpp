@@ -6,11 +6,13 @@
 #include <silex/prime_ideal.hpp>
 
 #include "class_group_internal.hpp"
+#include "cyclotomic_galois_images_internal.hpp"
 #include "factor_base_proof_targets_internal.hpp"
 #include "ideal_lattice_reduction_internal.hpp"
 #include "ideal_t2_enumeration_internal.hpp"
 #include "relation_candidate_internal.hpp"
 #include "relation_search_internal.hpp"
+#include "../ideal/hnf_membership_internal.hpp"
 #include "../ideal_factorization/ideal_factorization_internal.hpp"
 #include "../prime_ideal/prime_ideal_internal.hpp"
 #include "../zeta/zeta_internal.hpp"
@@ -454,6 +456,210 @@ bool required_prime_witness_prefilter_rejects(
 
 namespace {
 
+// Galois-conjugate reuse of the reduced T2 basis in the honesty scan.
+//
+// On a field defined by exactly Phi_n or psi_n (abelian over Q), the
+// automorphisms sigma_k come with their exact integral image matrices M_k on
+// the order basis (prepare_cyclotomic_galois_images; the sources and checks
+// are recorded in cyclotomic_galois_images_internal.hpp).  Gal(K/Q) permutes
+// the primes above p transitively (Neukirch, Algebraic Number Theory,
+// Proposition I.9.1), so the scan's targets above one p are, apart from the
+// first, images sigma_k(P) of the first target P.  T2 is invariant under
+// every automorphism: T2(sigma(x)) = sum over the embeddings tau of
+// |tau(sigma(x))|^2, and tau o sigma runs over the embeddings as tau does
+// (the Minkowski rows weigh every place alike).  So when the rows of B are a
+// reduced basis of P in order coordinates, the rows of B * M_k are a basis
+// of sigma_k(P) with the same exact T2 Gram matrix, hence the same LLL
+// bounds and the same quadratic-form data, and the enumeration of the
+// stored data over B * M_k visits sigma_k of the candidates of P in the same
+// order.  A target Q = sigma_k(P) is enumerated from that image instead of
+// its own T2 setup (HNF embedding rows, rounding, certified LLL).
+//
+// Which k: a separator beta is a row of B lying in no other prime above p.
+// sigma_k permutes the primes above p, so sigma_k(beta) lies in Q exactly
+// when Q = sigma_k(P); the first k whose image of beta passes the exact HNF
+// membership test of Q is used.  When no row of B is a separator, or no k
+// is found, the target takes its own setup.
+//
+// Every candidate is still classified exactly by factor_base_principal_
+// witness, as on the target's own setup, so the reuse changes only the
+// candidate order, never what certifies a witness; exhaustion is never a
+// claim.  When the image enumeration finds no witness, the target's own
+// setup runs as before, with the counts, the prefilter rejections and the
+// step-cap seam recording only the later enumerations (the pattern of the
+// double-row and exact-quadratic retries below).  So every target that the
+// own setup witnesses is still witnessed.  The reuse runs only at stage 0 of
+// the direct T2 route, for the target's own ideal (no twist), with the
+// T2DoubleRowsTestSeams off, and not on degree-2 orders (no images there).
+// Silex's own choice; the source honesty check (buch2.c:be_honest) builds
+// every target's reduction itself.
+struct ConjugateT2Basis {
+    detail::CyclotomicGaloisImages images;
+    bool images_prepared = false;
+    // The rational prime's source: the first T2 setup of the first target's
+    // own ideal, its index in the decomposition, and a separator (1 x n).
+    bool has_source = false;
+    slong source_index = -1;
+    slong factor_attempts = 0;
+    FiniteIdealT2EnumerationData source;
+    flint::FmpzMat separator{0, 0};
+    std::vector<flint::FmpzMat> separator_images;
+    std::vector<char> separator_image_ready;
+    // Set by the caller for the current target: request a capture of its
+    // first setup (no source yet), or the automorphism index whose image of
+    // the source it is (-1: none).
+    bool capture = false;
+    bool captured = false;
+    slong image_index = -1;
+    // Outcome of the current target's image enumeration.
+    bool reused = false;
+    bool fell_back = false;
+
+    void reset_prime() noexcept {
+        has_source = false;
+        source_index = -1;
+        factor_attempts = 0;
+        source = FiniteIdealT2EnumerationData{};
+        separator = flint::FmpzMat(0, 0);
+        separator_images.clear();
+        separator_image_ready.clear();
+        reset_target();
+    }
+    void reset_target() noexcept {
+        capture = false;
+        captured = false;
+        image_index = -1;
+        reused = false;
+        fell_back = false;
+    }
+};
+
+// Reads the HNF of `prime` into `hnf` and checks the upper triangular
+// full-rank shape the membership test needs; false leaves the reuse off.
+bool conjugate_t2_prime_hnf(flint::FmpzMat& hnf,
+                            const PrimeIdeal& prime,
+                            slong degree) noexcept {
+    const Ideal& ideal = detail::PrimeIdealAccess::ideal(prime);
+    if (!ideal.has_hnf()) {
+        return false;
+    }
+    hnf = flint::FmpzMat(degree, degree);
+    return ideal.get_hnf(flint::FmpzMatRef(hnf)) &&
+           detail::is_full_rank_upper_triangular(hnf.raw());
+}
+
+// After the capture of the source's T2 setup: picks a separator, a row of
+// the reduced basis in no other prime of `primes` (it lies in the source
+// prime, whose lattice the basis spans).  Leaves has_source false when the
+// HNF of some prime is unavailable or no row separates.
+void conjugate_t2_finish_source(ConjugateT2Basis& conjugate,
+                                const PrimeIdealList& primes,
+                                slong source_index,
+                                slong degree) noexcept {
+    conjugate.has_source = false;
+    const flint::FmpzMat& basis = conjugate.source.basis;
+    if (fmpz_mat_nrows(basis.raw()) != degree ||
+        fmpz_mat_ncols(basis.raw()) != degree) {
+        return;
+    }
+    std::vector<flint::FmpzMat> others;
+    for (slong index = 0; index < primes.size(); ++index) {
+        if (index == source_index) {
+            continue;
+        }
+        const PrimeIdeal* other = primes.at(index);
+        flint::FmpzMat hnf(0, 0);
+        if (other == nullptr ||
+            !conjugate_t2_prime_hnf(hnf, *other, degree)) {
+            return;
+        }
+        others.push_back(std::move(hnf));
+    }
+    for (slong row = 0; row < degree; ++row) {
+        const fmpz* coordinates = fmpz_mat_row(basis.raw(), row);
+        bool separates = true;
+        for (const flint::FmpzMat& hnf : others) {
+            if (detail::triangular_basis_contains_row(hnf.raw(),
+                                                      coordinates)) {
+                separates = false;
+                break;
+            }
+        }
+        if (!separates) {
+            continue;
+        }
+        conjugate.separator = flint::FmpzMat(1, degree);
+        for (slong column = 0; column < degree; ++column) {
+            fmpz_set(fmpz_mat_entry(conjugate.separator.raw(), 0, column),
+                     coordinates + column);
+        }
+        const std::size_t count = conjugate.images.image_matrices.size();
+        conjugate.separator_images.clear();
+        for (std::size_t slot = 0; slot < count; ++slot) {
+            conjugate.separator_images.push_back(flint::FmpzMat(0, 0));
+        }
+        conjugate.separator_image_ready.assign(count, 0);
+        conjugate.source_index = source_index;
+        conjugate.has_source = true;
+        return;
+    }
+}
+
+// Sets `index` to the first automorphism sigma_k with sigma_k(source) =
+// `target` (see ConjugateT2Basis), or to -1 when none is found.
+bool conjugate_t2_image_index(slong& index,
+                              ConjugateT2Basis& conjugate,
+                              const PrimeIdeal& target,
+                              slong degree) noexcept {
+    index = -1;
+    flint::FmpzMat hnf(0, 0);
+    if (!conjugate.has_source ||
+        !conjugate_t2_prime_hnf(hnf, target, degree)) {
+        return true;
+    }
+    const slong count =
+            static_cast<slong>(conjugate.images.image_matrices.size());
+    for (slong k = 0; k < count; ++k) {
+        const std::size_t slot = static_cast<std::size_t>(k);
+        if (conjugate.separator_image_ready[slot] == 0) {
+            if (!detail::cyclotomic_galois_image_coordinates(
+                        conjugate.separator_images[slot], conjugate.images, k,
+                        flint::FmpzMatConstRef(conjugate.separator))) {
+                return false;
+            }
+            conjugate.separator_image_ready[slot] = 1;
+        }
+        if (detail::triangular_basis_contains_row(
+                    hnf.raw(),
+                    fmpz_mat_row(conjugate.separator_images[slot].raw(), 0))) {
+            index = k;
+            return true;
+        }
+    }
+    return true;
+}
+
+#if defined(SILEX_ENABLE_DEBUG_CHECKS) && SILEX_ENABLE_DEBUG_CHECKS
+// Every row of the image basis lies in the target ideal (with the equal
+// norms of conjugate primes, the image lattice is the target's).
+bool conjugate_t2_basis_in_ideal(flint::FmpzMatConstRef basis,
+                                 const Ideal& ideal) noexcept {
+    const slong degree = fmpz_mat_nrows(basis.raw());
+    flint::FmpzMat hnf(degree, degree);
+    if (!ideal.get_hnf(flint::FmpzMatRef(hnf)) ||
+        !detail::is_full_rank_upper_triangular(hnf.raw())) {
+        return false;
+    }
+    for (slong row = 0; row < degree; ++row) {
+        if (!detail::triangular_basis_contains_row(
+                    hnf.raw(), fmpz_mat_row(basis.raw(), row))) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 #if defined(SILEX_ENABLE_DEBUG_CHECKS) && SILEX_ENABLE_DEBUG_CHECKS
 // The direct classification of a T2 candidate the prefilter rejected: a
 // completed non-match by the norm cofactor.
@@ -634,6 +840,7 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
         detail::OrderMinkowskiEmbeddingCache* embedding_cache,
         FactorBaseWitnessPredicate predicate,
         RequiredPrimeWitnessPrefilter* prefilter,
+        ConjugateT2Basis* conjugate,
         const DiagnosticsContext* diagnostics) noexcept {
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
                         "class_group.honesty_enumerate_witness");
@@ -677,6 +884,57 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
     const slong rejected_before =
             prefilter != nullptr ? prefilter->rejected_count : 0;
 
+    // The Galois image of a conjugate target's reduced basis (see
+    // ConjugateT2Basis).  When it finds no witness, the counts are reset and
+    // the target's own setup below runs as if the image had not.
+    const bool conjugate_ready =
+            conjugate != nullptr &&
+            seam_mode == T2DoubleRowsTestSeams::Mode::off &&
+            order->degree() > 2;
+    if (conjugate_ready && conjugate->has_source &&
+        conjugate->image_index >= 0 &&
+        conjugate->factor_attempts == effort.factor_attempts) {
+        FiniteIdealT2EnumerationData image;
+        {
+            SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
+                                "class_group.honesty_conjugate_t2_basis");
+            if (!detail::cyclotomic_galois_image_coordinates(
+                        image.basis, conjugate->images,
+                        conjugate->image_index,
+                        flint::FmpzMatConstRef(conjugate->source.basis))) {
+                return RequiredPrimeWitnessSearchResult::failed;
+            }
+        }
+        SILEX_DEBUG_CHECK(
+                diagnostics, DiagnosticsModule::class_group,
+                DebugLevel::expensive,
+                "Galois image of the conjugate T2 basis lies in the target",
+                conjugate_t2_basis_in_ideal(
+                        flint::FmpzMatConstRef(image.basis), ideal));
+        image.quadratic_form_data = conjugate->source.quadratic_form_data;
+        image.initial_bound_value = conjugate->source.initial_bound_value;
+        image.rounding_scale = conjugate->source.rounding_scale;
+        const RequiredPrimeWitnessSearchResult image_result =
+                enumerate_required_prime_witness_candidates(
+                        base, required_prime, back_multiplier, image, effort,
+                        exhaustion, predicate, prefilter, diagnostics);
+        if (image_result == RequiredPrimeWitnessSearchResult::failed) {
+            return image_result;
+        }
+        if (image_result == RequiredPrimeWitnessSearchResult::found) {
+            conjugate->reused = true;
+            return image_result;
+        }
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.honesty_enumerate_witness.conjugate_t2_fallback");
+        conjugate->fell_back = true;
+        exhaustion = exhaustion_before;
+        if (prefilter != nullptr) {
+            prefilter->rejected_count = rejected_before;
+        }
+    }
+
     FiniteIdealT2EnumerationData t2_context;
     {
         SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
@@ -693,6 +951,20 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
                                     : T2EnumerationGram::double_rows)) {
             return RequiredPrimeWitnessSearchResult::failed;
         }
+    }
+    if (conjugate_ready && conjugate->capture && !conjugate->has_source &&
+        !t2_context.exact_quadratic) {
+        conjugate->source.basis =
+                flint::FmpzMat(fmpz_mat_nrows(t2_context.basis.raw()),
+                               fmpz_mat_ncols(t2_context.basis.raw()));
+        flint::fmpz_mat_set(flint::FmpzMatRef(conjugate->source.basis),
+                            flint::FmpzMatConstRef(t2_context.basis));
+        conjugate->source.quadratic_form_data =
+                t2_context.quadratic_form_data;
+        conjugate->source.initial_bound_value = t2_context.initial_bound_value;
+        conjugate->source.rounding_scale = t2_context.rounding_scale;
+        conjugate->factor_attempts = effort.factor_attempts;
+        conjugate->captured = true;
     }
     RequiredPrimeWitnessSearchResult result =
             enumerate_required_prime_witness_candidates(
@@ -772,6 +1044,7 @@ RequiredPrimeWitnessSearchResult find_required_prime_witness(
         detail::OrderMinkowskiEmbeddingCache* embedding_cache,
         FactorBaseWitnessPredicate predicate,
         RequiredPrimeWitnessPrefilter* prefilter,
+        ConjugateT2Basis* conjugate,
         const DiagnosticsContext* diagnostics) noexcept {
     const Order* order = base.parent();
     const NumberField* field = order == nullptr ? nullptr : order->parent();
@@ -795,9 +1068,12 @@ RequiredPrimeWitnessSearchResult find_required_prime_witness(
         return RequiredPrimeWitnessSearchResult::failed;
     }
 
+    // Only the required prime's own ideal (no twist) may reuse or provide a
+    // conjugate T2 basis.
     RequiredPrimeWitnessSearchResult result = enumerate_required_prime_witness(
             base, required_prime, current, back_multiplier, effort,
-            exhaustion, embedding_cache, predicate, prefilter, diagnostics);
+            exhaustion, embedding_cache, predicate, prefilter, conjugate,
+            diagnostics);
     if (result != RequiredPrimeWitnessSearchResult::exhausted ||
         subfactor_base_schedule == nullptr) {
         return result;
@@ -845,7 +1121,7 @@ RequiredPrimeWitnessSearchResult find_required_prime_witness(
         }
         result = enumerate_required_prime_witness(
                 base, required_prime, current, back_multiplier, effort,
-                exhaustion, embedding_cache, predicate, prefilter,
+                exhaustion, embedding_cache, predicate, prefilter, nullptr,
                 diagnostics);
         if (result != RequiredPrimeWitnessSearchResult::exhausted) {
             return result;
@@ -1376,7 +1652,9 @@ bool factor_base_honest_for_rational_prime(bool& honest,
                                            detail::DefiningPolynomialResidueDegrees*
                                                    residue_degree_route,
                                            std::vector<slong>&
-                                                   residue_degrees) noexcept {
+                                                   residue_degrees,
+                                           ConjugateT2Basis*
+                                                   conjugate) noexcept {
     honest = false;
     const Order* order = base.parent();
     if (order == nullptr || !flint::fmpz_is_prime(p) ||
@@ -1419,14 +1697,45 @@ bool factor_base_honest_for_rational_prime(bool& honest,
         return false;
     }
 
+    // The targets outside the base, in selection order.
+    std::vector<slong> open_targets;
     for (slong index : proof_targets) {
         const PrimeIdeal* prime = primes.at(index);
         if (prime == nullptr) {
             return false;
         }
-        if (base.contains(*prime)) {
-            continue;
+        if (!base.contains(*prime)) {
+            open_targets.push_back(index);
         }
+    }
+
+    // Two or more targets above p can share one reduced T2 basis through
+    // the automorphisms (ConjugateT2Basis); the images are prepared on the
+    // first such p of the scan.
+    const slong degree = order->degree();
+    ConjugateT2Basis* prime_conjugate = nullptr;
+    if (conjugate != nullptr && use_direct_required_prime_witness &&
+        degree > 2 && open_targets.size() >= 2 &&
+        !FactorBaseHonestyConjugateReuseSeams::disabled()) {
+        if (!conjugate->images_prepared) {
+            conjugate->images_prepared = true;
+            // A failed preparation only leaves the reuse off.
+            if (!detail::prepare_cyclotomic_galois_images(conjugate->images,
+                                                          *order)) {
+                conjugate->images.clear();
+            }
+        }
+        if (conjugate->images.available &&
+            conjugate->images.order.has_same_data(*order) &&
+            !conjugate->images.image_matrices.empty()) {
+            conjugate->reset_prime();
+            prime_conjugate = conjugate;
+        }
+    }
+    bool source_tried = false;
+
+    for (slong index : open_targets) {
+        const PrimeIdeal* prime = primes.at(index);
         if (audit != nullptr) ++audit->witness_targets;
         const slong max_stage =
                 escalation == FactorBaseWitnessEscalation::bounded
@@ -1450,14 +1759,46 @@ bool factor_base_honest_for_rational_prime(bool& honest,
                                 "class_group.honesty_witness_stage");
             if (use_direct_required_prime_witness) {
                 exhaustion = RequiredPrimeWitnessExhaustion{};
+                // Stage 0 only: the first target provides the source, later
+                // ones enumerate its image when they are one.
+                ConjugateT2Basis* stage_conjugate =
+                        stage == 0 ? prime_conjugate : nullptr;
+                if (stage_conjugate != nullptr) {
+                    stage_conjugate->reset_target();
+                    if (stage_conjugate->has_source) {
+                        if (!conjugate_t2_image_index(
+                                    stage_conjugate->image_index,
+                                    *stage_conjugate, *prime, degree)) {
+                            return false;
+                        }
+                    } else if (!source_tried) {
+                        source_tried = true;
+                        stage_conjugate->capture = true;
+                    }
+                }
                 const RequiredPrimeWitnessSearchResult result =
                         find_required_prime_witness(
                                 base, *prime, subfactor_base_schedule,
                                 random_state, ideal_reduction_precision,
                                 effort, exhaustion, embedding_cache,
-                                predicate, witness_prefilter, diagnostics);
+                                predicate, witness_prefilter,
+                                stage_conjugate, diagnostics);
                 if (result == RequiredPrimeWitnessSearchResult::failed) {
                     return false;
+                }
+                if (stage_conjugate != nullptr) {
+                    if (stage_conjugate->captured) {
+                        conjugate_t2_finish_source(*stage_conjugate, primes,
+                                                   index, degree);
+                    }
+                    if (audit != nullptr) {
+                        if (stage_conjugate->reused) {
+                            ++audit->conjugate_t2_reuses;
+                        }
+                        if (stage_conjugate->fell_back) {
+                            ++audit->conjugate_t2_fallbacks;
+                        }
+                    }
                 }
                 witnessed =
                         result == RequiredPrimeWitnessSearchResult::found;
@@ -1599,6 +1940,8 @@ bool factor_base_honesty_check(bool& honest,
             !has_quadratic_discriminant &&
             residue_degree_route.init(*base.parent());
     std::vector<slong> residue_degrees;
+    // The Galois-conjugate T2 basis reuse of the scan (ConjugateT2Basis).
+    ConjugateT2Basis conjugate;
     flint::Fmpz p;
     // The compact relation base can omit higher-residue-degree ideals whose
     // norms still lie below the required bound.  Check the complete rational-
@@ -1623,7 +1966,7 @@ bool factor_base_honesty_check(bool& honest,
                     &witness_prefilter,
                     has_residue_degree_route ? &residue_degree_route
                                              : nullptr,
-                    residue_degrees);
+                    residue_degrees, &conjugate);
         if (audit != nullptr) {
             audit->final_random_state = random_state;
             audit->t2_norm_prefilter_rejections =

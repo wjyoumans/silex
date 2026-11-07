@@ -1021,6 +1021,16 @@ public:
                 std::memory_order_relaxed);
     }
 
+    // Test-only switch of the Galois-conjugate T2 basis reuse in the
+    // factor-base honesty search (see
+    // relation_search::FactorBaseHonestyConjugateReuseSeams); false restores
+    // production.
+    static void set_factor_base_honesty_conjugate_reuse_disabled(
+            bool disabled) noexcept {
+        relation_search::FactorBaseHonestyConjugateReuseSeams::disabled_.store(
+                disabled, std::memory_order_relaxed);
+    }
+
     // Test-only mode of the T2 double-row setup (see
     // relation_search::T2DoubleRowsTestSeams); `off` restores production.
     static void set_t2_double_rows_mode(

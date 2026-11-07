@@ -115,6 +115,23 @@ private:
     inline static std::atomic<slong> hits_{0};
 };
 
+// Test-only switch for the Galois-conjugate reuse of the reduced T2 basis
+// in the honesty witness search (factor_base_honesty.cpp,
+// ConjugateT2Basis): `disabled` makes every target build its own T2 setup,
+// the search before the reuse, so a test can compare the two.  Off (reuse
+// on) by default.  Only detail::TestHookAccess sets it; production code
+// reads it with a relaxed atomic load.
+class FactorBaseHonestyConjugateReuseSeams {
+public:
+    static bool disabled() noexcept {
+        return disabled_.load(std::memory_order_relaxed);
+    }
+
+private:
+    friend class detail::TestHookAccess;
+    inline static std::atomic<bool> disabled_{false};
+};
+
 // Test-only seam that forces the honesty witness search to miss, so a test
 // can reach the routes taken when a required prime has no witness (a
 // factor-base restart, bounded escalation, or the failed route and the
@@ -178,6 +195,13 @@ struct FactorBaseHonestyScanAudit {
     // T2 witness candidates rejected by RequiredPrimeWitnessPrefilter
     // before they were built; each is also counted as a factor attempt.
     slong t2_norm_prefilter_rejections = 0;
+    // Targets whose first T2 enumeration ran on the Galois image of the
+    // reduced basis of a conjugate prime above the same rational prime
+    // (ConjugateT2Basis in factor_base_honesty.cpp) and found a witness, and
+    // targets for which that enumeration found none, so the target's own
+    // setup ran after it.
+    slong conjugate_t2_reuses = 0;
+    slong conjugate_t2_fallbacks = 0;
     // Set when the scan stops at a required prime with no witness.
     FactorBaseHonestyFailure unwitnessed;
 };
