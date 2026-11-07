@@ -3,10 +3,12 @@
 // against Ideal arithmetic (multipliers), and the distance once around the
 // principal cycle against the continued-fraction fundamental unit
 // (distance), and the relations of the form route's relation search checked
-// exactly against their generators (relations).  The first argument selects
-// the part.
+// exactly against their generators (relations), and the grh class/unit
+// transaction on the form route against GP's class groups and regulators
+// (route, route-large).  The first argument selects the part.
 #include "class_group/maximal_real_quadratic_relation_backend_internal.hpp"
 #include "class_group/maximal_real_quadratic_relation_route_internal.hpp"
+#include "order_unit/class_unit_transaction_internal.hpp"
 
 #include <silex/class_group.hpp>
 #include <silex/embedding.hpp>
@@ -1153,12 +1155,153 @@ int test_relations() {
     return failures == 0 ? 0 : 1;
 }
 
+
+// One row of test 7 (class part) of docs/specs/real-quadratic-forms.md
+// Section 11.1: the field x^2 + b0 x + c0 and GP 2.17's bnfinit(f, 1)
+// class group (cyc, in Silex's ascending order) and regulator.
+struct RouteRow {
+    slong b0;
+    slong c0;
+    slong class_order;
+    std::vector<slong> invariants;
+    const char* regulator;
+    // False when the GRH factor base has fewer unramified prime forms than
+    // the sub-factor-base needs (select_quadratic_subfactor_base: 2, or 3
+    // above 16 bits of D): the route declines and the LLL relation route
+    // runs the order (decision Q-U3 a), recorded in the audit.
+    bool form_route = true;
+};
+
+// The grh class/unit transaction on the maximal order of the row's field
+// runs the real quadratic form route (audit.policy.relations) or, for a
+// row marked so, declines it to the LLL relation route, and publishes
+// the class group and units with labels grh and completeness basis
+// belabas_friedman, and gives GP's class order, invariants, unit rank 1
+// and a regulator overlapping GP's.
+void check_route_row(const RouteRow& row) {
+    const slong label = row.c0;
+    silex::NumberField field = monic_quadratic_field(row.b0, row.c0);
+    silex::Order order(field);
+    if (!maximal_order_of(order, field)) {
+        check(false, "route: maximal order", label);
+        return;
+    }
+    sflint::Fmpz factor_base_bound;
+    if (!silex::factor_base_class_group_bound(
+                sflint::FmpzRef(factor_base_bound), order)) {
+        check(false, "route: factor base bound", label);
+        return;
+    }
+    silex::ClassGroupComputeOptions options;
+    options.requested_certification = silex::CertificationMode::grh;
+    options.zeta_bf_max_cutoff = 20000;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    if (!detail::compute_class_unit_transaction(
+                units, class_group, order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                audit) ||
+        !audit.final_result_published) {
+        check(false, "route: transaction published", label);
+        return;
+    }
+    check(audit.policy.relations ==
+                  (row.form_route
+                           ? detail::NativeRelationStrategy::
+                                     real_quadratic_forms
+                           : detail::NativeRelationStrategy::lll),
+          row.form_route ? "route: the real quadratic form route ran"
+                         : "route: the declined route left the LLL route",
+          label);
+    check(class_group.certification_status() ==
+                          silex::CertificationMode::grh &&
+                  units.certification_status() ==
+                          silex::CertificationMode::grh,
+          "route: labels grh", label);
+    check(class_group.class_unit_completeness_basis() ==
+                  silex::ClassUnitCompletenessBasis::belabas_friedman,
+          "route: completeness basis belabas_friedman", label);
+    sflint::Fmpz class_order;
+    check(class_group.order(sflint::FmpzRef(class_order)) &&
+                  ::fmpz_equal_si(class_order.raw(), row.class_order),
+          "route: class order", label);
+    const slong count = static_cast<slong>(row.invariants.size());
+    bool invariants_match = class_group.invariant_count() == count;
+    for (slong i = 0; invariants_match && i < count; ++i) {
+        sflint::Fmpz invariant;
+        invariants_match =
+                class_group.invariant(sflint::FmpzRef(invariant), i) &&
+                ::fmpz_equal_si(invariant.raw(),
+                                row.invariants[static_cast<std::size_t>(i)]);
+    }
+    check(invariants_match, "route: SNF invariants", label);
+    check(units.free_rank() == 1, "route: unit rank", label);
+    sflint::Arb regulator;
+    sflint::Arb expected;
+    check(units.regulator(sflint::ArbRef(regulator)) &&
+                  ::arb_set_str(expected.raw(), row.regulator, 128) == 0 &&
+                  sflint::arb_overlaps(sflint::ArbConstRef(regulator),
+                                       sflint::ArbConstRef(expected)),
+          "route: regulator overlaps GP's", label);
+}
+
+// GP 2.17 bnfinit(f, 1).cyc and .reg; the 11 rows of Section 11.2 (with
+// h = 19 for x^2 - 31333), x^2 - 10 of test/t-class-unit-matrix.cpp, and
+// D = 12 and D = 60, whose narrow class numbers 2 and 4 differ from the
+// wide ones the transaction publishes.  The five smallest fields decline
+// the route: their GRH bases hold at most one unramified prime form.
+int test_route() {
+    const RouteRow rows[] = {
+            {0, -3, 1, {},
+             "[1.316957896924816708625046347 +/- 1e-25]", false},
+            {0, -15, 2, {2},
+             "[2.063437068895560546727281172 +/- 1e-25]", false},
+            {0, -5, 1, {},
+             "[0.4812118250596034474977589134 +/- 1e-25]", false},
+            {0, -10, 2, {2},
+             "[1.818446459232066823483698963 +/- 1e-25]", false},
+            {0, -210, 4, {2, 2},
+             "[4.060145612748403260024260143 +/- 1e-25]", false},
+            {0, -10007, 1, {}, "[69.14968282293183192827068483 +/- 1e-25]"},
+            {0, -31333, 19, {19},
+             "[5.176181650353663604397814460 +/- 1e-25]"},
+            {0, -100003, 1, {}, "[400.4241114784263635371377856 +/- 1e-25]"},
+            {2, -104002, 1, {}, "[242.0117194172006911370834626 +/- 1e-25]"},
+            {-1, -25000000, 720, {720},
+             "[9.903487555036128036114197992 +/- 1e-25]"},
+            {-1, -25000001, 212, {2, 106},
+             "[18.19753721763815524762764956 +/- 1e-25]"},
+            {-1, -2500000001, 1134, {1134},
+             "[22.80270737887624708436674445 +/- 1e-25]"},
+    };
+    for (const RouteRow& row : rows) {
+        check_route_row(row);
+    }
+    return failures == 0 ? 0 : 1;
+}
+
+// The two largest rows of Section 11.2, in a part of their own.
+int test_route_large() {
+    const RouteRow rows[] = {
+            {-1, -250000000002, 8, {2, 4},
+             "[180537.3290318960130837448360 +/- 1e-20]"},
+            {-1, -25000000000002, 120, {2, 2, 30},
+             "[146087.8092940598765605310853 +/- 1e-20]"},
+    };
+    for (const RouteRow& row : rows) {
+        check_route_row(row);
+    }
+    return failures == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc != 2) {
         std::fprintf(stderr,
-                     "usage: %s reduction|multipliers|distance|relations\n",
+                     "usage: %s reduction|multipliers|distance|relations|"
+                     "route|route-large\n",
                      argv[0]);
         return 2;
     }
@@ -1173,6 +1316,12 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(argv[1], "relations") == 0) {
         return test_relations();
+    }
+    if (std::strcmp(argv[1], "route") == 0) {
+        return test_route();
+    }
+    if (std::strcmp(argv[1], "route-large") == 0) {
+        return test_route_large();
     }
     std::fprintf(stderr, "unknown part %s\n", argv[1]);
     return 2;

@@ -741,7 +741,7 @@ if(SILEX_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     silex_apply_target_warnings(t-silex-real-quadratic-forms)
     foreach(real_quadratic_forms_part IN ITEMS reduction multipliers distance
-            relations)
+            relations route route-large)
         add_test(NAME silex-real-quadratic-forms-${real_quadratic_forms_part}
             COMMAND t-silex-real-quadratic-forms ${real_quadratic_forms_part})
         list(APPEND SILEX_TEST_NAMES
