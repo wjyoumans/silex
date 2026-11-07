@@ -209,9 +209,9 @@ and each following rho step contributes its Proposition 5.8.3 multiplier.
 ([C] Algorithm 5.9.1 tracks only the distance and outputs no element, so
 it is cited for the distance, not the multiplier.) The route keeps:
 
-- the **exact** multiplier of every step, as an `Element` of the parent
-  field, including the rational factors 1/d of compositions; a form carries
-  the exact product of its steps' multipliers as one `Element`, so the
+- the **exact** product of all step multipliers (the rho multipliers psi
+  and the rational factors 1/d of compositions), as one `Element` of the
+  parent field per form; individual step multipliers are not kept, so the
   relation generator gamma of Section 5.2 is that product, read off when
   the form is smooth (the first implementation kept the factors in a
   `FactoredElement` and expanded it per relation; the product is the same
@@ -310,7 +310,7 @@ Each published relation is checked exactly against its generator: the
 generator is factored again over the factor base with
 `Relation::set_generator` (`include/silex/relation.hpp:48`), and that row
 must equal the row the walk produced
-(`real_quadratic_form_relation_checked`,
+(`real_quadratic_form_relation_matches`,
 `maximal_real_quadratic_relation_route.cpp:450`). This is an independent
 factorization, at least as strong as the imaginary backend's
 `RelationAccess::set_relation_from_known_row` check
