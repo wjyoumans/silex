@@ -176,6 +176,11 @@ Changed
   returned ``false`` unless ``backend_kind()`` was ``quadratic``, now
   succeeds on those fields.  Traces, norms and square roots are unchanged
   (each is exact on both routes).  See :doc:`../reference/quadratic_fields`.
+- Proven ``by_polynomial(x^2-x+c)`` imaginary quadratic requests now take
+  the form backend instead of the generic route.  Their published class group
+  generators and presentation can differ from before; the invariants stay
+  equal.  Proof rules and labels are unchanged: proven results stay proven,
+  and the class number, invariants, units and regulator are unchanged.
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the

@@ -400,6 +400,15 @@ void test_imaginary_form_route(const ImaginaryCase& row) {
 // a field of generic kind whose plan would need the structure certificate
 // keeps the generic route.
 void test_radicand_backend_and_structure_certificate() {
+    // x^2 + d with -d = 2, 3 mod 4 (D = 4 (-d)): the maximal order has the
+    // identity basis (1, theta), so these keep the cached-root path.
+    for (slong c : {1, 2, 5, 14}) {
+        const NumberField plain = field_of({c, 0, -c, true});
+        const Order plain_order = maximal_order_of(plain);
+        const auto plain_basis = plain_order.basis();
+        assert(plain_basis.has_value());
+        assert(fmpq_mat_is_one(plain_basis->raw()));
+    }
     const NumberField radicand_field = field_of({47, 0, -47, true});
     assert(radicand_field.backend_kind() ==
            NumberFieldBackendKind::quadratic);
