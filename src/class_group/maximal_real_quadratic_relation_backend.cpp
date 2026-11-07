@@ -405,7 +405,11 @@ bool indefinite_form_compose(IndefiniteQuadraticForm& out,
         return false;
     }
 
-    // b3 = (u a1 b2 + v a2 b1 + w (b1 b2 + D) / 2) / d.
+    // b3 = (u a1 b2 + v a2 b1 + w (b1 b2 + D) / 2) / d, derived from the
+    // generators in the proof of Cohen GTM 138 Lemma 5.4.5 (with
+    // beta_i = (-b_i + sqrt D) / 2,
+    // u a1 beta2 + v a2 beta1 - w beta1 beta2 = d (-b3 + sqrt D) / 2); it is
+    // congruent modulo 2 a3 to the B the lemma states, not that formula.
     flint::Fmpz b3;
     flint::Fmpz term;
     ::fmpz_mul(term.raw(), b1, b2);

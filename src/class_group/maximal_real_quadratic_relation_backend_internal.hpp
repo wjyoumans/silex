@@ -116,7 +116,12 @@ bool indefinite_form_rho_distance(flint::Arb& out,
 // d = gcd(a1, a2, s) = u a1 + v a2 + w s,
 // I(first) I(second) = d I(out), out = (a1 a2 / d^2, b3, c3),
 // b3 = (u a1 b2 + v a2 b1 + w (b1 b2 + D) / 2) / d taken modulo 2 a3 in
-// (-a3, a3].  Sets `content` to d.  The output is checked before it is
+// (-a3, a3].  This b3 is not the formula the lemma states,
+// B = b2 + (2 a2 / d)(v (s - b2) - w c2).  It is derived from the
+// generators of the product in the lemma's proof: with
+// beta_i = (-b_i + sqrt D) / 2,
+// u a1 beta2 + v a2 beta1 - w beta1 beta2 = d (-b3 + sqrt D) / 2,
+// so b3 is congruent to the lemma's B modulo 2 a3.  Sets `content` to d.  The output is checked before it is
 // set: b3 = b1 mod 2 a1 / d, b3 = b2 mod 2 a2 / d and 4 a3 divides
 // b3^2 - D.  Returns false, leaving the outputs unchanged, for a form of
 // another discriminant or when a check fails.  `out` may alias an input.
