@@ -9,6 +9,8 @@
 #include <silex/embedding.hpp>
 #include <silex/factor_base.hpp>
 #include <silex/flint/acb.hpp>
+#include <silex/flint/fmpq.hpp>
+#include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/ideal.hpp>
 #include <silex/order_element.hpp>
@@ -19,6 +21,8 @@
 
 #include <flint/acb.h>
 #include <flint/arb.h>
+#include <flint/fmpq.h>
+#include <flint/fmpq_mat.h>
 #include <flint/fmpz.h>
 #include <flint/fmpq_poly.h>
 #include <flint/fmpz_factor.h>
@@ -44,6 +48,10 @@ constexpr slong kDistancePrecision = 128;
 constexpr slong kCheckPrecision = 256;
 
 int failures = 0;
+
+// Compositions in the multipliers part whose content d exceeds 1, the only
+// case that exercises the factor d^(-1) and the -log d correction.
+slong compositions_with_content = 0;
 
 void check(bool condition, const char* message, slong index) noexcept {
     if (!condition) {
@@ -93,10 +101,49 @@ slong fundamental_radicand(slong discriminant) noexcept {
     return n_is_squarefree(static_cast<ulong>(m)) != 0 ? m : 0;
 }
 
+// The maximal order of `field`, from the equation order Z[theta] when
+// theta is integral.  Otherwise, for a quadratic field whose defining
+// polynomial has the monic form x^2 + b0 x + c0, it starts from
+// Z[m theta], with m the least positive integer for which m b0 and m^2 c0
+// are integers, so that m theta is integral.
 bool maximal_order_of(silex::Order& out, const silex::NumberField& field) {
-    const silex::Order equation = silex::Order::equation_order(field);
+    silex::Order start = silex::Order::equation_order(field);
+    if (!start.is_defined()) {
+        if (field.degree() != 2 || field.raw_flint_field() == nullptr) {
+            return false;
+        }
+        const fmpq_poly_struct* defining = field.raw_flint_field()->pol;
+        sflint::Fmpq leading;
+        sflint::Fmpq b0;
+        sflint::Fmpq c0;
+        sflint::Fmpq scaled;
+        ::fmpq_poly_get_coeff_fmpq(leading.raw(), defining, 2);
+        ::fmpq_poly_get_coeff_fmpq(b0.raw(), defining, 1);
+        ::fmpq_poly_get_coeff_fmpq(c0.raw(), defining, 0);
+        ::fmpq_div(b0.raw(), b0.raw(), leading.raw());
+        ::fmpq_div(c0.raw(), c0.raw(), leading.raw());
+        slong m = 1;
+        for (; m <= 1000; ++m) {
+            ::fmpq_mul_si(scaled.raw(), b0.raw(), m);
+            if (!::fmpz_is_one(fmpq_denref(scaled.raw()))) {
+                continue;
+            }
+            ::fmpq_mul_si(scaled.raw(), c0.raw(), m * m);
+            if (::fmpz_is_one(fmpq_denref(scaled.raw()))) {
+                break;
+            }
+        }
+        if (m > 1000) {
+            return false;
+        }
+        sflint::FmpqMat basis(2, 2);
+        ::fmpq_mat_one(basis.raw());
+        ::fmpz_set_si(fmpq_mat_entry_num(basis.raw(), 1, 1), m);
+        start = silex::Order::from_basis(field,
+                                         sflint::FmpqMatConstRef(basis));
+    }
     silex::Order maximal(field);
-    if (!equation.is_defined() || !maximal.maximal_order(equation)) {
+    if (!start.is_defined() || !maximal.maximal_order(start)) {
         return false;
     }
     out = std::move(maximal);
@@ -108,6 +155,22 @@ silex::NumberField monic_quadratic_field(slong b0, slong c0) noexcept {
     ::fmpq_poly_set_coeff_si(polynomial.raw(), 2, 1);
     ::fmpq_poly_set_coeff_si(polynomial.raw(), 1, b0);
     ::fmpq_poly_set_coeff_si(polynomial.raw(), 0, c0);
+    return silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial.raw()));
+}
+
+// The field defined by (n2 / d2) x^2 + (n1 / d1) x + (n0 / d0).
+silex::NumberField rational_quadratic_field(slong n2, ulong d2, slong n1,
+                                            ulong d1, slong n0,
+                                            ulong d0) noexcept {
+    sflint::FmpqPoly polynomial;
+    sflint::Fmpq coefficient;
+    ::fmpq_set_si(coefficient.raw(), n2, d2);
+    ::fmpq_poly_set_coeff_fmpq(polynomial.raw(), 2, coefficient.raw());
+    ::fmpq_set_si(coefficient.raw(), n1, d1);
+    ::fmpq_poly_set_coeff_fmpq(polynomial.raw(), 1, coefficient.raw());
+    ::fmpq_set_si(coefficient.raw(), n0, d0);
+    ::fmpq_poly_set_coeff_fmpq(polynomial.raw(), 0, coefficient.raw());
     return silex::test::field_by_polynomial(
             sflint::FmpqPolyConstRef(polynomial.raw()));
 }
@@ -409,8 +472,11 @@ bool check_multipliers_on_field(const silex::NumberField& field,
                                 ulong& state) {
     silex::Order order;
     Context context;
-    if (!maximal_order_of(order, field) ||
-        !detail::real_quadratic_form_context_define(context, order,
+    if (!maximal_order_of(order, field)) {
+        check(false, "maximal order", label);
+        return false;
+    }
+    if (!detail::real_quadratic_form_context_define(context, order,
                                                     kDistancePrecision)) {
         check(false, "context", label);
         return false;
@@ -508,6 +574,9 @@ bool check_multipliers_on_field(const silex::NumberField& field,
             check(false, "composition", label);
             continue;
         }
+        if (!::fmpz_is_one(content.raw())) {
+            ++compositions_with_content;
+        }
         silex::Ideal product(order);
         silex::Ideal scaled(order);
         silex::Ideal content_ideal(order);
@@ -585,6 +654,193 @@ bool check_multipliers_on_field(const silex::NumberField& field,
     return true;
 }
 
+// A snapshot of a distanced form, to check that a failed operation leaves
+// it unchanged.
+struct DistancedSnapshot {
+    Form form;
+    silex::Element multiplier;
+    slong length = 0;
+    sflint::Arb distance;
+};
+
+void copy_form(Form& out, const Form& input) noexcept {
+    ::fmpz_set(out.a.raw(), input.a.raw());
+    ::fmpz_set(out.b.raw(), input.b.raw());
+    ::fmpz_set(out.c.raw(), input.c.raw());
+}
+
+bool take_snapshot(DistancedSnapshot& out,
+                   const detail::DistancedIndefiniteForm& value,
+                   const silex::NumberField& field) {
+    copy_form(out.form, value.form);
+    out.length = value.multiplier.length();
+    ::arb_set(out.distance.raw(), value.distance.raw());
+    return out.multiplier.define(field) &&
+           value.multiplier.evaluate(out.multiplier);
+}
+
+bool matches_snapshot(const DistancedSnapshot& snapshot,
+                      const detail::DistancedIndefiniteForm& value,
+                      const silex::NumberField& field) {
+    silex::Element multiplier(field);
+    return form_equal(snapshot.form, value.form) &&
+           value.multiplier.length() == snapshot.length &&
+           value.multiplier.evaluate(multiplier) &&
+           multiplier.equal(snapshot.multiplier) &&
+           ::arb_equal(value.distance.raw(), snapshot.distance.raw()) != 0;
+}
+
+// The failure contracts of the header: every operation declines a form of
+// another discriminant and leaves its documented outputs unchanged, the
+// context declines every order outside its scope, and rho may write over
+// its input.
+void check_failure_contracts() {
+    const slong label = 0;
+    const silex::NumberField field = silex::test::quadratic_field(13);
+    silex::Order order;
+    Context context;
+    if (!maximal_order_of(order, field) ||
+        !detail::real_quadratic_form_context_define(context, order,
+                                                    kDistancePrecision)) {
+        check(false, "failure contracts: context", label);
+        return;
+    }
+    // D = 13: (1, 3, -1) is reduced, (3, 5, 1) and (3, 7, 3) are not;
+    // (1, 1, -1) has discriminant 5.
+    Form valid;
+    Form unreduced;
+    Form wide;
+    Form wrong;
+    set_form_si(valid, 1, 3, -1);
+    set_form_si(unreduced, 3, 5, 1);
+    set_form_si(wide, 3, 7, 3);
+    set_form_si(wrong, 1, 1, -1);
+    check(detail::indefinite_form_is_reduced(context, valid) &&
+                  detail::indefinite_form_has_discriminant(context,
+                                                           unreduced) &&
+                  !detail::indefinite_form_is_reduced(context, unreduced) &&
+                  detail::indefinite_form_has_discriminant(context, wide),
+          "failure contracts: test forms", label);
+    check(!detail::indefinite_form_has_discriminant(context, wrong) &&
+                  !detail::indefinite_form_is_reduced(context, wrong),
+          "wrong discriminant accepted", label);
+
+    // rho leaves `out` unchanged.
+    Form out;
+    Form expected;
+    set_form_si(out, 7, 8, 9);
+    set_form_si(expected, 7, 8, 9);
+    check(!detail::indefinite_form_rho(out, context, wrong) &&
+                  form_equal(out, expected),
+          "rho of a wrong form", label);
+
+    // The rho multiplier and distance decline.
+    silex::Element psi(field);
+    sflint::Arb step;
+    check(!detail::indefinite_form_rho_multiplier(psi, context, wrong),
+          "rho multiplier of a wrong form", label);
+    check(!detail::indefinite_form_rho_distance(step, context, wrong),
+          "rho distance of a wrong form", label);
+
+    // Composition leaves `out` and `content` unchanged, in either slot.
+    sflint::Fmpz content;
+    ::fmpz_set_si(content.raw(), 11);
+    check(!detail::indefinite_form_compose(out, content, context, valid,
+                                           wrong) &&
+                  !detail::indefinite_form_compose(out, content, context,
+                                                   wrong, valid) &&
+                  form_equal(out, expected) &&
+                  ::fmpz_equal_si(content.raw(), 11) != 0,
+          "composition with a wrong form", label);
+
+    // The distanced operations leave their values unchanged.  `value`
+    // carries one rho step, so its multiplier and distance are not trivial;
+    // `broken` carries a form of discriminant 5.
+    detail::DistancedIndefiniteForm value;
+    detail::DistancedIndefiniteForm other;
+    detail::DistancedIndefiniteForm broken;
+    if (!detail::distanced_form_set(value, context, unreduced) ||
+        !detail::distanced_form_rho(value, context) ||
+        !detail::distanced_form_set(other, context, valid) ||
+        !detail::distanced_form_set(broken, context, valid)) {
+        check(false, "failure contracts: distanced forms", label);
+        return;
+    }
+    check(!detail::distanced_form_set(broken, context, wrong),
+          "distanced set of a wrong form", label);
+    copy_form(broken.form, wrong);
+    DistancedSnapshot snapshot;
+    DistancedSnapshot broken_snapshot;
+    if (!take_snapshot(snapshot, value, field) ||
+        !take_snapshot(broken_snapshot, broken, field)) {
+        check(false, "failure contracts: snapshot", label);
+        return;
+    }
+    check(!detail::distanced_form_rho(broken, context) &&
+                  matches_snapshot(broken_snapshot, broken, field),
+          "distanced rho of a wrong form", label);
+    check(!detail::distanced_form_reduce(broken, context) &&
+                  matches_snapshot(broken_snapshot, broken, field),
+          "distanced reduction of a wrong form", label);
+    check(!detail::distanced_form_compose(value, context, other, broken) &&
+                  !detail::distanced_form_compose(value, context, broken,
+                                                  other) &&
+                  matches_snapshot(snapshot, value, field),
+          "distanced composition with a wrong form", label);
+    check(!detail::distanced_form_compose(value, context, value, broken) &&
+                  matches_snapshot(snapshot, value, field),
+          "aliased distanced composition with a wrong form", label);
+
+    // rho with `out` aliasing `form`, on a reduced and two unreduced forms;
+    // for (3, 7, 3) the modulus 2|c| = 6 makes r depend on b.
+    for (const Form* input : {&valid, &unreduced, &wide}) {
+        Form separate;
+        Form aliased;
+        copy_form(aliased, *input);
+        check(detail::indefinite_form_rho(separate, context, *input) &&
+                      detail::indefinite_form_rho(aliased, context,
+                                                  aliased) &&
+                      form_equal(separate, aliased),
+              "rho with out aliasing form", label);
+    }
+
+    // The context declines orders outside its scope.
+    Context declined;
+    check(!detail::real_quadratic_form_context_define(declined, order, 0) &&
+                  !detail::real_quadratic_form_context_define(declined,
+                                                              order, -1),
+          "context accepts precision <= 0", label);
+    check(!detail::real_quadratic_form_context_define(
+                  declined, silex::Order(), kDistancePrecision),
+          "context accepts an undefined order", label);
+    const silex::NumberField imaginary_field =
+            silex::test::quadratic_field(-5);
+    silex::Order imaginary;
+    check(maximal_order_of(imaginary, imaginary_field) &&
+                  !detail::real_quadratic_form_context_define(
+                          declined, imaginary, kDistancePrecision),
+          "context accepts an imaginary order", label);
+    sflint::Fmpz conductor;
+    ::fmpz_set_ui(conductor.raw(), 2);
+    const silex::Order nonmaximal = silex::Order::quadratic_order(
+            field, sflint::FmpzConstRef(conductor));
+    check(nonmaximal.is_defined() && nonmaximal.maximality_known() &&
+                  !nonmaximal.is_maximal() &&
+                  !detail::real_quadratic_form_context_define(
+                          declined, nonmaximal, kDistancePrecision),
+          "context accepts a non-maximal order", label);
+    sflint::FmpqPoly cubic;
+    ::fmpq_poly_set_coeff_si(cubic.raw(), 3, 1);
+    ::fmpq_poly_set_coeff_si(cubic.raw(), 0, -2);
+    const silex::NumberField cubic_field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(cubic.raw()));
+    silex::Order cubic_order;
+    check(maximal_order_of(cubic_order, cubic_field) &&
+                  !detail::real_quadratic_form_context_define(
+                          declined, cubic_order, kDistancePrecision),
+          "context accepts a cubic order", label);
+}
+
 int test_multipliers() {
     ulong state = UWORD(0x5eed1314);
     const slong radicands[] = {2, 3, 5, 6, 7, 10, 13, 15, 79, 82, 210, 10007};
@@ -598,10 +854,72 @@ int test_multipliers() {
                                state);
     check_multipliers_on_field(monic_quadratic_field(-1, -25000000),
                                -100000001, state);
+    // Non-monic rational defining polynomials with theta = (-1 + sqrt D) / 4
+    // (D = 5 and 10009), and the non-squarefree monic x^2 - 12 (D = 12): s
+    // = 1/2, 1/2 and 2 in sqrt D = (2 theta + b0) / s.
+    check_multipliers_on_field(rational_quadratic_field(3, 1, 3, 2, -3, 4),
+                               -1005, state);
+    check_multipliers_on_field(
+            rational_quadratic_field(3, 5, 3, 10, -3753, 10), -10009, state);
+    check_multipliers_on_field(monic_quadratic_field(0, -12), -2012, state);
+    check(compositions_with_content > 0, "no composition with content d > 1",
+          compositions_with_content);
+    check_failure_contracts();
     return failures == 0 ? 0 : 1;
 }
 
 // --- Test 3: distance around the principal cycle ---------------------------
+
+// The continued-fraction fundamental unit of `field`.
+// quadratic_fundamental_unit accepts monic integral defining polynomials
+// only, so for any other field it is computed on the field F' of
+// x^2 - t x + (t^2 - D) / 4, the minimal polynomial of omega, and carried
+// to `field` by the isomorphism theta' -> omega.
+bool fundamental_unit_oracle(silex::Element& out,
+                             const silex::NumberField& field,
+                             const Context& context) {
+    const fmpq_poly_struct* defining = field.raw_flint_field()->pol;
+    if (::fmpq_poly_is_monic(defining) != 0 &&
+        ::fmpz_is_one(fmpq_poly_denref(defining)) != 0) {
+        return silex::quadratic_fundamental_unit(out, field);
+    }
+    sflint::Fmpz norm;
+    ::fmpz_mul(norm.raw(), context.omega_trace.raw(),
+               context.omega_trace.raw());
+    ::fmpz_sub(norm.raw(), norm.raw(), context.discriminant.raw());
+    ::fmpz_fdiv_q_2exp(norm.raw(), norm.raw(), 2);
+    const silex::NumberField monic = monic_quadratic_field(
+            -::fmpz_get_si(context.omega_trace.raw()),
+            ::fmpz_get_si(norm.raw()));
+    silex::Element unit(monic);
+    sflint::FmpqPoly coefficients;
+    if (!silex::quadratic_fundamental_unit(unit, monic) ||
+        !unit.get_fmpq_poly(sflint::FmpqPolyRef(coefficients.raw()))) {
+        return false;
+    }
+    sflint::Fmpq u;
+    sflint::Fmpq v;
+    ::fmpq_poly_get_coeff_fmpq(u.raw(), coefficients.raw(), 0);
+    ::fmpq_poly_get_coeff_fmpq(v.raw(), coefficients.raw(), 1);
+    sflint::FmpqPoly constant;
+    sflint::FmpqPoly linear;
+    ::fmpq_poly_set_fmpq(constant.raw(), u.raw());
+    ::fmpq_poly_set_fmpq(linear.raw(), v.raw());
+    silex::Element constant_element(field);
+    silex::Element linear_element(field);
+    silex::Element scaled(field);
+    silex::Element result(field);
+    if (!constant_element.set_fmpq_poly(
+                sflint::FmpqPolyConstRef(constant.raw())) ||
+        !linear_element.set_fmpq_poly(
+                sflint::FmpqPolyConstRef(linear.raw())) ||
+        !scaled.multiply(linear_element, context.omega) ||
+        !result.add(constant_element, scaled)) {
+        return false;
+    }
+    out = std::move(result);
+    return true;
+}
 
 // Walks the principal cycle in the wide sense, from (1, b0, c0) to the first
 // form (+-1, b0, +-c0), and checks that the product of the multipliers is
@@ -610,8 +928,11 @@ int test_multipliers() {
 void check_principal_cycle(const silex::NumberField& field, slong label) {
     silex::Order order;
     Context context;
-    if (!maximal_order_of(order, field) ||
-        !detail::real_quadratic_form_context_define(context, order,
+    if (!maximal_order_of(order, field)) {
+        check(false, "maximal order", label);
+        return;
+    }
+    if (!detail::real_quadratic_form_context_define(context, order,
                                                     kDistancePrecision)) {
         check(false, "context", label);
         return;
@@ -656,7 +977,7 @@ void check_principal_cycle(const silex::NumberField& field, slong label) {
     silex::Element inverse(field);
     silex::Element negated(field);
     if (!value.multiplier.evaluate(product) ||
-        !silex::quadratic_fundamental_unit(unit, field)) {
+        !fundamental_unit_oracle(unit, field, context)) {
         check(false, "fundamental unit", label);
         return;
     }
@@ -705,6 +1026,10 @@ int test_distance() {
     check_principal_cycle(monic_quadratic_field(-1, -1), -5);
     check_principal_cycle(monic_quadratic_field(2, -104002), -416012);
     check_principal_cycle(monic_quadratic_field(-1, -25000000), -100000001);
+    check_principal_cycle(rational_quadratic_field(3, 1, 3, 2, -3, 4), -1005);
+    check_principal_cycle(rational_quadratic_field(3, 5, 3, 10, -3753, 10),
+                          -10009);
+    check_principal_cycle(monic_quadratic_field(0, -12), -2012);
     return failures == 0 ? 0 : 1;
 }
 
