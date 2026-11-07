@@ -1378,10 +1378,14 @@ stored relations, 2, 4, 8 and then 8 each time, at most ``max_relations``
 in all, or for the scheduler's count when that is larger.  One random
 sweep adds at most one relation per useful pivot, which can be fewer than
 the batch, so such a refinement repeats its sweep, with ``need`` recomputed
-after each, as the inner ``do { ... } while (need)`` loop of
-``Buchall_param`` repeats ``rnd_rel`` (lines 3890-4086), until the batch is
-reached, the candidate or relation cap is hit, or a sweep adds nothing; no
-finish check runs between those sweeps.  The part of
+after each, until the batch is reached, the candidate or relation cap is
+hit, or a sweep adds nothing; no finish check runs between those sweeps.
+The repeat is Silex's own rule: ``Buchall_param`` recomputes ``need`` after
+``rnd_rel`` from the rank and unit deficit only (lines 4048-4052) and runs
+one ``rnd_rel`` per refinement once the rank is full, so it never repeats a
+sweep to fill a batch.  Only the ``nreldep`` schedule, which advances before
+each ``rnd_rel`` (lines 3950-3961), is PARI's, and each repeated sweep
+advances it.  The part of
 that batch the refinement does not reach is dropped afterwards, so the next
 request again follows the deficits.  The scheduler's own count is kept, so a
 refinement that finds no relation ends the prepass, as a reference
@@ -1398,9 +1402,9 @@ from 152 relations instead of 148 (after 24 finish checks; 142 relations
 after 46 checks before the sweeps were repeated, when one sweep of its 3
 useful pivots fell short of each batch of 8), and ``x^12 + 7`` from 65
 instead of 93.
-Starts from the first to the fourth
-check gave the same result there, and starting at the eighth less of the
-saving.  Growing the small-norm requests as well, starting at the first
+Before the sweeps were repeated, starts
+from the first to the fourth check gave the same result there, and
+starting at the eighth less of the saving; this has not been measured again.  Growing the small-norm requests as well, starting at the first
 check, made ``x^4 - 6x^3 - 6x^2 + 6x + 1`` need 94 relations instead of 19,
 at about 17 times the cost.
 

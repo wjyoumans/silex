@@ -3530,6 +3530,32 @@ int test_proven_finish_refinement_growth() {
             return 1;
         }
     }
+    // The repeat loop stops at the relation cap: with the cap below the
+    // uncapped 152, the grown refinement still repeats its sweep, the
+    // repeats end at the cap, and no more relations than the cap are
+    // published.
+    {
+        silex::ClassGroupComputeOptions capped = options;
+        capped.max_relations = 150;
+        TestHookAccess::reset_finish_refinement_repeat_sweeps();
+        silex::ClassGroupContext class_group;
+        silex::OrderUnitGroup units;
+        detail::ClassUnitTransactionReport audit;
+        (void)detail::compute_class_unit_transaction(
+                units, class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), capped, 128, audit);
+        const unsigned long repeat_sweeps =
+                TestHookAccess::finish_refinement_repeat_sweeps();
+        if (repeat_sweeps == 0 || !audit.final_result_published ||
+            class_group.relation_count() > 150) {
+            std::cerr << "proven finish refinement growth: t = 10 with "
+                         "max_relations 150 repeated "
+                      << repeat_sweeps << " sweeps, published "
+                      << audit.final_result_published << " with "
+                      << class_group.relation_count() << " relations\n";
+            return 1;
+        }
+    }
     return 0;
 }
 

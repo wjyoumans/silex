@@ -375,7 +375,10 @@ Changed
   relation bookkeeping: ``x^4 - 10x^3 - 6x^2 + 10x + 1``
   (``simplest_quartic_t10``: ``relation_count`` 142 to 152,
   ``relation_kernel_unit_count`` 136 to 146, ``relation_sources.search``
-  142 to 152), after 24 finish checks instead of 46.  Its cold class/unit
+  142 to 152), after 24 finish checks instead of 46.  Its published unit
+  generators change too: the third fundamental unit is now the inverse of
+  the previous one (``-a`` instead of ``-1/a``) and its compact
+  representations are longer.  Its cold class/unit
   instruction count falls 28.1% (781.8M to 562.2M); ``pure_x12_plus_7``,
   ``cyclotomic_20_phi8``, ``random_d6_h8_s60`` and ``simplest_quartic_t6``
   run the same relation search and change by at most 0.00005%.

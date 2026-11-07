@@ -623,13 +623,16 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         }
                         // One random sweep adds at most one relation per
                         // useful pivot, which can be fewer than a grown
-                        // batch.  Repeat the sweep, as the reference inner
-                        // `do { ... } while (need)` loop of Buchall_param
-                        // repeats rnd_rel with need recomputed after each
-                        // pass, until the batch is reached, the candidate or
-                        // relation cap is hit, or a sweep adds nothing; the
-                        // next finish check then sees the whole batch.  Each
-                        // repeat adds a relation, so the repeats end.
+                        // batch.  Repeat the sweep with need recomputed
+                        // after each, until the batch is reached, the
+                        // candidate or relation cap is hit, or a sweep adds
+                        // nothing; the next finish check then sees the whole
+                        // batch.  Each repeat adds a relation, so the repeats
+                        // end.  Repeating to fill a batch is Silex's own
+                        // rule: the reference Buchall_param runs one
+                        // rnd_rel per refinement once the rank is full.  Only
+                        // the nreldep schedule advancing on each sweep
+                        // follows the reference.
                         while (finish_refinement_grows && prepass_ok &&
                                relation_count() > sweep_before &&
                                relation_count() <
