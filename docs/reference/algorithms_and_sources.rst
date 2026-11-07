@@ -1375,7 +1375,13 @@ its rank and unit deficits need, and takes the small-norm branch under the
 same conditions.  From the fourth failed check that leads to a refinement
 on, a random-relation refinement instead asks for a batch on top of the
 stored relations, 2, 4, 8 and then 8 each time, at most ``max_relations``
-in all, or for the scheduler's count when that is larger.  The part of
+in all, or for the scheduler's count when that is larger.  One random
+sweep adds at most one relation per useful pivot, which can be fewer than
+the batch, so such a refinement repeats its sweep, with ``need`` recomputed
+after each, as the inner ``do { ... } while (need)`` loop of
+``Buchall_param`` repeats ``rnd_rel`` (lines 3890-4086), until the batch is
+reached, the candidate or relation cap is hit, or a sweep adds nothing; no
+finish check runs between those sweeps.  The part of
 that batch the refinement does not reach is dropped afterwards, so the next
 request again follows the deficits.  The scheduler's own count is kept, so a
 refinement that finds no relation ends the prepass, as a reference
@@ -1388,7 +1394,10 @@ proofs.  On the ``proven`` release corpus rows of degree 3 to 20 that
 were measured, it changes the published relation counts of two rows, with
 the same class groups and regulators: ``x^4 - 10x^3 - 6x^2 + 10x + 1``,
 whose finish fails about 70 checks with the reference requests, publishes
-from 142 relations instead of 148, and ``x^12 + 7`` from 65 instead of 93.
+from 152 relations instead of 148 (after 24 finish checks; 142 relations
+after 46 checks before the sweeps were repeated, when one sweep of its 3
+useful pivots fell short of each batch of 8), and ``x^12 + 7`` from 65
+instead of 93.
 Starts from the first to the fourth
 check gave the same result there, and starting at the eighth less of the
 saving.  Growing the small-norm requests as well, starting at the first

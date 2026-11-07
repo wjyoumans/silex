@@ -364,6 +364,21 @@ Changed
   over the 76 degree 6 to 20 rows that take under a second
   (``pure_x12_plus_7`` 28.4%, ``cyclotomic_20_phi8`` 7.1% fewer); degree 3
   rows change by at most 0.0001%.
+- A grown random-product refinement of the ``proven`` class/unit finish
+  (the entry above) now repeats its random sweep, which adds at most one
+  relation per useful pivot, until it reaches its batch, a candidate or
+  relation cap is hit, or a sweep adds nothing; before, it stopped after
+  one sweep, so a batch of 8 could add only 3 relations before the next
+  finish check.  Class groups, statuses, unit rank, regulator and
+  ``regulator_radius`` are unchanged on all 179 ``proven`` benchmark rows
+  that finish within 300 s on both builds.  One row publishes different
+  relation bookkeeping: ``x^4 - 10x^3 - 6x^2 + 10x + 1``
+  (``simplest_quartic_t10``: ``relation_count`` 142 to 152,
+  ``relation_kernel_unit_count`` 136 to 146, ``relation_sources.search``
+  142 to 152), after 24 finish checks instead of 46.  Its cold class/unit
+  instruction count falls 28.1% (781.8M to 562.2M); ``pure_x12_plus_7``,
+  ``cyclotomic_20_phi8``, ``random_d6_h8_s60`` and ``simplest_quartic_t6``
+  run the same relation search and change by at most 0.00005%.
 - The ``grh`` class/unit computation also grows its relation refill after
   refill rounds that end without a full-rank unit candidate, including
   rounds that skip unit extraction (unit rank above zero): from the fourth such round on, the next refill
