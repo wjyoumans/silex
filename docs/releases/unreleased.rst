@@ -212,6 +212,25 @@ Changed
   If the form route fails, the request is rerun once on the earlier ``grh``
   route.  ``proven`` requests are unchanged.
 
+- A ``grh`` transaction that can take the small-field Galois-image retry
+  now runs that retry at once, without the first small-field attempt, when
+  the field has automorphisms but is not normal.  Normality is ruled out
+  by the order bound on the automorphism group over the first three of the
+  primes the automorphism search tests, which can only decline more often
+  than the full bound and never fires on a normal field.  Outputs are
+  identical on the 57 ``grh`` rows of degree four to six, relation counts
+  included, and only ``pure_x4_minus_7`` takes the direct retry: its
+  discarded first attempt is gone, and the warm transaction falls from
+  32.70M to 17.54M callgrind instructions.  The check costs every other
+  row that can take the retry 0.04M to 0.07M instructions (0.09% to 0.91%);
+  ``pure_x4_minus_5``, which has automorphisms but publishes from its first
+  attempt, is among them (+0.04M, +0.32%): the three-prime bound does not
+  rule out normality there, and the full bound would have sent it through
+  the retry at +1.09M (+8.1%).  ``Ir`` only; no wall-time claim.  A field
+  whose first attempt would have published now pays for the retry and, if
+  that does not publish, the minimum-size fallback, with the consequences
+  described for the early stall below.
+
 - The ``grh`` small-field attempt now stops as stalled after six unit
   extractions that leave the unit group below full rank, instead of eight,
   before the Galois-image retry.  Six is the lowest safe limit: on the

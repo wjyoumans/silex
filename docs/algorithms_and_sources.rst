@@ -53,7 +53,9 @@ Lineage map
    checked exactly.  The Galois images of relations that use these
    automorphisms follow PARI 2.17.3 ``buch2.c`` ``add_rel`` (lines
    2380-2410), and Silex applies them only on a rank-stall retry of the
-   small-field ``grh`` attempt, and only when the small base has complete
+   small-field ``grh`` attempt, or on that retry run in place of the attempt
+   on a field with automorphisms that ``_order_bound`` over its first three
+   primes shows is not normal, and only when the small base has complete
    rational-prime blocks.
 
 ``Silex``

@@ -1167,6 +1167,12 @@ correction of the bound, and a Silex lifting-precision budget in place of
 kept map is checked exactly.  The images are tried only on the retry of the
 small-field ``grh`` attempt after it stalls on relation rank, and only when
 every rational prime of the small base has all its prime ideals in the base.
+Where the retry can run, a field with automorphisms that is not normal runs
+it at once in place of the attempt.  Silex tells such a field by the order
+bound over only the first three primes ``_order_bound`` tests, a Silex cost
+limit: that bound is a multiple of the full bound and of ``|Aut(K)|``, so a
+value strictly between 1 and the degree shows the field is not normal, and on
+a normal field it is always the degree.
 This complete-block condition is Silex's own sufficient condition for a base
 stable under the automorphisms, the one its image step uses; it is not the
 reference's.  ``FB_aut_perm`` of ``buch2.c`` lines 197-249 only needs each
