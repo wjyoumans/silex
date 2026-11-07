@@ -205,9 +205,9 @@ Changed
 - Cyclotomic fields now build their Galois image matrices by index permutation
   (``x -> x^k`` reduced modulo the cyclotomic polynomial, as Hecke does) and
   take the Q(zeta_n) embedding roots from certified ``zeta_n^k`` values.  This
-  is an internal speedup: outputs are identical on the 37 cyclotomic class
-  group rows.  Callgrind instruction counts drop by 15 to 24 percent (for
-  example 20.5 percent on Q(zeta_41)); no wall-time gain is claimed.
+  is an internal change: outputs are identical on the 37 cyclotomic class
+  group rows.  No performance gain is claimed until a timing comparison is
+  run.
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the

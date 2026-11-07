@@ -1102,8 +1102,12 @@ Theorem 2.5), and on ``psi_n``, where ``x = zeta_n + zeta_n^-1`` and the
 Galois group is ``(Z/nZ)^* / {+-1}``, ``sigma_k(x) = D_k(x)`` for
 ``1 < k < n / 2`` prime to ``n``, with ``D_k`` the Dickson polynomial
 (``D_k(t + 1/t) = t^k + t^-k``; the restriction of the same ``sigma_k``).
-Each image of ``x`` is checked exactly to be a root of the defining
-polynomial, and each image matrix to be integral.  Each image is kept by the rule of ``add_rel_i`` with
+On ``psi_n`` each image of ``x`` is checked exactly to be a root of the
+defining polynomial.  On ``Phi_m`` the image ``x^k`` is a root by Theorem
+2.5, so no root check is made: the image matrix is formed from the index
+permutation ``x^i -> x^(ik mod m)`` reduced modulo ``Phi_m`` (Hecke
+v0.39.19 ``src/Map/automorphisms.jl`` lines 29-35 likewise builds
+``x -> x^k`` with ``check = false``).  On both, each image matrix is checked to be integral.  Each image is kept by the rule of ``add_rel_i`` with
 ``m = NULL``: before full modular rank only when it raises the rank, and at
 full rank whenever it is not already known (line 2294).  Silex forms each
 image element exactly and factors it like a searched candidate, rather than
@@ -4469,5 +4473,14 @@ Cyclotomic embedding roots
 The complex roots of ``Phi_n`` for the embeddings of ``Q(zeta_n)`` are computed
 as ``cos(2 pi k / n) + i sin(2 pi k / n)`` with FLINT ``arb_sin_cos_pi_fmpq``
 (rigorous enclosures) instead of isolating the roots of ``Phi_n``, as Hecke
-v0.39.19 ``src/Hecke.jl`` lines 306-330 (``conjugate_data_arb_roots`` for a
-cyclotomic field) computes them with ``sincospi``.
+v0.39.19 ``src/Hecke.jl`` lines 318-364 (the cyclotomic branch of
+``conjugate_data_arb_roots``; the ``sincospi`` loop is lines 340-363)
+computes them with ``sincospi``.  Silex deviates on purpose in three ways:
+it requires each ball to have relative accuracy of the requested precision,
+where Hecke requires an absolute radius below ``2^-p``; it keeps the place
+order of the generic route (FLINT ``_acb_vec_sort_pretty`` on the first
+roots, the stored order on later refinements), where Hecke orders the places
+by ``k``; and it starts 32 guard bits above the requested precision and
+doubles the working precision up to 8 times that start, then falls back to
+the generic route, where Hecke raises the precision by a factor of 1.3
+without a cap.
