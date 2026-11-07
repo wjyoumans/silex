@@ -2555,6 +2555,97 @@ int test_reduce_mod_units_half_integer_tie_stop_rule() {
     return 0;
 }
 
+// The maximal order of Q[x] / (sum coefficients[i] x^i).
+silex::Order t2_minimum_maximal_order(std::initializer_list<slong> coefficients) {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_zero(polynomial);
+    slong i = 0;
+    for (const slong coefficient : coefficients) {
+        sflint::fmpq_poly_set_coeff_si(polynomial, i++, coefficient);
+    }
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order maximal(field);
+    assert(maximal.maximal_order(equation));
+    return maximal;
+}
+
+// B from order_t2_unit_minimum_bound lies in [low, high] (decimal strings).
+bool t2_unit_minimum_in(const silex::Order& order,
+                        const char* low,
+                        const char* high) {
+    sflint::Fmpz torsion;
+    sflint::Fmpq bound;
+    ::fmpz_set_ui(torsion.raw(), 2);
+    if (!silex::detail::order_t2_unit_minimum_bound(
+                sflint::FmpqRef(bound.raw()), order,
+                sflint::FmpzConstRef(torsion.raw()), 128)) {
+        return false;
+    }
+    sflint::Arb value;
+    sflint::Arb end;
+    ::arb_set_fmpq(value.raw(), bound.raw(), 256);
+    ::arb_set_str(end.raw(), low, 256);
+    if (::arb_ge(value.raw(), end.raw()) == 0) {
+        return false;
+    }
+    ::arb_set_str(end.raw(), high, 256);
+    return ::arb_le(value.raw(), end.raw()) != 0;
+}
+
+// REG-t2min-regulator-bound (silex-research, research/proofs/regulator),
+// Evaluation procedure, step 2.  M* = min T2 over the non-torsion units,
+// from PARI 2.17 (nfinit, qfminim on the T2 Gram of K.zk up to 60 n, units
+// by |norm| = 1 and a^w != 1, w = nfrootsof1 = 2 in each field):
+//   x^2 - 2: 6;  x^3 - x - 1: 3.2192762054875453;  x^3 + x^2 - 2x - 1: 5;
+//   x^3 - 4x^2 - 7x - 1: 30;  x^4 - x - 1: 4.2764756096804396;
+//   x^2 - 94: none below 120.
+// The certified B is the lower endpoint of T2 of a unit that attains M*,
+// so it lies just below M*; for x^2 - 94 the search stops at its largest
+// radius, 2 (11/10)^k >= 120 (k = 43: 120.71...), with B at most that.
+int test_t2_unit_minimum_bound() {
+    const silex::Order sqrt2 = t2_minimum_maximal_order({-2, 0, 1});
+    assert(t2_unit_minimum_in(sqrt2, "5.9999999999", "6"));
+    assert(t2_unit_minimum_in(t2_minimum_maximal_order({-1, -1, 0, 1}),
+                              "3.2192762054", "3.2192762055"));
+    assert(t2_unit_minimum_in(t2_minimum_maximal_order({-1, -2, 1, 1}),
+                              "4.9999999999", "5"));
+    assert(t2_unit_minimum_in(t2_minimum_maximal_order({-1, -7, -4, 1}),
+                              "29.999999999", "30"));
+    assert(t2_unit_minimum_in(t2_minimum_maximal_order({-1, -1, 0, 0, 1}),
+                              "4.2764756096", "4.2764756097"));
+    assert(t2_unit_minimum_in(t2_minimum_maximal_order({-94, 0, 1}), "120",
+                              "120.72"));
+
+    // The bound for Z[sqrt2] at B just below 6 is just below
+    // log(1 + sqrt2) = Reg (the proof file's sanity check).
+    sflint::Fmpz torsion;
+    sflint::Arb lower;
+    sflint::Arb reference;
+    ::fmpz_set_ui(torsion.raw(), 2);
+    assert(silex::detail::order_t2_minimum_regulator_lower_bound(
+            sflint::ArbRef(lower), sqrt2, sflint::FmpzConstRef(torsion.raw()),
+            128));
+    ::arb_set_str(reference.raw(), "0.88137358701954302523260932497979", 256);
+    assert(::arb_le(lower.raw(), reference.raw()) != 0);
+    ::arb_set_str(reference.raw(), "0.881373587", 256);
+    assert(::arb_ge(lower.raw(), reference.raw()) != 0);
+
+    // A zero exponent never certifies a root of unity, and unit rank zero
+    // has no bound.
+    ::fmpz_zero(torsion.raw());
+    sflint::Fmpq bound;
+    assert(!silex::detail::order_t2_unit_minimum_bound(
+            sflint::FmpqRef(bound.raw()), sqrt2,
+            sflint::FmpzConstRef(torsion.raw()), 128));
+    ::fmpz_set_ui(torsion.raw(), 4);
+    assert(!silex::detail::order_t2_minimum_regulator_lower_bound(
+            sflint::ArbRef(lower), t2_minimum_maximal_order({1, 0, 1}),
+            sflint::FmpzConstRef(torsion.raw()), 128));
+    return 0;
+}
+
 int test_degree_one_rank_zero_group() {
     silex::NumberField field = degree_one_field();
     silex::Order order;
@@ -19151,6 +19242,7 @@ int test_grh_saturation_square_tests_keep_degree_ten_lift_limit() {
 }  // namespace
 
 int main() {
+    test_t2_unit_minimum_bound();
     test_grh_validation_skips_unit_rebuild_from_unchanged_class_context();
     test_grh_unit_stage_seeds_embedding_context_from_order();
     test_proven_skips_bf_audit_when_certify_cannot_succeed();

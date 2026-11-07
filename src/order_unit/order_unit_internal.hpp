@@ -327,6 +327,32 @@ bool cached_torsion_is_valid(const Order& order,
 // unit publication calls this so that it never relies on torsion data that
 // was supplied rather than computed.
 bool order_unit_torsion_is_computed(const OrderUnitGroup& units) noexcept;
+
+// REG-t2min-regulator-bound (silex-research, research/proofs/regulator),
+// Evaluation procedure, step 2: a dyadic B with T2(e) >= B for every
+// non-torsion unit e of `order`.  A certified Fincke-Pohst enumeration of
+// the order lattice under T2 (Arb Gram of an LLL-reduced basis, pruning
+// only branches whose partial sum is certainly >= the radius) runs at the
+// radii n (11/10)^k up to 60 n; every point it reaches is shown in exact
+// arithmetic to have |N| != 1 or alpha^w = 1, w = `torsion_order` (any
+// positive exponent is sound), or else, being a unit not shown to be
+// torsion, lowers the radius to the lower endpoint of its T2.  B is the
+// radius of the first pass that finds such a unit or reaches 60 n, or of
+// the last complete pass when a pass exceeds its work caps.  False when no
+// pass completes or the input is invalid.  B > n is not checked here.
+bool order_t2_unit_minimum_bound(flint::FmpqRef out,
+                                 const Order& order,
+                                 flint::FmpzConstRef torsion_order,
+                                 slong precision) noexcept;
+
+// The lower endpoint of the REG-t2min-regulator-bound bound
+// (l(n, B)^r 2^r2 / (n G_r))^(1/2) with B = order_t2_unit_minimum_bound
+// (regulator_lower_bound_t2_minimum, steps 1 and 3 to 5).  False, `out`
+// unchanged, when unit rank is zero or either step fails.
+bool order_t2_minimum_regulator_lower_bound(flint::ArbRef out,
+                                            const Order& order,
+                                            flint::FmpzConstRef torsion_order,
+                                            slong precision) noexcept;
 bool compact_places(slong& places, EmbeddingContext& embeddings) noexcept;
 // Row i is the product-mode log embedding of generators[i] at `precision`.
 // A non-null `memo` (see FactoredLogMemo) only reuses rows a fresh call

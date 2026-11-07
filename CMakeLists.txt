@@ -277,6 +277,7 @@ add_library(silex
     src/order_unit/hnf_class_regulator_product.cpp
     src/order_unit/relation_kernel.cpp
     src/order_unit/saturation.cpp
+    src/order_unit/t2_minimum_regulator_bound.cpp
     src/order_unit/validation.cpp
     src/prime_ideal/prime_ideal.cpp
     src/relation/relation.cpp
