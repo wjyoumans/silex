@@ -169,6 +169,16 @@ Changed
   ``quadratic_l1_afe`` drops from 359.6M to 31.6M (11.4x) on x^2-31333 and
   from 34.3M to 9.73M (3.53x) on x^2-210.  See
   :doc:`../reference/algorithms_and_sources`.
+- The proven factor-base honesty scan of fields defined by a cyclotomic
+  polynomial ``Phi_n`` or a real-subfield polynomial ``psi_n`` now reduces the
+  T2 basis of a prime ideal once and carries it to the Galois conjugates of
+  that ideal through the exact automorphism matrices, instead of rebuilding
+  and reducing a basis for each conjugate.  Every witness is still verified
+  exactly and the output (targets, witnesses and random state) is unchanged;
+  other fields take the previous path.  On a busy machine the class-group
+  candidate stage (which contains the scan) of ``cyclotomic_51_phi32`` took
+  159 s against 1028 s before, ``Q(zeta_84)`` 0.18 s against 0.8 s, and
+  ``Q(zeta_23)`` 0.3 s against 2.2 s.
 
 - The ``benchmarks`` and ``profile-release`` CMake presets now build with
   link-time optimization (``CMAKE_INTERPROCEDURAL_OPTIMIZATION``); the
