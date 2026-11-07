@@ -11,6 +11,7 @@
 #include "order_unit/class_unit_transaction_internal.hpp"
 
 #include <silex/class_group.hpp>
+#include <silex/diagnostics.hpp>
 #include <silex/embedding.hpp>
 #include <silex/factor_base.hpp>
 #include <silex/flint/acb.hpp>
@@ -1170,14 +1171,49 @@ struct RouteRow {
     // above 16 bits of D): the route declines and the LLL relation route
     // runs the order (decision Q-U3 a), recorded in the audit.
     bool form_route = true;
+    // True when the transaction asks the form route for more relations
+    // (extend_real_quadratic_form_relations_).
+    bool extends = false;
 };
+
+// Counts, on the class_group module, the form route's row_check_rejected
+// events and its extension slices.
+struct RouteEventCounts {
+    slong rejected = 0;
+    slong extensions = 0;
+};
+
+void route_event_callback(void* user,
+                          silex::DiagnosticsModule,
+                          silex::ProfileEvent event,
+                          const char*,
+                          const char* label) noexcept {
+    RouteEventCounts* counts = static_cast<RouteEventCounts*>(user);
+    if (label == nullptr) {
+        return;
+    }
+    if (event == silex::ProfileEvent::event &&
+        std::strcmp(label,
+                    "class_group.real_quadratic_form_relations."
+                    "row_check_rejected") == 0) {
+        ++counts->rejected;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label,
+                    "class_group.extend_real_quadratic_form_relations") ==
+                0) {
+        ++counts->extensions;
+    }
+}
 
 // The grh class/unit transaction on the maximal order of the row's field
 // runs the real quadratic form route (audit.policy.relations) or, for a
 // row marked so, declines it to the LLL relation route, and publishes
 // the class group and units with labels grh and completeness basis
 // belabas_friedman, and gives GP's class order, invariants, unit rank 1
-// and a regulator overlapping GP's.
+// and a regulator overlapping GP's.  With profiling on, no form-route row
+// fails its check against the generator (a wrong row convention would be
+// dropped there, silently), and a row marked so runs the extension.
 void check_route_row(const RouteRow& row) {
     const slong label = row.c0;
     silex::NumberField field = monic_quadratic_field(row.b0, row.c0);
@@ -1195,6 +1231,15 @@ void check_route_row(const RouteRow& row) {
     silex::ClassGroupComputeOptions options;
     options.requested_certification = silex::CertificationMode::grh;
     options.zeta_bf_max_cutoff = 20000;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    RouteEventCounts counts;
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::class_group),
+            route_event_callback, &counts);
+    options.diagnostics = &diagnostics;
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
     detail::ClassUnitTransactionReport audit;
@@ -1244,13 +1289,21 @@ void check_route_row(const RouteRow& row) {
                   sflint::arb_overlaps(sflint::ArbConstRef(regulator),
                                        sflint::ArbConstRef(expected)),
           "route: regulator overlaps GP's", label);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    check(counts.rejected == 0, "route: no relation row rejected", label);
+    check(!row.extends || counts.extensions > 0,
+          "route: the extension ran", label);
+#endif
 }
 
 // GP 2.17 bnfinit(f, 1).cyc and .reg; the 11 rows of Section 11.2 (with
-// h = 19 for x^2 - 31333), x^2 - 10 of test/t-class-unit-matrix.cpp, and
-// D = 12 and D = 60, whose narrow class numbers 2 and 4 differ from the
-// wide ones the transaction publishes.  The five smallest fields decline
-// the route: their GRH bases hold at most one unramified prime form.
+// h = 19 for x^2 - 31333), x^2 - 10 of test/t-class-unit-matrix.cpp,
+// D = 12 and D = 60, and x^2 - 9699690 (h = 64), which runs the form
+// route's extension.  The first five rows decline the route: their GRH
+// bases hold at most one unramified prime form.  D = 12 and 60, whose
+// narrow class numbers 2 and 4 differ from the wide ones, therefore check
+// the wide group on the LLL route only; on the form route x^2 - 10007
+// (narrow [2], wide h = 1) and the other rows with N(eps) = +1 check it.
 int test_route() {
     const RouteRow rows[] = {
             {0, -3, 1, {},
@@ -1274,6 +1327,8 @@ int test_route() {
              "[18.19753721763815524762764956 +/- 1e-25]"},
             {-1, -2500000001, 1134, {1134},
              "[22.80270737887624708436674445 +/- 1e-25]"},
+            {0, -9699690, 64, {2, 2, 2, 2, 2, 2},
+             "[46.37608387749656492155591569 +/- 1e-25]", true, true},
     };
     for (const RouteRow& row : rows) {
         check_route_row(row);

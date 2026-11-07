@@ -260,8 +260,9 @@ chooses it (`build_quadratic_subfactor_base`,
 choice follows [PARI] `Buchquad_i`/`real_relations` behavior and is not a
 new heuristic (Q-S3 asks for the exact source lines before implementation).
 
-When the GRH base has fewer than the 2 unramified prime forms the
-sub-factor-base needs (D = 5, 12, 40, 60, 840), the route declines
+When the GRH base has fewer unramified prime forms than the
+sub-factor-base needs (2, or 3 when D has more than 16 bits; for example
+D = 5, 12, 40, 60, 840, 4620 and 120120), the route declines
 (`unavailable`, Q-U3) and the LLL route runs the order from scratch. The base
 is not grown to make the route applicable, although [PARI] would raise its
 bound. This is internal routing with identical published results.
@@ -300,10 +301,15 @@ which stores an explicit generator) and its distance ball
 delta = log|sigma_1(gamma)|. Its height grows with the distance walked, so
 the walk cap also bounds generator size.
 
-Each published relation is checked exactly against its generator through
-`RelationAccess::set_relation_from_known_row`
-(`src/relation/relation_internal.hpp:28`), as the imaginary backend does
-(`maximal_imaginary_quadratic_relation_backend.cpp:1498-1508`). This keeps
+Each published relation is checked exactly against its generator: the
+generator is factored again over the factor base with
+`Relation::set_generator` (`include/silex/relation.hpp:48`), and that row
+must equal the row the walk produced
+(`real_quadratic_form_relation_checked`,
+`maximal_real_quadratic_relation_route.cpp:450`). This is an independent
+factorization, at least as strong as the imaginary backend's
+`RelationAccess::set_relation_from_known_row` check
+(`maximal_imaginary_quadratic_relation_backend.cpp:1498-1508`), and keeps
 the class-group record exact independently of the form algebra.
 
 ### 5.3 Class group
@@ -665,8 +671,8 @@ reviewer checks.
 3. Distance: the distance once around the principal cycle encloses
    log(epsilon_0), where epsilon_0 is the proven continued-fraction unit
    (`quadratic_fundamental_unit`, `src/unit/unit.cpp:211`).
-4. Relations: each relation row matches its generator through
-   `set_relation_from_known_row`; a corrupted row is rejected.
+4. Relations: each relation row equals the row `Relation::set_generator`
+   computes from its generator; a corrupted row is rejected.
 5. Real gcd: synthetic distance balls with known integer multiples;
    undecided quotients raise precision; the stop rule at R_min; the Bezout
    identity sum c_j k_j = g holds exactly.

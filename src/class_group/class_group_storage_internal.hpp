@@ -616,12 +616,12 @@ struct ClassGroupContextStorage {
     // another reason).  Written by run_lll_relation_route_ and the
     // tentative-candidate and extension calls around it; read only to name
     // the failure of a class/unit transaction.
+    RelationSearchBudgetCap lll_route_budget_cap =
+            RelationSearchBudgetCap::none;
     // The search state of the real quadratic form route
     // (compute_tentative_real_quadratic_form_candidate_), kept for its
     // extension slices; null on every other route.
     std::unique_ptr<RealQuadraticFormRouteState> real_quadratic_form_route;
-    RelationSearchBudgetCap lll_route_budget_cap =
-            RelationSearchBudgetCap::none;
     ReducedIdealLatticeCache native_post_finite_reduced_lattices;
     // Per-order data of the rounded-embedding ideal reduction (rounded order
     // rows, order T2 Gram, and the result of its route check), shared by
@@ -876,6 +876,7 @@ struct ClassGroupContextStorage {
                 flint::FmpzRef(random_ideal_search_state.upper_bound));
         random_ideal_search_state.random_state = UWORD(0);
         random_ideal_search_state.defined = false;
+        real_quadratic_form_route.reset();
         native_post_finite_reduced_lattices.clear();
         lll_rounded_embedding_cache =
                 relation_search::IdealLatticeRoundedEmbeddingCache();

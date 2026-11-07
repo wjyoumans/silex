@@ -239,8 +239,8 @@ Changed
   quadratic forms (after PARI's ``buch1.c`` ``real_relations``), instead of
   the LLL relation search, when the GRH factor base holds enough unramified
   prime forms for the random products (two, or three when D has more than
-  16 bits); the smallest fields, such as D = 5, 12, 40, 60 and 840, keep the
-  LLL search.  The factor base, its GRH bound and generation record, the
+  16 bits); fields whose GRH base holds fewer, for example D = 5, 12, 40, 60,
+  840, 4620 and 120120, keep the LLL search.  The factor base, its GRH bound and generation record, the
   units (still from the relation kernel) and the labels are unchanged.  The
   published class relations change: their number and generators differ, each
   generator is the exact multiplier of its cycle walk, checked against its
