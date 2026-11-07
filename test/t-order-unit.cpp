@@ -2596,7 +2596,7 @@ bool t2_unit_minimum_in(const silex::Order& order,
 
 // REG-t2min-regulator-bound (silex-research, research/proofs/regulator),
 // Evaluation procedure, step 2.  M* = min T2 over the non-torsion units,
-// from PARI 2.17 (nfinit, qfminim on the T2 Gram of K.zk up to 60 n, units
+// from GP 2.17 (nfinit, qfminim on the T2 Gram of K.zk up to 60 n, units
 // by |norm| = 1 and a^w != 1, w = nfrootsof1 = 2 in each field):
 //   x^2 - 2: 6;  x^3 - x - 1: 3.2192762054875453;  x^3 + x^2 - 2x - 1: 5;
 //   x^3 - 4x^2 - 7x - 1: 30;  x^4 - x - 1: 4.2764756096804396;
