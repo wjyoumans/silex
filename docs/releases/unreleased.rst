@@ -158,6 +158,13 @@ Added
 
 Changed
 -------
+
+- The ``default``, ``benchmarks`` and ``profile-release`` CMake presets now
+  build with link-time optimization (``CMAKE_INTERPROCEDURAL_OPTIMIZATION``);
+  the debug-based presets and ``docs`` leave it off.  Configure falls back to
+  a normal build with a warning when the toolchain does not support it.  Class
+  and unit outputs are unchanged on the checked rows.
+
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the

@@ -14,6 +14,7 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
         "SILEX_BUILD_TESTS": "ON"
       }
     },
@@ -23,7 +24,8 @@
       "description": "Debug test build.",
       "inherits": "default",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "OFF"
       }
     },
     {
@@ -78,6 +80,7 @@
       "inherits": "default",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "OFF",
         "SILEX_BUILD_TESTS": "OFF",
         "SILEX_BUILD_RELEASE_TESTS": "OFF",
         "SILEX_BUILD_EXAMPLES": "OFF",

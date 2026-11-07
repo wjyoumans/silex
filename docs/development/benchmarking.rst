@@ -27,7 +27,8 @@ evidence to it:
 
 Baseline and candidate must use separate fresh Release trees with the same
 compiler, dependencies, options, and filters.  Use ``profile-release`` for
-attribution and ``benchmarks`` for timing.
+attribution and ``benchmarks`` for timing.  Both presets build with
+link-time optimization; baseline and candidate must both have it on.
 
 Semantic release gate
 ---------------------

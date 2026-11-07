@@ -13,6 +13,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Link-time optimization is requested through CMAKE_INTERPROCEDURAL_OPTIMIZATION
+# (on in the default, benchmarks and profile-release presets).  Fall back to a
+# normal build, with a message, when the toolchain cannot do it.
+if(CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT SILEX_IPO_SUPPORTED OUTPUT SILEX_IPO_OUTPUT
+        LANGUAGES CXX)
+    if(NOT SILEX_IPO_SUPPORTED)
+        message(WARNING
+            "Link-time optimization is not supported by this toolchain; "
+            "building without it.\n${SILEX_IPO_OUTPUT}")
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+    else()
+        message(STATUS "Link-time optimization: enabled")
+    endif()
+endif()
+
 option(SILEX_BUILD_TESTS "Build Silex tests" ON)
 option(SILEX_BUILD_RELEASE_TESTS
     "Build Silex package and source-archive release tests" OFF)
