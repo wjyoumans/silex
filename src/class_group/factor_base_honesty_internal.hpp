@@ -165,6 +165,10 @@ struct FactorBaseHonestyScanAudit {
     // Scan primes accepted without decomposition because every prime ideal
     // above them has norm above the required bound.
     slong decomposition_skips = 0;
+    // Scan primes for which the residue-degree route was queried to decide
+    // that skip (none for a maximal quadratic order, whose skippable primes
+    // are the inert ones the Kronecker test accepts first).
+    slong residue_degree_queries = 0;
     // Targets witnessed only after the stage-0 caps were raised, and the
     // highest escalation stage any target's search reached, whether or not
     // that search found a witness.

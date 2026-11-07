@@ -1855,8 +1855,10 @@ int test_scan_skips_primes_with_no_ideal_under_bound() {
                     silex::detail::relation_search::
                             FactorBaseWitnessEscalation::none,
                     nullptr, &audit);
+    // The route is queried for 3, 5 and 7 (p^3 > 10), not for 2 (2^3 = 8).
     return !check_succeeded || !honest || audit.rational_prime_checks != 4 ||
                            audit.decomposition_skips != 1 ||
+                           audit.residue_degree_queries != 3 ||
                            audit.witness_targets != 3 ||
                            audit.witnessed_targets != 3
             ? 1
@@ -1897,8 +1899,8 @@ int test_scan_skips_primes_by_cyclotomic_closed_form() {
                             FactorBaseWitnessEscalation::none,
                     nullptr, &audit);
     if (!check_succeeded || !honest || audit.rational_prime_checks != 4 ||
-        audit.decomposition_skips != 2 || audit.witness_targets != 2 ||
-        audit.witnessed_targets != 2) {
+        audit.decomposition_skips != 2 || audit.residue_degree_queries != 4 ||
+        audit.witness_targets != 2 || audit.witnessed_targets != 2) {
         return 1;
     }
     std::vector<slong> stored;
@@ -1909,6 +1911,42 @@ int test_scan_skips_primes_by_cyclotomic_closed_form() {
         }
     }
     return 0;
+}
+
+// A maximal quadratic order never queries the residue-degree route: with
+// p <= bound, the route could accept p only when p is inert, and the
+// Kronecker test accepts every inert p first.  In Q(sqrt(5)) (x^2 - x - 1,
+// D = 5, class number 1) with required bound 30, the split primes 11, 19
+// and 29 have p^2 > 30, so before the route was gated each was a route query
+// that skipped nothing; now none is.  The inert primes 2, 3, 7, 13, 17 and
+// 23 are accepted by the Kronecker test, so no prime counts as a
+// decomposition skip, and the empty base witnesses the ideals above 5, 11,
+// 19 and 29 (all principal).
+int test_scan_quadratic_does_not_query_residue_degree_route() {
+    FieldSetup setup = maximal_order_setup({-1, -1, 1});
+    sflint::Fmpz required_bound;
+    sflint::fmpz_set_ui(sflint::FmpzRef(required_bound), UWORD(30));
+    silex::FactorBase base(setup.maximal_order);
+    if (!base.is_defined() || base.length() != 0) {
+        return 1;
+    }
+    bool honest = false;
+    silex::detail::relation_search::FactorBaseHonestyScanAudit audit;
+    const bool check_succeeded =
+            silex::detail::relation_search::factor_base_honesty_check(
+                    honest, base, sflint::FmpzConstRef(required_bound),
+                    sflint::FmpzConstRef(required_bound), nullptr, UWORD(7),
+                    false, 128,
+                    silex::detail::relation_search::
+                            FactorBaseWitnessEscalation::none,
+                    nullptr, &audit);
+    return !check_succeeded || !honest || audit.rational_prime_checks != 10 ||
+                           audit.residue_degree_queries != 0 ||
+                           audit.decomposition_skips != 0 ||
+                           audit.witness_targets == 0 ||
+                           audit.witnessed_targets != audit.witness_targets
+            ? 1
+            : 0;
 }
 
 int test_scan_detects_lower_interval_omissions() {
@@ -4936,6 +4974,7 @@ int main() {
     assert(test_quadratic_backend_runs_no_honesty_scan() == 0);
     assert(test_scan_skips_primes_with_no_ideal_under_bound() == 0);
     assert(test_scan_skips_primes_by_cyclotomic_closed_form() == 0);
+    assert(test_scan_quadratic_does_not_query_residue_degree_route() == 0);
     assert(test_element_step_cap_hits_observed() == 0);
     assert(test_forced_honesty_miss_takes_rank_one_retry_path() == 0);
     assert(test_scalar_noncontiguous_blocks() == 0);
