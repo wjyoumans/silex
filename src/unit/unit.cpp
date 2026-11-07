@@ -1085,6 +1085,392 @@ bool regulator_lower_bound_remak_pohst(flint::ArbRef out,
     return finish_bound(out, value);
 }
 
+namespace {
+
+// Bisection steps of t2_minimum_relaxation_lower_bound past the bracketing
+// power of two.  Any number of steps keeps lo <= root <= hi; 48 steps put
+// the root's relative width near 2^-48, far below what the bound needs.
+constexpr slong kT2MinimumBisectionSteps = 48;
+// Largest k tried for the bracket hi = 2^k.  Every root here is below
+// K + 1 (R_p(K + 1) > 0 and Q(K) > 0 for K > n), so k = 64 suffices for
+// any K below 2^63.
+constexpr slong kT2MinimumBracketExponent = 64;
+
+// Isolates the unique root zeta > 1 of `poly`, which the callers know is
+// negative on (1, zeta) and positive on (zeta, oo), by exact bisection on
+// rationals (REG-t2min-relaxation, Evaluation procedure, "Root isolation by
+// exact bisection"): lo = 1, hi = 2^k with poly(hi) > 0, then the exact sign
+// of poly at the midpoint.  On success lo <= zeta <= hi.
+bool t2_minimum_isolate_root(fmpq_t lo,
+                             fmpq_t hi,
+                             const fmpq_poly_t poly) noexcept {
+    fmpq_t value;
+    fmpq_t mid;
+    fmpq_init(value);
+    fmpq_init(mid);
+    bool ok = false;
+    fmpq_one(lo);
+    fmpq_set_si(hi, 2, 1);
+    for (slong k = 1; k <= kT2MinimumBracketExponent; ++k) {
+        fmpq_poly_evaluate_fmpq(value, poly, hi);
+        const int sign = fmpq_sgn(value);
+        if (sign > 0) {
+            ok = true;
+            break;
+        }
+        // poly(hi) <= 0 puts hi in (1, zeta], so lo may move to hi.
+        fmpq_set(lo, hi);
+        if (sign == 0) {
+            ok = true;
+            break;
+        }
+        fmpq_mul_2exp(hi, hi, 1);
+    }
+    for (slong step = 0; ok && fmpq_equal(lo, hi) == 0 &&
+                         step < kT2MinimumBisectionSteps;
+         ++step) {
+        fmpq_add(mid, lo, hi);
+        fmpq_div_2exp(mid, mid, 1);
+        fmpq_poly_evaluate_fmpq(value, poly, mid);
+        const int sign = fmpq_sgn(value);
+        if (sign == 0) {
+            fmpq_set(lo, mid);
+            fmpq_set(hi, mid);
+        } else if (sign < 0) {
+            fmpq_set(lo, mid);
+        } else {
+            fmpq_set(hi, mid);
+        }
+    }
+    fmpq_clear(mid);
+    fmpq_clear(value);
+    return ok;
+}
+
+// The lower endpoint of log(x) for an exact rational x >= 1, clamped to
+// max(L, 0).
+void t2_minimum_log_lower(arf_t out, const fmpq_t x, slong prec) noexcept {
+    arb_t ball;
+    arb_init(ball);
+    arb_set_fmpq(ball, x, prec);
+    arb_log(ball, ball, prec);
+    arb_get_lbound_arf(out, ball, prec);
+    if (arf_sgn(out) < 0 || arf_is_nan(out)) {
+        arf_zero(out);
+    }
+    arb_clear(ball);
+}
+
+// out = lower endpoint of (1/2) arcosh^2(u) for an exact dyadic u >= 1.
+void t2_minimum_half_arcosh_sq_lower(arf_t out,
+                                     const arf_t u,
+                                     slong prec) noexcept {
+    arb_t ball;
+    arb_init(ball);
+    arb_set_arf(ball, u);
+    arb_acosh(ball, ball, prec);
+    arb_sqr(ball, ball, prec);
+    arb_mul_2exp_si(ball, ball, -1);
+    arb_get_lbound_arf(out, ball, prec);
+    arb_clear(ball);
+}
+
+// Lowers `best` to `value`.  A candidate value that is not finite cannot be
+// dropped from the minimum, so it fails the evaluation.
+bool t2_minimum_take_min(arf_t best,
+                         bool& have_best,
+                         const arf_t value) noexcept {
+    if (arf_is_finite(value) == 0) {
+        return false;
+    }
+    if (!have_best || arf_cmp(value, best) < 0) {
+        arf_set(best, value);
+        have_best = true;
+    }
+    return true;
+}
+
+// out = max(1, lower endpoint of the ball x).
+void t2_minimum_clamped_lower(arf_t out, const arb_t x, slong prec) noexcept {
+    arb_get_lbound_arf(out, x, prec);
+    if (arf_is_nan(out) || arf_cmp_si(out, 1) < 0) {
+        arf_one(out);
+    }
+}
+
+// gamma_r^r <= out, exact: Pohst-Zassenhaus (3.35a) for r <= 8, and for
+// r > 8 the upper endpoint of a ball for Blichfeldt's (2/pi)^r
+// Gamma(2 + r/2)^2, (3.35b) (REG-t2min-regulator-bound, Evaluation
+// procedure, step 4).
+bool t2_minimum_hermite_upper(fmpq_t out, slong r, slong prec) noexcept {
+    constexpr ulong kNumerator[] = {1, 4, 2, 4, 8, 64, 64, 256};
+    constexpr ulong kDenominator[] = {1, 3, 1, 1, 1, 3, 1, 1};
+    if (r < 1) {
+        return false;
+    }
+    if (r <= 8) {
+        fmpq_set_ui(out, kNumerator[r - 1], kDenominator[r - 1]);
+        return true;
+    }
+    arb_t value;
+    arb_t factor;
+    arf_t upper;
+    arb_init(value);
+    arb_init(factor);
+    arf_init(upper);
+    arb_set_si(value, r + 4);
+    arb_mul_2exp_si(value, value, -1);
+    arb_gamma(value, value, prec);
+    arb_sqr(value, value, prec);
+    arb_const_pi(factor, prec);
+    arb_ui_div(factor, 2, factor, prec);
+    arb_pow_ui(factor, factor, static_cast<ulong>(r), prec);
+    arb_mul(value, value, factor, prec);
+    arb_get_ubound_arf(upper, value, prec);
+    const bool ok = arf_is_finite(upper) != 0 && arf_sgn(upper) > 0;
+    if (ok) {
+        arf_get_fmpq(out, upper);
+    }
+    arf_clear(upper);
+    arb_clear(factor);
+    arb_clear(value);
+    return ok;
+}
+
+}  // namespace
+
+bool t2_minimum_relaxation_lower_bound(flint::ArbRef out,
+                                       slong n,
+                                       flint::FmpqConstRef bound,
+                                       slong precision) noexcept {
+    if (n < 2 || precision <= 0) {
+        return false;
+    }
+    const fmpq* K = bound.raw();
+    fmpq_t threshold;
+    fmpq_init(threshold);
+    fmpq_set_si(threshold, n, 1);
+    const bool above_degree = fmpq_cmp(K, threshold) > 0;
+    fmpq_clear(threshold);
+    if (!above_degree) {
+        return false;
+    }
+    const slong prec = precision < kRegulatorBoundPrecision
+                               ? precision
+                               : kRegulatorBoundPrecision;
+
+    bool ok = true;
+    arf_t best;
+    arf_t term;
+    arf_t log_lower;
+    arb_t ball;
+    fmpq_t lo_p;
+    fmpq_t hi_p;
+    fmpq_t lo_q;
+    fmpq_t hi_q;
+    fmpq_t scratch;
+    fmpq_poly_t poly;
+    arf_init(best);
+    arf_init(term);
+    arf_init(log_lower);
+    arb_init(ball);
+    fmpq_init(lo_p);
+    fmpq_init(hi_p);
+    fmpq_init(lo_q);
+    fmpq_init(hi_q);
+    fmpq_init(scratch);
+    fmpq_poly_init(poly);
+    bool have_best = false;
+
+    // R_p(z) = p z^n - K z^p + (n - p).
+    const auto set_r_poly = [&](slong p) noexcept {
+        fmpq_poly_zero(poly);
+        fmpq_poly_set_coeff_si(poly, n, p);
+        fmpq_neg(scratch, K);
+        fmpq_poly_set_coeff_fmpq(poly, p, scratch);
+        fmpq_poly_set_coeff_si(poly, 0, n - p);
+    };
+
+    // Step P1: a_p = (p q n / 4) L^2 rounded down, L the lower endpoint of
+    // log(max(lo_p, lo_q)) clamped at 0.
+    for (slong p = 1; ok && p <= n / 2; ++p) {
+        const slong q = n - p;
+        set_r_poly(p);
+        ok = t2_minimum_isolate_root(lo_p, hi_p, poly);
+        if (ok && q != p) {
+            set_r_poly(q);
+            ok = t2_minimum_isolate_root(lo_q, hi_q, poly);
+        } else if (ok) {
+            fmpq_set(lo_q, lo_p);
+        }
+        if (!ok) {
+            break;
+        }
+        t2_minimum_log_lower(log_lower,
+                             fmpq_cmp(lo_p, lo_q) >= 0 ? lo_p : lo_q, prec);
+        arb_set_arf(ball, log_lower);
+        arb_sqr(ball, ball, prec);
+        arb_mul_si(ball, ball, p * q * n, prec);
+        arb_mul_2exp_si(ball, ball, -2);
+        arb_get_lbound_arf(term, ball, prec);
+        ok = t2_minimum_take_min(best, have_best, term);
+    }
+
+    if (ok && n >= 3) {
+        // Step P2: b_1 = lower endpoint of (1/2) arcosh^2((K - n + 2) / 2).
+        // The argument is an exact rational > 1; it enters as the lower
+        // endpoint of its ball clamped at 1, which only lowers b_1.
+        fmpq_sub_si(scratch, K, n - 2);
+        fmpq_div_2exp(scratch, scratch, 1);
+        arb_set_fmpq(ball, scratch, prec);
+        t2_minimum_clamped_lower(term, ball, prec);
+        t2_minimum_half_arcosh_sq_lower(term, term, prec);
+        ok = t2_minimum_take_min(best, have_best, term);
+
+        // Step P3: y_0 is the root > 1 of
+        // Q(y) = (n-2)(1 + y + ... + y^(n-1)) - K (y + ... + y^(n-2)).
+        fmpq_poly_zero(poly);
+        fmpq_set_si(scratch, n - 2, 1);
+        fmpq_sub(scratch, scratch, K);
+        for (slong i = 1; i <= n - 2; ++i) {
+            fmpq_poly_set_coeff_fmpq(poly, i, scratch);
+        }
+        fmpq_poly_set_coeff_si(poly, 0, n - 2);
+        fmpq_poly_set_coeff_si(poly, n - 1, n - 2);
+        ok = ok && t2_minimum_isolate_root(lo_p, hi_p, poly);
+        if (ok) {
+            // U(y) = K - (n-2) y, V(y) = K - (n-2)/y,
+            // UV(y) = K^2 + (n-2)^2 - K (n-2) (y + 1/y).
+            fmpq_t u_lo;
+            fmpq_t v_hi;
+            fmpq_t uv_lo;
+            fmpq_t uv_hi;
+            fmpq_init(u_lo);
+            fmpq_init(v_hi);
+            fmpq_init(uv_lo);
+            fmpq_init(uv_hi);
+            fmpq_mul_si(u_lo, lo_p, n - 2);
+            fmpq_sub(u_lo, K, u_lo);
+            fmpq_inv(v_hi, hi_p);
+            fmpq_mul_si(v_hi, v_hi, n - 2);
+            fmpq_sub(v_hi, K, v_hi);
+            const auto set_uv = [&](fmpq_t result, const fmpq_t y) noexcept {
+                fmpq_inv(scratch, y);
+                fmpq_add(scratch, scratch, y);
+                fmpq_mul(scratch, scratch, K);
+                fmpq_mul_si(scratch, scratch, n - 2);
+                fmpq_mul(result, K, K);
+                fmpq_add_si(result, result, (n - 2) * (n - 2));
+                fmpq_sub(result, result, scratch);
+            };
+            set_uv(uv_lo, lo_p);
+            set_uv(uv_hi, hi_p);
+            fmpq_set_si(scratch, 4, 1);
+            const bool skip = fmpq_sgn(u_lo) <= 0 || fmpq_sgn(v_hi) <= 0 ||
+                              fmpq_cmp(uv_lo, scratch) < 0;
+            if (!skip) {
+                // b_0 = lower endpoint of (n(n-2)/8) max(0, log lo)^2
+                //       + (1/2) arcosh^2(max(1, sqrt(max(0, UV(hi))) / 2)).
+                arb_t sum;
+                arb_init(sum);
+                t2_minimum_log_lower(log_lower, lo_p, prec);
+                arb_set_arf(sum, log_lower);
+                arb_sqr(sum, sum, prec);
+                arb_mul_si(sum, sum, n * (n - 2), prec);
+                arb_mul_2exp_si(sum, sum, -3);
+                arf_one(term);
+                if (fmpq_sgn(uv_hi) > 0) {
+                    arb_set_fmpq(ball, uv_hi, prec);
+                    arb_sqrt(ball, ball, prec);
+                    arb_mul_2exp_si(ball, ball, -1);
+                    t2_minimum_clamped_lower(term, ball, prec);
+                }
+                t2_minimum_half_arcosh_sq_lower(term, term, prec);
+                arb_add_arf(sum, sum, term, prec);
+                arb_get_lbound_arf(term, sum, prec);
+                ok = t2_minimum_take_min(best, have_best, term);
+                arb_clear(sum);
+            }
+            fmpq_clear(uv_hi);
+            fmpq_clear(uv_lo);
+            fmpq_clear(v_hi);
+            fmpq_clear(u_lo);
+        }
+    }
+
+    // A NaN or infinite endpoint from a failed ball evaluation fails closed.
+    ok = ok && have_best && arf_is_finite(best) != 0;
+    if (ok) {
+        arb_set_arf(out.raw(), best);
+    }
+
+    fmpq_poly_clear(poly);
+    fmpq_clear(scratch);
+    fmpq_clear(hi_q);
+    fmpq_clear(lo_q);
+    fmpq_clear(hi_p);
+    fmpq_clear(lo_p);
+    arb_clear(ball);
+    arf_clear(log_lower);
+    arf_clear(term);
+    arf_clear(best);
+    return ok;
+}
+
+bool regulator_lower_bound_t2_minimum(flint::ArbRef out,
+                                      slong r1,
+                                      slong r2,
+                                      flint::FmpqConstRef bound,
+                                      slong precision) noexcept {
+    if (r1 < 0 || r2 < 0 || precision <= 0) {
+        return false;
+    }
+    const slong n = r1 + 2 * r2;
+    const slong r = r1 + r2 - 1;
+    // Step 1: unit rank zero has no regulator bound.
+    if (r < 1 || n < 2) {
+        return false;
+    }
+    const slong prec = precision < kRegulatorBoundPrecision
+                               ? precision
+                               : kRegulatorBoundPrecision;
+
+    // Step 3: lambda = l(n, B), checked exactly to be positive.  B > n is
+    // checked there.
+    flint::Arb lambda;
+    if (!t2_minimum_relaxation_lower_bound(flint::ArbRef(lambda), n, bound,
+                                           prec) ||
+        arf_sgn(arb_midref(lambda.raw())) <= 0) {
+        return false;
+    }
+
+    // Step 4: an exact G_r >= gamma_r^r.
+    flint::Fmpq hermite;
+    if (!t2_minimum_hermite_upper(hermite.raw(), r, prec)) {
+        return false;
+    }
+
+    // Step 5: the ball for (lambda^r 2^t / (n G_r))^(1/2), t = r2, from the
+    // exact lambda, 2^t, n and G_r; its lower endpoint is the bound.
+    flint::Arb value;
+    arb_pow_ui(value.raw(), lambda.raw(), static_cast<ulong>(r), prec);
+    arb_mul_2exp_si(value.raw(), value.raw(), r2);
+    arb_div_si(value.raw(), value.raw(), n, prec);
+    arb_mul_fmpz(value.raw(), value.raw(), fmpq_denref(hermite.raw()), prec);
+    arb_div_fmpz(value.raw(), value.raw(), fmpq_numref(hermite.raw()), prec);
+    if (arb_is_positive(value.raw()) == 0) {
+        return false;
+    }
+    arb_sqrt(value.raw(), value.raw(), prec);
+    flint::Arf lower;
+    arb_get_lbound_arf(lower.raw(), value.raw(), prec);
+    if (arf_is_finite(lower.raw()) == 0 || arf_sgn(lower.raw()) <= 0) {
+        return false;
+    }
+    arb_set_arf(out.raw(), lower.raw());
+    return true;
+}
+
 bool field_lower_regulator_bound(flint::ArbRef out,
                                  const NumberField& field,
                                  const flint::Fmpz* field_discriminant,

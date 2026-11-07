@@ -1,6 +1,7 @@
 #pragma once
 
 #include <silex/flint/arb.hpp>
+#include <silex/flint/fmpq.hpp>
 #include <silex/flint/fmpz.hpp>
 
 #include <flint/fmpz_poly.h>
@@ -222,6 +223,41 @@ bool regulator_lower_bound_remak_pohst(flint::ArbRef out,
                                        slong r2,
                                        flint::FmpzConstRef field_discriminant,
                                        slong precision) noexcept;
+
+// REG-t2min-relaxation (silex-research, research/proofs/regulator), its
+// Evaluation procedure: for n >= 2 and a rational K > n (checked exactly),
+// a dyadic l(n, K) <= m(n, K), where
+//   m(n, K) = inf { |y|^2 : sum y_j = 0, sum e^(2 y_j) >= K,
+//                   sum e^(-2 y_j) >= K },
+// as the minimum over the finite candidate set of its Theorem: the
+// two-value candidates a_p (Step P1), the symmetric three-value candidate
+// b_1 (Step P2, n >= 3) and the asymmetric one b_0 (Step P3, n >= 3; kept
+// whenever exact arithmetic does not exclude it).  Roots are isolated by
+// exact bisection on rationals; log and arcosh enter as lower endpoints of
+// Arb balls at min(precision, 64) bits.  `out` is set to the exact point
+// l(n, K), which may be zero or negative; false on invalid input or when a
+// candidate cannot be evaluated.
+bool t2_minimum_relaxation_lower_bound(flint::ArbRef out,
+                                       slong n,
+                                       flint::FmpqConstRef bound,
+                                       slong precision) noexcept;
+
+// REG-t2min-regulator-bound (silex-research, research/proofs/regulator),
+// its Evaluation procedure, steps 1 and 3 to 5: for an order O of signature
+// (r1, r2), n = r1 + 2 r2, unit rank r = r1 + r2 - 1 >= 1 and a rational
+// B > n such that T2(e) >= B for every non-torsion unit e of O (hypothesis
+// 2; the caller certifies it), Reg(O) >= (l^r 2^r2 / (n G_r))^(1/2) with
+// l = t2_minimum_relaxation_lower_bound(n, B), checked exactly to be
+// positive, and G_r >= gamma_r^r exact: Pohst-Zassenhaus (3.35a) for r <= 8,
+// the upper endpoint of Blichfeldt's bound (3.35b) beyond.  `out` is set to
+// the lower endpoint of the ball for that value, an exact positive point.
+// False, leaving `out` unchanged, when r < 1, B <= n, l <= 0, or a ball
+// evaluation fails.
+bool regulator_lower_bound_t2_minimum(flint::ArbRef out,
+                                      slong r1,
+                                      slong r2,
+                                      flint::FmpqConstRef bound,
+                                      slong precision) noexcept;
 
 // unit_lower_regulator_bound, raised to the lower endpoint of
 // regulator_lower_bound_remak_pohst when `field_discriminant` is non-null
