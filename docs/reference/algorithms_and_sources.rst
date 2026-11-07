@@ -3895,6 +3895,39 @@ Zimmert's Korollar: it keeps Zimmert's 0.04 for ``2R/w`` and also multiplies
 by ``w``, and it uses ``0.01 r2`` where Zimmert has ``0.1 r2``.  No source
 proves the Hecke value, so Silex does not use it.
 
+For an order known to be maximal and of unit rank at least one, the proven
+unit-index scan (``prove_index_bound``) also uses a second lower bound on
+``Reg(O)`` when the regulator index bound above is greater than one, and takes
+the smaller of the two index bounds.  The bound is
+``REG-t2min-regulator-bound`` of silex-research
+(``research/proofs/regulator/REG-t2min-regulator-bound.md``, silex-research
+commit ``e17e554``), run as its Evaluation procedure (around line 152)
+prescribes.  Step 2 certifies a rational ``B > n`` with ``T2(e) >= B`` for
+every non-torsion unit ``e`` of the order: a Fincke-Pohst enumeration of the
+order lattice under ``T2`` (Arb Gram matrix of an LLL-reduced basis, branches
+pruned only when certainly at least the radius), at the radii
+``n (11/10)^k`` up to ``60 n``, where every point reached is shown in exact
+arithmetic to have ``|N| != 1`` or to be a root of unity, or else lowers the
+radius.  The radii and the work caps are cost choices; any ``B`` the search
+returns is certified, and a smaller ``B`` only weakens the bound (the proof's
+Monotonicity section).  Steps 3 to 5 give
+``Reg(O) >= (l^r 2^t / (n G_r))^(1/2)`` with ``l`` the dyadic lower value of
+``REG-t2min-relaxation`` at ``(n, B)``, checked exactly to be positive, and
+``G_r >= gamma_r^r`` as in the Pohst-Zassenhaus bound above (``r = r1 + r2 -
+1``, ``t = r2``).  The index bound ``floor(R_G / R_low)`` from the lower
+endpoint is the consumer step the proof leaves outside its claim; it is the
+same Arb quotient as for the other bounds, and a quotient with upper endpoint
+below one fails closed as ``unavailable``.  The enumeration is skipped when
+the largest radius could not lower the index bound.  A smaller index bound
+only shortens the scan below: the root step, the residue characters and the
+``proven`` rule are unchanged.
+
+Orders not known to be maximal keep the regulator index bound alone, so their
+scans and labels are as before.  On a maximal order whose scan used to stop at
+the resource guard below, at an ``ell`` above the new index bound, the proof
+is now complete and the result is ``proven``, backed by
+``REG-t2min-regulator-bound``, where it used to be ``unavailable``.
+
 Termination needs only that the supplied subgroup ``U`` has full rank, so
 that ``[O^x : U]`` is finite; it does not depend on the index bound being
 correct.  For ``ell`` not dividing the torsion order ``w``, a kernel element
