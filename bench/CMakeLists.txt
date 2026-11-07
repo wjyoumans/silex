@@ -87,6 +87,10 @@ silex_add_benchmark(b-silex-nf_ord_maximal_order
         nf_ord/b-order_maximal_order.cpp)
 silex_add_benchmark(b-silex-nf_ord_pmaximal_overorder
         nf_ord/b-order_pmaximal_overorder.cpp)
+silex_add_benchmark(b-silex-nf_cyclotomic_element_layer
+        nf_cyclotomic/b-cyclotomic_element_layer.cpp)
+target_include_directories(b-silex-nf_cyclotomic_element_layer PRIVATE
+        ${PROJECT_SOURCE_DIR}/src)
 silex_add_benchmark(b-silex-nf_clgp
         nf_clgp/b-class_group_pipeline.cpp)
 if(SILEX_BUILD_TESTS)
@@ -201,6 +205,10 @@ silex_benchmark_release_rows(b-silex-nf_ord_maximal_order
 silex_benchmark_release_rows(b-silex-nf_ord_pmaximal_overorder
     BM_order_pmaximal_overorder_quadratic_fast
     BM_order_pmaximal_overorder_generic_quadratic)
+silex_benchmark_release_rows(b-silex-nf_cyclotomic_element_layer
+    BM_cyclotomic_galois_images_41
+    BM_cyclotomic_galois_images_41_generic
+    BM_cyclotomic_embedding_roots_41)
 silex_benchmark_release_rows(b-silex-nf_clgp
     BM_class_group_trivial_cubic_candidate
     BM_class_group_nontrivial_cubic_candidate

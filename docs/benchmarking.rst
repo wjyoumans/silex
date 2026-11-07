@@ -101,6 +101,9 @@ Native workload surface
    * - ``b-silex-nf_ord_maximal_order``,
        ``b-silex-nf_ord_pmaximal_overorder``
      - Direct quadratic rows and native generic smoke rows.
+   * - ``b-silex-nf_cyclotomic_element_layer``
+     - Cyclotomic element layer on Q(zeta_41): Galois image matrices by the
+       family and the generic route, and certified root refinement.
    * - ``b-silex-nf_clgp``
      - Public class-group and paired class/unit rows.
    * - ``b-silex-nf_fac_elt``,
