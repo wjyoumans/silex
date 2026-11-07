@@ -217,6 +217,20 @@ Changed
   is an internal change: outputs are identical on the 37 cyclotomic class
   group rows.  No performance gain is claimed until a timing comparison is
   run.
+- Proven imaginary quadratic requests on radicand fields (``x^2 + d``) with
+  ``|D| >= 2^17`` whose compact factor base stops short of the generation
+  bound now take the generic route, as ``x^2 - x + c`` for the same field
+  does, unless the base up to that bound exceeds the ``2^14``-generator
+  limit (those keep the structure certificate).  The form route lifted the
+  base to the generation bound and witnessed every Hermite row:
+  ``x^2 + 100000031`` took about 9 s and now takes about 10 ms, and
+  ``x^2 + 10000000799`` (``h = 202707``) about 60 ms (busy-machine
+  measurements).  The class number, invariants, generation basis
+  (``minkowski_type``), unit group and proof labels are unchanged; the
+  published factor base, generators, presentation and relation counts are
+  the generic route's (for ``D = -100000031``, 11 generators instead of
+  386).  Fields with ``|D| < 2^17`` keep the form route; the bound is a
+  Silex cost parameter, the measured crossover of the two routes.
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the

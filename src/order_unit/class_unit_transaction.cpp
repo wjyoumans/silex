@@ -303,11 +303,14 @@ bool select_policy(
     flint::fmpz_set(flint::FmpzRef(selected_bound), requested_bound);
     if (quadratic_relation_completion_table || order.degree() >= 3) {
         // A field of quadratic backend kind (x^2 - d) takes the form
-        // backend's plan as before, and its failure fails the policy.  Any
-        // other imaginary quadratic field takes it when the order passes
-        // the backend's order-based test, and otherwise, or when that plan
-        // declines (its compact base stops short of the generation bound),
-        // keeps today's generic plan.
+        // backend's plan as before, and its failure fails the policy, except
+        // that the plan declines when |D| >= 2^17 and its compact base stops
+        // short of a generation bound whose base fits the relation module
+        // limit (kImaginaryQuadraticFormLiftMaxBits); the field then keeps
+        // the generic plan.  Any other imaginary quadratic field takes the
+        // form plan when the order passes the backend's order-based test,
+        // and otherwise, or when that plan declines (its compact base stops
+        // short of the generation bound), keeps today's generic plan.
         const bool radicand_backend =
                 order.parent()->backend_kind() ==
                 NumberFieldBackendKind::quadratic;
@@ -317,13 +320,15 @@ bool select_policy(
                 (radicand_backend ||
                  maximal_imaginary_quadratic_form_order(form_discriminant,
                                                         order));
+        bool form_plan_declined = false;
         bool plan_built = specialized_imaginary_quadratic &&
                 relation_search::
                         build_maximal_imaginary_quadratic_factor_base_plan(
                                 relation_factor_base_plan, order,
-                                options.diagnostics);
+                                options.diagnostics, &form_plan_declined);
         if (!plan_built &&
-            (!specialized_imaginary_quadratic || !radicand_backend)) {
+            (!specialized_imaginary_quadratic || !radicand_backend ||
+             form_plan_declined)) {
             relation_factor_base_plan = RelationFactorBasePlan{};
             plan_built = relation_search::build_relation_factor_base_plan(
                     relation_factor_base_plan, order, options.diagnostics);

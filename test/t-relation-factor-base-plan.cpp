@@ -777,6 +777,69 @@ int test_discriminant_minus_four_plan_uses_floor() {
                    : 1;
 }
 
+// On a radicand field (x^2 + d) whose compact base stops short of the
+// generation bound, the form plan lifts the base to that bound only while
+// |D| < 2^kImaginaryQuadraticFormLiftMaxBits; from there it declines, so the
+// transaction keeps the generic plan, unless the base up to the generation
+// bound exceeds the relation module limit, where it keeps the compact base
+// for the structure certificate.  D = -100003 lifts (bound 182), D =
+// -131071 = -(2^17 - 1) lifts, D = -140071 and D = -100000031 decline, and
+// D = -1000000000039 (23592 generators up to the bound) keeps the
+// structure certificate.
+int test_radicand_plan_declines_lift_from_two_to_the_seventeen() {
+    struct RadicandCase {
+        slong d;  // x^2 + d, d = 3 mod 4 squarefree, D = -d
+        bool lifted;
+        bool structure_certificate;
+    };
+    constexpr std::array<RadicandCase, 5> cases = {{
+            {100003, true, false},
+            {131071, true, false},
+            {140071, false, false},
+            {100000031, false, false},
+            {1000000000039, false, true},
+    }};
+    for (const RadicandCase& row : cases) {
+        FieldSetup setup;
+        setup.field = silex::test::quadratic_field(-row.d);
+        if (setup.field.backend_kind() !=
+            silex::NumberFieldBackendKind::quadratic) {
+            return 1;
+        }
+        const silex::Order equation_order =
+                silex::test::equation_order(setup.field);
+        setup.maximal_order = silex::Order(setup.field);
+        if (!setup.maximal_order.maximal_order(equation_order)) {
+            return 1;
+        }
+        sflint::Fmpz generation_bound;
+        if (!silex::factor_base_class_group_bound(
+                    sflint::FmpzRef(generation_bound), setup.maximal_order)) {
+            return 1;
+        }
+        silex::detail::RelationFactorBasePlan plan;
+        bool declined = true;
+        const bool built = silex::detail::relation_search::
+                build_maximal_imaginary_quadratic_factor_base_plan(
+                        plan, setup.maximal_order, nullptr, &declined);
+        if (row.lifted || row.structure_certificate) {
+            if (!built || declined || !plan.valid ||
+                !plan.maximal_imaginary_quadratic_form_route ||
+                plan.imaginary_quadratic_structure_certificate !=
+                        row.structure_certificate ||
+                (sflint::fmpz_cmp(
+                         sflint::FmpzConstRef(plan.working_bound),
+                         sflint::FmpzConstRef(generation_bound)) >= 0) !=
+                        row.lifted) {
+                return 1;
+            }
+        } else if (built || !declined) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // Counts the profile events of nth_ideal_bound reading a prime from its seed.
 struct SeedHitCounter {
     slong events = 0;
@@ -870,6 +933,8 @@ int main() {
                    test_quadratic_working_bound_floor_matches_reference() !=
                            0 ||
                    test_discriminant_minus_four_plan_uses_floor() != 0 ||
+                   test_radicand_plan_declines_lift_from_two_to_the_seventeen() !=
+                           0 ||
                    test_nth_ideal_bound_seeded_by_decomposition_cache() !=
                            0 ||
                    test_equation_order_index_from_discriminants() != 0 ||

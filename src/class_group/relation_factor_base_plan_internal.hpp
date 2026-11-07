@@ -58,15 +58,34 @@ bool build_relation_factor_base_plan(
         const Order& order,
         const DiagnosticsContext* diagnostics = nullptr) noexcept;
 
+// The maximal imaginary quadratic form backend's plan.  Returns false when
+// the plan cannot be built, or when it declines the form route because the
+// field keeps the generic relation-base plan instead (its compact base stops
+// short of the generation bound on a field of generic backend kind, or on a
+// radicand field with |D| >= 2^kImaginaryQuadraticFormLiftMaxBits, where the
+// base up to the generation bound fits the relation module limit); in the
+// second case `*declined`, when given, is set to true.
 bool build_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& out,
         const Order& order,
-        const DiagnosticsContext* diagnostics = nullptr) noexcept;
+        const DiagnosticsContext* diagnostics = nullptr,
+        bool* declined = nullptr) noexcept;
 
 bool specialize_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& plan,
         const Order& order,
-        const DiagnosticsContext* diagnostics = nullptr) noexcept;
+        const DiagnosticsContext* diagnostics = nullptr,
+        bool* declined = nullptr) noexcept;
+
+// A radicand field (quadratic backend kind) whose compact base stops short
+// of the generation bound has its proven form-route base lifted to that
+// bound only while |D| < 2^kImaginaryQuadraticFormLiftMaxBits.  Above it the
+// witness step over the lifted base (one witness per Hermite row) costs more
+// than the generic route with its compact base and honesty check: measured
+// crossover between |D| = 7e4 and 1.4e5 (x^2 + d against x^2 - x + (d+1)/4,
+// the same field), and 9 s against 5 ms at |D| = 1e8.  A Silex cost
+// parameter with no upstream source.
+inline constexpr slong kImaginaryQuadraticFormLiftMaxBits = 17;
 
 bool relation_factor_base_restart_limit(
         flint::Fmpz& out,

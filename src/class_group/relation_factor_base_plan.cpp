@@ -993,7 +993,11 @@ bool build_relation_factor_base_plan(
 bool build_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& out,
         const Order& order,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        bool* declined) noexcept {
+    if (declined != nullptr) {
+        *declined = false;
+    }
     SILEX_PROFILE_SCOPE(
             diagnostics, DiagnosticsModule::class_group,
             "class_group.maximal_imaginary_quadratic_factor_base_plan");
@@ -1046,7 +1050,7 @@ bool build_maximal_imaginary_quadratic_factor_base_plan(
     next.order = order;
     next.valid = true;
     if (!specialize_maximal_imaginary_quadratic_factor_base_plan(
-                next, order, diagnostics) ||
+                next, order, diagnostics, declined) ||
         !flint::fmpz_fits_si(flint::FmpzConstRef(next.working_bound)) ||
         !extend_quadratic_prime_degree_cache(
                 prime_cache, flint::FmpzConstRef(discriminant),
@@ -1205,7 +1209,11 @@ bool quadratic_base_exceeds_relation_module_limit(
 bool specialize_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& plan,
         const Order& order,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        bool* declined) noexcept {
+    if (declined != nullptr) {
+        *declined = false;
+    }
     flint::Fmpz discriminant;
     plan.maximal_imaginary_quadratic_form_route = false;
     if (!plan.valid || !plan.order.has_same_data(order) ||
@@ -1292,6 +1300,9 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
             // QuadraticStructureCertificate).
             if (order.parent()->backend_kind() !=
                 NumberFieldBackendKind::quadratic) {
+                if (declined != nullptr) {
+                    *declined = true;
+                }
                 return false;
             }
             bool exceeds_limit = false;
@@ -1306,6 +1317,20 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
                 // structure (ClassGroupGenerationBasis::
                 // structure_certificate).
                 plan.imaginary_quadratic_structure_certificate = true;
+            } else if (::fmpz_bits(absolute_discriminant.raw()) >
+                       static_cast<flint_bitcnt_t>(
+                               kImaginaryQuadraticFormLiftMaxBits)) {
+                // A radicand field with |D| >= 2^17 whose base up to the
+                // generation bound fits the limit keeps the generic plan,
+                // as a field of generic kind does above: lifting the base
+                // would witness every Hermite row of the larger lattice
+                // (kImaginaryQuadraticFormLiftMaxBits).  The transaction
+                // then runs the generic relation route, certified by the
+                // factor-base honesty check as on x^2 - x + c.
+                if (declined != nullptr) {
+                    *declined = true;
+                }
+                return false;
             } else {
                 plan.working_bound.swap(generation_bound);
             }

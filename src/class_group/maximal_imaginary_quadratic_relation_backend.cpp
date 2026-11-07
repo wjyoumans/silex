@@ -1483,14 +1483,26 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
     // failure the transaction answers with the generic route
     // (compute_class_unit_transaction, F1 a of docs/specs/field-families.md);
     // anywhere else it keeps the generic route.
+    // A radicand field keeps the generic route as well where the `proven`
+    // transaction built the generic plan for it: the form plan declined
+    // because lifting its compact base to the generation bound costs more
+    // than the generic route (kImaginaryQuadraticFormLiftMaxBits).  That is
+    // the only valid plan without the form route that such a transaction
+    // holds for a maximal imaginary quadratic order of quadratic backend
+    // kind; a GRH transaction holds no plan.
     const bool radicand_backend = order.parent()->backend_kind() ==
                                   NumberFieldBackendKind::quadratic;
+    const detail::RelationFactorBasePlan* const plan =
+            class_unit_transaction_context_ != nullptr
+                    ? class_unit_transaction_context_
+                              ->relation_factor_base_plan
+                    : nullptr;
+    if (radicand_backend && plan != nullptr && plan->valid &&
+        !plan->maximal_imaginary_quadratic_form_route &&
+        plan->order.has_same_data(order)) {
+        return SpecializedRelationBackendStatus::unavailable;
+    }
     if (!radicand_backend) {
-        const detail::RelationFactorBasePlan* const plan =
-                class_unit_transaction_context_ != nullptr
-                        ? class_unit_transaction_context_
-                                  ->relation_factor_base_plan
-                        : nullptr;
         if (plan == nullptr || !plan->valid ||
             !plan->maximal_imaginary_quadratic_form_route ||
             !plan->order.has_same_data(order)) {

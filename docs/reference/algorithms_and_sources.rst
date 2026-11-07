@@ -2653,7 +2653,19 @@ for ``x^2 - x + 25000008``, ``D = -100000031``, against milliseconds on the
 generic route with its compact base) or need the structure certificate,
 which is applied to radicand fields only.  So these fields take the form
 route only for small ``|D|`` (``x^2 - x + 251``, ``D = -1003``, takes it;
-``x^2 - x + 1007``, ``D = -4027``, does not).  A proven request
+``x^2 - x + 1007``, ``D = -4027``, does not).  A radicand field
+(``x^2 - d``) in the same position, with ``|D| >= 2^17`` and a base up to
+the generation bound within the limit, declines the form plan as well and
+takes the generic relation-base plan and relation route, certified by the
+factor-base honesty check like the ``x^2 - x + c`` field (basis
+``minkowski_type``): lifting the base costs one witness per Hermite row of
+the larger lattice, about 9 s against 5 to 10 ms for the generic route at
+``D = -100000031``.  Below ``2^17`` the radicand field keeps the lifted
+form route, which is the faster one there (the two routes cross between
+``|D| = 7e4`` and ``1.4e5`` in single busy-machine runs, ``x^2 + d``
+against ``x^2 - x + (d + 1) / 4``).  The bound ``2^17`` is a Silex cost
+parameter with no upstream source; a radicand field whose base up to the
+generation bound exceeds the limit keeps the structure certificate.  A proven request
 on such a field that the form route attempts and does not complete is retried once on
 the generic route (counter ``class_unit.imaginary_quadratic_family_fallback``),
 with the plan, bound and audit fields reset as in the GRH small-field retry;

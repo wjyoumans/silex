@@ -19,7 +19,9 @@
 // presentation.  A form route that fails at run time falls back to the
 // generic route within the request; a plan whose compact base stops short
 // of the generation bound (it would lift the base or need the structure
-// certificate) keeps the generic route.
+// certificate) keeps the generic route, as does a radicand field with
+// |D| >= 2^17 whose base up to the generation bound fits the relation
+// module limit.
 
 #include <silex/class_group.hpp>
 #include <silex/diagnostics.hpp>
@@ -499,6 +501,54 @@ void test_family_compact_base_keeps_generic_route() {
     }
 }
 
+// A radicand field (x^2 + d) with |D| >= 2^17 whose base up to the
+// generation bound fits the relation module limit keeps the generic route
+// like x^2 - x + (d + 1) / 4, the same field: the form plan would lift its
+// base to the generation bound (1825 against 68 for D = -10000019, 5773
+// against 50 for D = -100000031) and take far longer.  The published
+// presentation is the generic one: the same factor base length, invariants
+// and generation basis as the x^2 - x + c field.  Below 2^17 (D = -100003)
+// the radicand field keeps the form route.
+void test_radicand_compact_base_keeps_generic_route() {
+    const slong radicands[] = {10000019, 100000031};  // = 3 mod 4, prime
+    for (const slong d : radicands) {
+        const NumberField radicand_field = field_of({d, 0, -d, true});
+        assert(radicand_field.backend_kind() ==
+               NumberFieldBackendKind::quadratic);
+        const NumberField family_field = field_of({(d + 1) / 4, -1, -d, false});
+        assert(family_field.backend_kind() == NumberFieldBackendKind::generic);
+        ClassUnitResult radicand;
+        compute_proven(radicand, maximal_order_of(radicand_field));
+        ClassUnitResult family;
+        compute_proven(family, maximal_order_of(family_field));
+        assert(radicand.routes.form_setups == 0);
+        assert(family.routes.form_setups == 0);
+        assert(radicand.class_group.factor_base_generation_basis() ==
+               family.class_group.factor_base_generation_basis());
+        assert(radicand.class_group.generator_count() ==
+               family.class_group.generator_count());
+        const slong count = radicand.class_group.invariant_count();
+        assert(count == family.class_group.invariant_count());
+        for (slong i = 0; i < count; ++i) {
+            sflint::Fmpz radicand_invariant;
+            sflint::Fmpz family_invariant;
+            assert(radicand.class_group.invariant(
+                    sflint::FmpzRef(radicand_invariant), i));
+            assert(family.class_group.invariant(
+                    sflint::FmpzRef(family_invariant), i));
+            assert(fmpz_equal(radicand_invariant.raw(),
+                              family_invariant.raw()));
+        }
+    }
+    const NumberField small_field = field_of({100003, 0, -100003, true});
+    ClassUnitResult small;
+    compute_proven(small, maximal_order_of(small_field));
+    ASSERT_ROUTE(small.routes.form_setups > 0);
+    sflint::Fmpz small_class_number;
+    assert(small.class_group.order(sflint::FmpzRef(small_class_number)));
+    assert(fmpz_equal_si(small_class_number.raw(), 39));
+}
+
 }  // namespace
 
 int main() {
@@ -512,6 +562,7 @@ int main() {
     }
     test_radicand_backend_and_structure_certificate();
     test_family_compact_base_keeps_generic_route();
+    test_radicand_compact_base_keeps_generic_route();
     std::printf("quadratic family routes: %zu fields\n",
                 sizeof(kCases) / sizeof(kCases[0]));
     return 0;
