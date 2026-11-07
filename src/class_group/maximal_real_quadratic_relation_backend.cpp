@@ -9,6 +9,7 @@
 #include <flint/fmpq.h>
 #include <flint/fmpq_poly.h>
 #include <flint/fmpz.h>
+#include <flint/nf_elem.h>
 
 #include <utility>
 
@@ -288,26 +289,22 @@ bool indefinite_form_rho_multiplier(Element& out,
     if (!indefinite_form_has_discriminant(context, form)) {
         return false;
     }
-    // psi = (b + sqrt D) / (2a).
-    Element numerator;
-    Element shift;
-    Element scale;
-    flint::Fmpz twice_a;
-    ::fmpz_mul_2exp(twice_a.raw(), form.a.raw(), 1);
-    flint::Fmpq inverse;
-    ::fmpq_set_si(inverse.raw(), 1, 1);
-    ::fmpq_div_fmpz(inverse.raw(), inverse.raw(), twice_a.raw());
-    flint::FmpqPoly polynomial;
-    ::fmpq_poly_set_fmpq(polynomial.raw(), inverse.raw());
-    Element result;
-    if (!numerator.define(context.field) || !shift.define(context.field) ||
-        !scale.define(context.field) || !result.define(context.field) ||
-        !shift.set_fmpz(flint::FmpzConstRef(form.b)) ||
-        !numerator.add(context.sqrt_discriminant, shift) ||
-        !scale.set_fmpq_poly(flint::FmpqPolyConstRef(polynomial.raw())) ||
-        !result.multiply(numerator, scale)) {
+    // psi = (b + sqrt D) / (2a); a != 0 since b^2 - 4ac = D is not a
+    // square.
+    Element result(context.field);
+    if (!result.is_defined() ||
+        !context.sqrt_discriminant.has_parent(context.field)) {
         return false;
     }
+    const nf_struct* field = context.field.raw_flint_field();
+    flint::Fmpz twice_a;
+    ::fmpz_mul_2exp(twice_a.raw(), form.a.raw(), 1);
+    ::nf_elem_add_fmpz(result.raw_flint_element(),
+                       context.sqrt_discriminant.raw_flint_element(),
+                       form.b.raw(), field);
+    ::nf_elem_scalar_div_fmpz(result.raw_flint_element(),
+                              result.raw_flint_element(), twice_a.raw(),
+                              field);
     out = std::move(result);
     return true;
 }
@@ -470,7 +467,7 @@ bool distanced_form_set(DistancedIndefiniteForm& out,
     if (!indefinite_form_has_discriminant(context, form)) {
         return false;
     }
-    FactoredElement multiplier(context.field);
+    Element multiplier(context.field);
     if (!multiplier.is_defined() || !multiplier.one()) {
         return false;
     }
@@ -484,14 +481,16 @@ bool distanced_form_rho(DistancedIndefiniteForm& value,
                         const RealQuadraticFormContext& context) noexcept {
     IndefiniteQuadraticForm next;
     Element psi;
+    Element product(context.field);
     flint::Arb step;
     if (!indefinite_form_rho(next, context, value.form) ||
         !indefinite_form_rho_multiplier(psi, context, value.form) ||
         !indefinite_form_rho_distance(step, context, value.form) ||
-        !value.multiplier.push(psi, 1)) {
+        !product.multiply(value.multiplier, psi)) {
         return false;
     }
     set_form(value.form, next);
+    value.multiplier.swap(product);
     ::arb_add(value.distance.raw(), value.distance.raw(), step.raw(),
               context.precision);
     return true;
@@ -504,7 +503,8 @@ bool distanced_form_reduce(DistancedIndefiniteForm& value,
     }
     DistancedIndefiniteForm work;
     set_form(work.form, value.form);
-    if (!work.multiplier.set(value.multiplier)) {
+    if (!work.multiplier.define(context.field) ||
+        !work.multiplier.set(value.multiplier)) {
         return false;
     }
     ::arb_set(work.distance.raw(), value.distance.raw());
@@ -534,13 +534,11 @@ bool distanced_form_compose(DistancedIndefiniteForm& out,
     ::arb_add(work.distance.raw(), first.distance.raw(),
               second.distance.raw(), context.precision);
     if (!::fmpz_is_one(content.raw())) {
-        Element content_element;
         flint::Arb log_content;
-        if (!content_element.define(context.field) ||
-            !content_element.set_fmpz(flint::FmpzConstRef(content)) ||
-            !work.multiplier.push(content_element, -1)) {
-            return false;
-        }
+        ::nf_elem_scalar_div_fmpz(work.multiplier.raw_flint_element(),
+                                  work.multiplier.raw_flint_element(),
+                                  content.raw(),
+                                  context.field.raw_flint_field());
         ::arb_log_fmpz(log_content.raw(), content.raw(), context.precision);
         ::arb_sub(work.distance.raw(), work.distance.raw(), log_content.raw(),
                   context.precision);

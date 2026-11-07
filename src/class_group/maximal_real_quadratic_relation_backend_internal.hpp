@@ -16,7 +16,6 @@
 // (the distance coordinate log|gamma| of the extended relation lattice).
 
 #include <silex/element.hpp>
-#include <silex/factored_element.hpp>
 #include <silex/flint/arb.hpp>
 #include <silex/flint/fmpz.hpp>
 #include <silex/number_field.hpp>
@@ -134,14 +133,15 @@ bool indefinite_form_compose(IndefiniteQuadraticForm& out,
 // A form f with an exact multiplier mu and its distance: by construction
 // I(f) = mu J for the ideal J the computation started from (a form's own
 // ideal, or a product of such ideals), and distance is a ball containing
-// log|sigma_1(mu)|.  mu keeps every factor exactly: one rho multiplier psi
-// per step and one rational factor d per composition, with exponent -1
-// (the content of [C] Lemma 5.4.5; [C] p. 282: "we must subtract ln(d)").
+// log|sigma_1(mu)|.  mu is the exact product of every factor, kept as one
+// element: one rho multiplier psi per step and one rational factor d per
+// composition, with exponent -1 (the content of [C] Lemma 5.4.5; [C]
+// p. 282: "we must subtract ln(d)").
 // This is the distance of [JW] Proposition 13.13, log|gamma|, not the
 // distance (1/2) log|psi / psi'| of [C] Definition 5.8.1.
 struct DistancedIndefiniteForm {
     IndefiniteQuadraticForm form;
-    FactoredElement multiplier;
+    Element multiplier;
     flint::Arb distance;
 };
 

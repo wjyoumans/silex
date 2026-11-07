@@ -546,7 +546,7 @@ bool check_multipliers_on_field(const silex::NumberField& field,
         silex::Ideal target;
         if (!detail::distanced_form_set(value, context, start) ||
             !detail::distanced_form_reduce(value, context) ||
-            !value.multiplier.evaluate(mu) ||
+            !mu.set(value.multiplier) ||
             !form_ideal(source, order, context, start) ||
             !form_ideal(target, order, context, value.form)) {
             check(false, "distanced reduction", label);
@@ -605,7 +605,7 @@ bool check_multipliers_on_field(const silex::NumberField& field,
         if (!detail::distanced_form_set(left, context, first) ||
             !detail::distanced_form_set(right, context, second) ||
             !detail::distanced_form_compose(result, context, left, right) ||
-            !result.multiplier.evaluate(mu) ||
+            !mu.set(result.multiplier) ||
             !form_ideal(target, order, context, result.form)) {
             check(false, "composition with distance", label);
             continue;
@@ -627,8 +627,8 @@ bool check_multipliers_on_field(const silex::NumberField& field,
         silex::Element right_mu(field);
         silex::Ideal left_ideal;
         silex::Ideal right_ideal;
-        if (!left.multiplier.evaluate(left_mu) ||
-            !right.multiplier.evaluate(right_mu) ||
+        if (!left_mu.set(left.multiplier) ||
+            !right_mu.set(right.multiplier) ||
             !form_ideal(left_ideal, order, context, left.form) ||
             !form_ideal(right_ideal, order, context, right.form)) {
             check(false, "carried composition setup", label);
@@ -643,7 +643,7 @@ bool check_multipliers_on_field(const silex::NumberField& field,
         if (!product.multiply(left_ideal, right_ideal) ||
             !carried.multiply(left_mu, right_mu) ||
             !detail::distanced_form_compose(left, context, left, right) ||
-            !left.multiplier.evaluate(total) ||
+            !total.set(left.multiplier) ||
             !form_ideal(target, order, context, left.form) ||
             !base_inverse.invert(carried) ||
             !composition_multiplier.multiply(base_inverse, total)) {
@@ -666,7 +666,6 @@ bool check_multipliers_on_field(const silex::NumberField& field,
 struct DistancedSnapshot {
     Form form;
     silex::Element multiplier;
-    slong length = 0;
     sflint::Arb distance;
 };
 
@@ -680,20 +679,15 @@ bool take_snapshot(DistancedSnapshot& out,
                    const detail::DistancedIndefiniteForm& value,
                    const silex::NumberField& field) {
     copy_form(out.form, value.form);
-    out.length = value.multiplier.length();
     ::arb_set(out.distance.raw(), value.distance.raw());
     return out.multiplier.define(field) &&
-           value.multiplier.evaluate(out.multiplier);
+           out.multiplier.set(value.multiplier);
 }
 
 bool matches_snapshot(const DistancedSnapshot& snapshot,
-                      const detail::DistancedIndefiniteForm& value,
-                      const silex::NumberField& field) {
-    silex::Element multiplier(field);
+                      const detail::DistancedIndefiniteForm& value) {
     return form_equal(snapshot.form, value.form) &&
-           value.multiplier.length() == snapshot.length &&
-           value.multiplier.evaluate(multiplier) &&
-           multiplier.equal(snapshot.multiplier) &&
+           value.multiplier.equal(snapshot.multiplier) &&
            ::arb_equal(value.distance.raw(), snapshot.distance.raw()) != 0;
 }
 
@@ -784,18 +778,18 @@ void check_failure_contracts() {
         return;
     }
     check(!detail::distanced_form_rho(broken, context) &&
-                  matches_snapshot(broken_snapshot, broken, field),
+                  matches_snapshot(broken_snapshot, broken),
           "distanced rho of a wrong form", label);
     check(!detail::distanced_form_reduce(broken, context) &&
-                  matches_snapshot(broken_snapshot, broken, field),
+                  matches_snapshot(broken_snapshot, broken),
           "distanced reduction of a wrong form", label);
     check(!detail::distanced_form_compose(value, context, other, broken) &&
                   !detail::distanced_form_compose(value, context, broken,
                                                   other) &&
-                  matches_snapshot(snapshot, value, field),
+                  matches_snapshot(snapshot, value),
           "distanced composition with a wrong form", label);
     check(!detail::distanced_form_compose(value, context, value, broken) &&
-                  matches_snapshot(snapshot, value, field),
+                  matches_snapshot(snapshot, value),
           "aliased distanced composition with a wrong form", label);
 
     // rho with `out` aliasing `form`, on a reduced and two unreduced forms;
@@ -983,7 +977,7 @@ void check_principal_cycle(const silex::NumberField& field, slong label) {
     silex::Element unit(field);
     silex::Element inverse(field);
     silex::Element negated(field);
-    if (!value.multiplier.evaluate(product) ||
+    if (!product.set(value.multiplier) ||
         !fundamental_unit_oracle(unit, field, context)) {
         check(false, "fundamental unit", label);
         return;

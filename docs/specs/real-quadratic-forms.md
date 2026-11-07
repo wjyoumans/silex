@@ -210,8 +210,13 @@ and each following rho step contributes its Proposition 5.8.3 multiplier.
 it is cited for the distance, not the multiplier.) The route keeps:
 
 - the **exact** multiplier of every step, as an `Element` of the parent
-  field (a factor of a `FactoredElement`), including the rational factors
-  1/d of compositions;
+  field, including the rational factors 1/d of compositions; a form carries
+  the exact product of its steps' multipliers as one `Element`, so the
+  relation generator gamma of Section 5.2 is that product, read off when
+  the form is smooth (the first implementation kept the factors in a
+  `FactoredElement` and expanded it per relation; the product is the same
+  element and the factor list cost more than the search it served,
+  Section 11.3 (1));
 - the **distance** delta = log|sigma_1(psi)| as an Arb ball, where sigma_1 is
   the real embedding fixed by the parent field's `EmbeddingContext` (the one
   `set_units` uses for the regulator, MR-4).

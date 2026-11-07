@@ -431,7 +431,7 @@ RealQuadraticFormSearchStatus real_quadratic_form_next_relation(
                        state.walk_target_row.raw());
         out.generator = Element(field);
         if (!out.generator.is_defined() ||
-            !state.walk.multiplier.evaluate(out.generator)) {
+            !out.generator.set(state.walk.multiplier)) {
             return RealQuadraticFormSearchStatus::failed;
         }
         if (state.first) {
