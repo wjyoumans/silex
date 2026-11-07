@@ -2,6 +2,7 @@
 
 #include <silex/embedding.hpp>
 #include <silex/flint/acb.hpp>
+#include <silex/flint/fmpq.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 
 #include <flint/arb.h>
@@ -116,69 +117,50 @@ bool real_quadratic_form_context_define(RealQuadraticFormContext& out,
     if (::fmpq_poly_degree(defining) != 2) {
         return false;
     }
-    fmpq_t leading;
-    fmpq_t b0;
-    fmpq_t c0;
-    fmpq_t ratio;
-    fmpq_t scale;
-    fmpq_t constant;
-    fmpq_t linear;
-    ::fmpq_init(leading);
-    ::fmpq_init(b0);
-    ::fmpq_init(c0);
-    ::fmpq_init(ratio);
-    ::fmpq_init(scale);
-    ::fmpq_init(constant);
-    ::fmpq_init(linear);
-    auto clear_rationals = [&]() noexcept {
-        ::fmpq_clear(leading);
-        ::fmpq_clear(b0);
-        ::fmpq_clear(c0);
-        ::fmpq_clear(ratio);
-        ::fmpq_clear(scale);
-        ::fmpq_clear(constant);
-        ::fmpq_clear(linear);
-    };
+    flint::Fmpq leading;
+    flint::Fmpq b0;
+    flint::Fmpq c0;
+    flint::Fmpq ratio;
+    flint::Fmpq scale;
+    flint::Fmpq constant;
+    flint::Fmpq linear;
 
-    ::fmpq_poly_get_coeff_fmpq(leading, defining, 2);
-    ::fmpq_poly_get_coeff_fmpq(b0, defining, 1);
-    ::fmpq_poly_get_coeff_fmpq(c0, defining, 0);
-    ::fmpq_div(b0, b0, leading);
-    ::fmpq_div(c0, c0, leading);
+    ::fmpq_poly_get_coeff_fmpq(leading.raw(), defining, 2);
+    ::fmpq_poly_get_coeff_fmpq(b0.raw(), defining, 1);
+    ::fmpq_poly_get_coeff_fmpq(c0.raw(), defining, 0);
+    ::fmpq_div(b0.raw(), b0.raw(), leading.raw());
+    ::fmpq_div(c0.raw(), c0.raw(), leading.raw());
     // ratio = (b0^2 - 4 c0) / D.
-    ::fmpq_mul(ratio, b0, b0);
-    ::fmpq_mul_ui(constant, c0, 4);
-    ::fmpq_sub(ratio, ratio, constant);
-    ::fmpq_div_fmpz(ratio, ratio, discriminant.raw());
-    if (!fmpq_positive_square_root(scale, ratio)) {
-        clear_rationals();
+    ::fmpq_mul(ratio.raw(), b0.raw(), b0.raw());
+    ::fmpq_mul_ui(constant.raw(), c0.raw(), 4);
+    ::fmpq_sub(ratio.raw(), ratio.raw(), constant.raw());
+    ::fmpq_div_fmpz(ratio.raw(), ratio.raw(), discriminant.raw());
+    if (!fmpq_positive_square_root(scale.raw(), ratio.raw())) {
         return false;
     }
     // Candidate sqrt D = (2 theta + b0) / s.
-    ::fmpq_div(constant, b0, scale);
-    ::fmpq_set_si(linear, 2, 1);
-    ::fmpq_div(linear, linear, scale);
+    ::fmpq_div(constant.raw(), b0.raw(), scale.raw());
+    ::fmpq_set_si(linear.raw(), 2, 1);
+    ::fmpq_div(linear.raw(), linear.raw(), scale.raw());
     Element sqrt_discriminant;
-    bool ok = set_linear_element(sqrt_discriminant, field, constant, linear);
-    int sign = 0;
-    if (ok) {
-        sign = real_embedding_sign(
-                field, sqrt_discriminant,
-                precision > kSqrtDiscriminantSignPrecision
-                        ? precision
-                        : kSqrtDiscriminantSignPrecision);
-        ok = sign != 0;
-    }
-    if (ok && sign < 0) {
-        Element negated;
-        ok = negated.define(field) && negated.negate(sqrt_discriminant);
-        if (ok) {
-            sqrt_discriminant = std::move(negated);
-        }
-    }
-    clear_rationals();
-    if (!ok) {
+    if (!set_linear_element(sqrt_discriminant, field, constant.raw(),
+                            linear.raw())) {
         return false;
+    }
+    const int sign = real_embedding_sign(
+            field, sqrt_discriminant,
+            precision > kSqrtDiscriminantSignPrecision
+                    ? precision
+                    : kSqrtDiscriminantSignPrecision);
+    if (sign == 0) {
+        return false;
+    }
+    if (sign < 0) {
+        Element negated;
+        if (!negated.define(field) || !negated.negate(sqrt_discriminant)) {
+            return false;
+        }
+        sqrt_discriminant = std::move(negated);
     }
 
     // Exact check that the element squares to D.
@@ -312,13 +294,11 @@ bool indefinite_form_rho_multiplier(Element& out,
     Element scale;
     flint::Fmpz twice_a;
     ::fmpz_mul_2exp(twice_a.raw(), form.a.raw(), 1);
-    fmpq_t inverse;
-    ::fmpq_init(inverse);
-    ::fmpq_set_si(inverse, 1, 1);
-    ::fmpq_div_fmpz(inverse, inverse, twice_a.raw());
+    flint::Fmpq inverse;
+    ::fmpq_set_si(inverse.raw(), 1, 1);
+    ::fmpq_div_fmpz(inverse.raw(), inverse.raw(), twice_a.raw());
     flint::FmpqPoly polynomial;
-    ::fmpq_poly_set_fmpq(polynomial.raw(), inverse);
-    ::fmpq_clear(inverse);
+    ::fmpq_poly_set_fmpq(polynomial.raw(), inverse.raw());
     Element result;
     if (!numerator.define(context.field) || !shift.define(context.field) ||
         !scale.define(context.field) || !result.define(context.field) ||
