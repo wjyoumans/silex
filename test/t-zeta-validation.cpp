@@ -1417,11 +1417,17 @@ bool check_grh_transaction_records_reused_coarse_audit(
 
     silex::ClassGroupContext class_group;
     IndexBoundScopeCounts counts;
+    // The relation sets described above are the LLL route's, so the real
+    // quadratic form route is switched off for this run.
+    silex::detail::TestHookAccess::set_real_quadratic_form_route_disabled(
+            true);
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
             disable_initial_pair_test);
     const bool ran = run_grh_transaction_counting_index_bound_scopes(
             class_group, counts, setup);
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            false);
+    silex::detail::TestHookAccess::set_real_quadratic_form_route_disabled(
             false);
     if (!ran) {
         return false;

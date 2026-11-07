@@ -17949,12 +17949,17 @@ int test_grh_validation_skips_deferred_saturation_at_index_one() {
                     silex::diagnostics_module_bit(
                             silex::DiagnosticsModule::class_group),
             deferred_saturation_callback, &events);
+    // The relation set described above is the LLL route's.
+    silex::detail::TestHookAccess::set_real_quadratic_form_route_disabled(
+            true);
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
             true);
     const TransactionRun run = run_transaction(
             quadratic, silex::CertificationMode::grh, 5000, 1000,
             &diagnostics);
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
+            false);
+    silex::detail::TestHookAccess::set_real_quadratic_form_route_disabled(
             false);
     assert(run.ok && run.audit.final_result_published);
     assert(run.audit.class_group_certification ==

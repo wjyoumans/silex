@@ -260,6 +260,12 @@ chooses it (`build_quadratic_subfactor_base`,
 choice follows [PARI] `Buchquad_i`/`real_relations` behavior and is not a
 new heuristic (Q-S3 asks for the exact source lines before implementation).
 
+When the GRH base has fewer than the 2 unramified prime forms the
+sub-factor-base needs (D = 5, 12, 40, 60, 840), the route declines
+(`unavailable`, Q-U3) and the LLL route runs the order from scratch. The base
+is not grown to make the route applicable, although [PARI] would raise its
+bound. This is internal routing with identical published results.
+
 ### 5.2 Relation generation ([C] Algorithm 5.9.2; [JW] Algorithm 13.3, steps 1-3)
 
 1. Rational relations, as in the imaginary backend
