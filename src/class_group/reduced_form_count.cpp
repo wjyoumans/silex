@@ -97,7 +97,8 @@ constexpr ulong kOddExponentSlots = 32;
 // The roots mod p^e for the odd primes p <= a_limit, indexed by the position
 // of p in `primes`; exponent 1 for every prime, exponents >= 2 for the primes
 // with p^2 <= a_limit, which come first in `primes`.  Each pair (p, e) is
-// computed once, by FLINT `n_sqrtmod_primepow`.
+// computed once, by FLINT `n_sqrtmod_primepow`, when first needed; the sieve
+// below needs (p, 1) only for the primes with a multiple in the band.
 struct OddRootCache {
     ulong abs_discriminant = 0;
     std::vector<std::uint32_t> primes;
@@ -184,7 +185,8 @@ bool imaginary_quadratic_fundamental_reduced_form_count(
     // remainder theorem, Cohen, GTM 138, Theorem 1.3.9 and Corollary 1.3.10),
     // built by a sieve over the primes p <= a_limit.  R(p^e) depends only on
     // (p, e), so its roots are computed once per pair and kept for the band
-    // below.  Each R(p^e) is at most 4 (p = 2) or 2 (odd p), and a <= a_limit
+    // below; a prime with no multiple in the band takes R(p) from a Legendre
+    // symbol instead.  Each R(p^e) is at most 4 (p = 2) or 2 (odd p), and a <= a_limit
     // has fewer than 32 distinct prime factors, so the product fits 32 bits.
     std::vector<std::uint32_t> root_count(a_limit + 1, 0);
 
@@ -202,6 +204,12 @@ bool imaginary_quadratic_fundamental_reduced_form_count(
         }
         root_count[a] =
                 static_cast<std::uint32_t>(two_power_roots[exponent].count);
+    }
+
+    // The band is a >= band_start, where 4a^2 >= |D|; below it 4a^2 < |D|.
+    ulong band_start = ::n_sqrt(n) / 2;
+    while (4 * band_start * band_start < n) {
+        ++band_start;
     }
 
     // Odd primes p <= a_limit, found by a sieve of Eratosthenes over the odd
@@ -229,6 +237,17 @@ bool imaginary_quadratic_fundamental_reduced_form_count(
             odd_roots.higher_powers.resize((index + 1) * kOddExponentSlots,
                                            kUnknown);
         }
+        // The band lists roots only mod the prime powers dividing some a in
+        // it.  When no multiple of p lies in the band, R(p) at exponent 1 is
+        // taken without its roots: for odd p the roots of x^2 = D mod p are
+        // 0 alone when p | D, a pair +-s (distinct since p is odd) when D is
+        // a nonzero square mod p, and none otherwise, so R(p) = 1 + (D / p),
+        // with (D / p) the Legendre symbol (Cohen, GTM 138, Section 1.4.2),
+        // which for odd prime p is the Jacobi symbol FLINT
+        // `n_jacobi_unsigned` computes.
+        const bool band_multiple =
+                (band_start + p - 1) / p * p <= a_limit;
+        std::uint32_t first_count = kUnknown;
         for (ulong a = p; a <= a_limit; a += p) {
             if (root_count[a] == 0) {
                 continue;
@@ -239,6 +258,15 @@ bool imaginary_quadratic_fundamental_reduced_form_count(
                 cofactor /= p;
                 ++exponent;
             }
+            if (exponent == 1 && !band_multiple) {
+                if (first_count == kUnknown) {
+                    first_count = static_cast<std::uint32_t>(
+                            1 + ::n_jacobi_unsigned(
+                                        ::n_negmod(n % p, p), p));
+                }
+                root_count[a] *= first_count;
+                continue;
+            }
             std::uint32_t root = 0;
             if (!odd_roots.root(root, index, exponent)) {
                 return false;
@@ -247,12 +275,6 @@ bool imaginary_quadratic_fundamental_reduced_form_count(
         }
     }
     odd_composite = std::vector<std::uint64_t>();
-
-    // The band is a >= band_start, where 4a^2 >= |D|; below it 4a^2 < |D|.
-    ulong band_start = ::n_sqrt(n) / 2;
-    while (4 * band_start * band_start < n) {
-        ++band_start;
-    }
 
     ulong count = 0;
     for (ulong a = 1; a <= a_limit && a < band_start; ++a) {

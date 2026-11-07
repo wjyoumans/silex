@@ -22,7 +22,9 @@ bool imaginary_quadratic_discriminant_is_fundamental(
 //   number of roots of x^2 = D mod m.  R(4a) is the product of R(p^e) over
 //   the prime powers p^e exactly dividing 4a (the Chinese remainder theorem,
 //   Cohen, Theorem 1.3.9 and Corollary 1.3.10), and each R(p^e) is the root
-//   count of FLINT `n_sqrtmod_primepow`;
+//   count of FLINT `n_sqrtmod_primepow`, except that R(p) = 1 + (D / p), a
+//   Legendre symbol (Cohen, Section 1.4.2), for an odd prime p with no
+//   multiple in the band below;
 // - when 4a^2 >= |D|, the roots mod 4a are the Chinese-remainder
 //   combinations of the roots mod the prime powers exactly dividing 4a, kept
 //   from the `n_sqrtmod_primepow` calls above (4a is factored by a sieve over
