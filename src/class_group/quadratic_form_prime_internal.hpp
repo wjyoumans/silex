@@ -101,6 +101,15 @@ bool factor_quadratic_form(
         const std::vector<QuadraticFormPrime>& form_primes,
         flint::FmpzConstRef large_prime_limit) noexcept;
 
+// The signed exponent of the prime above p in the ideal of `form`, whose
+// p-part has valuation `exponent`: `exponent` when form.b modulo 2p is at
+// most p and -exponent otherwise.  Times prime.factor_base_orientation it
+// is positive for the prime at prime.oriented_factor_base_index and
+// negative for its conjugate.  Returns 0 when 2p does not fit a ulong.
+slong oriented_factor_exponent(const flint::Qfb& form,
+                               const QuadraticFormPrime& prime,
+                               slong exponent) noexcept;
+
 // Adds multiplier times the exponent row of the ideal of `form` (the prime
 // above p chosen by form.b modulo 2p) to `row`.
 void add_form_factorization_row(

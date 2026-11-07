@@ -2,8 +2,11 @@
 // reduction and rho (reduction), rho and composition multipliers checked
 // against Ideal arithmetic (multipliers), and the distance once around the
 // principal cycle against the continued-fraction fundamental unit
-// (distance).  The first argument selects the part.
+// (distance), and the relations of the form route's relation search checked
+// exactly against their generators (relations).  The first argument selects
+// the part.
 #include "class_group/maximal_real_quadratic_relation_backend_internal.hpp"
+#include "class_group/maximal_real_quadratic_relation_route_internal.hpp"
 
 #include <silex/class_group.hpp>
 #include <silex/embedding.hpp>
@@ -15,6 +18,7 @@
 #include <silex/ideal.hpp>
 #include <silex/order_element.hpp>
 #include <silex/order_unit.hpp>
+#include <silex/relation.hpp>
 #include <silex/unit.hpp>
 
 #include "test_support.hpp"
@@ -1033,12 +1037,129 @@ int test_distance() {
     return failures == 0 ? 0 : 1;
 }
 
+
+// Test 4 of docs/specs/real-quadratic-forms.md Section 11.1 for one field:
+// every relation of the form route (the rational ones, then random ones
+// through both phases of real_relations) has the exponent row that
+// Relation::set_generator computes from its generator by exact
+// factorization, the route's own check accepts it, and the same generator
+// with one exponent changed is rejected.  `bound` is the norm bound of the
+// factor base.
+void check_form_relations(const silex::NumberField& field, slong bound,
+                          slong label) {
+    silex::Order order(field);
+    if (!maximal_order_of(order, field)) {
+        check(false, "relations: maximal order", label);
+        return;
+    }
+    check(detail::real_quadratic_form_route_eligible(order),
+          "relations: route eligible", label);
+    silex::FactorBase base(order);
+    sflint::Fmpz norm_bound;
+    ::fmpz_set_si(norm_bound.raw(), bound);
+    if (!base.build_prime_ideal_norm_bounded(
+                sflint::FmpzConstRef(norm_bound))) {
+        check(false, "relations: factor base", label);
+        return;
+    }
+    detail::RealQuadraticFormRouteState state;
+    const ulong seed = UWORD(0x5eed) + static_cast<ulong>(label);
+    if (!detail::real_quadratic_form_route_setup(state, order, base, seed,
+                                                 nullptr)) {
+        check(false, "relations: route setup", label);
+        return;
+    }
+    std::vector<detail::RealQuadraticFormRelation> relations;
+    if (!detail::real_quadratic_form_rational_relations(relations, state)) {
+        check(false, "relations: rational relations", label);
+        return;
+    }
+    const slong rational_count = static_cast<slong>(relations.size());
+    // The first phase of real_relations stops after nsubFB + RELSUP
+    // relations, as the route's driver sets it.
+    state.first_phase_limit =
+            static_cast<slong>(state.subfactor_base.size()) + 5;
+    const slong random_target = state.first_phase_limit + 12;
+    slong second_phase = 0;
+    for (slong i = 0; i < random_target; ++i) {
+        detail::RealQuadraticFormRelation relation;
+        const bool first = state.first &&
+                           state.first_phase_found < state.first_phase_limit;
+        if (detail::real_quadratic_form_next_relation(relation, state,
+                                                      100000) !=
+            detail::RealQuadraticFormSearchStatus::found) {
+            check(false, "relations: next relation", label);
+            return;
+        }
+        if (!first) {
+            ++second_phase;
+        }
+        relations.push_back(std::move(relation));
+    }
+    check(rational_count > 0, "relations: rational relations exist", label);
+    check(second_phase > 0, "relations: second phase reached", label);
+
+    const slong length = base.length();
+    for (std::size_t i = 0; i < relations.size(); ++i) {
+        const detail::RealQuadraticFormRelation& relation = relations[i];
+        const slong index = label * 1000 + static_cast<slong>(i);
+        check(sflint::fmpz_mat_nrows(sflint::FmpzMatConstRef(relation.row)) ==
+                              1 &&
+                      sflint::fmpz_mat_ncols(
+                              sflint::FmpzMatConstRef(relation.row)) ==
+                              length,
+              "relations: row shape", index);
+        silex::Relation factored(base);
+        if (!factored.set_generator(relation.generator)) {
+            check(false, "relations: generator factors", index);
+            continue;
+        }
+        check(::fmpz_mat_equal(factored.exponents_ref().raw(),
+                               relation.row.raw()) != 0,
+              "relations: row equals the generator's factorization", index);
+        silex::Relation accepted;
+        check(detail::real_quadratic_form_relation_checked(accepted, base,
+                                                           relation),
+              "relations: route check accepts", index);
+
+        // One exponent changed by one: the generator no longer matches.
+        detail::RealQuadraticFormRelation corrupted;
+        corrupted.row = sflint::FmpzMat(1, length);
+        ::fmpz_mat_set(corrupted.row.raw(), relation.row.raw());
+        const slong column = static_cast<slong>(i) % length;
+        ::fmpz_add_ui(fmpz_mat_entry(corrupted.row.raw(), 0, column),
+                      fmpz_mat_entry(corrupted.row.raw(), 0, column), 1);
+        corrupted.generator = silex::Element(field);
+        if (!corrupted.generator.set(relation.generator)) {
+            check(false, "relations: generator copy", index);
+            continue;
+        }
+        silex::Relation rejected;
+        check(!detail::real_quadratic_form_relation_checked(rejected, base,
+                                                            corrupted),
+              "relations: route check rejects a corrupted row", index);
+    }
+}
+
+int test_relations() {
+    // Section 11.2 rows and the narrow/wide pair D = 12, D = 60.
+    check_form_relations(silex::test::quadratic_field(3), 60, 12);
+    check_form_relations(silex::test::quadratic_field(15), 60, 60);
+    check_form_relations(silex::test::quadratic_field(210), 200, 840);
+    check_form_relations(silex::test::quadratic_field(31333), 400, 31333);
+    check_form_relations(monic_quadratic_field(2, -104002), 600, 416012);
+    check_form_relations(monic_quadratic_field(-1, -25000000), 1500,
+                         100000001);
+    return failures == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc != 2) {
         std::fprintf(stderr,
-                     "usage: %s reduction|multipliers|distance\n", argv[0]);
+                     "usage: %s reduction|multipliers|distance|relations\n",
+                     argv[0]);
         return 2;
     }
     if (std::strcmp(argv[1], "reduction") == 0) {
@@ -1049,6 +1170,9 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(argv[1], "distance") == 0) {
         return test_distance();
+    }
+    if (std::strcmp(argv[1], "relations") == 0) {
+        return test_relations();
     }
     std::fprintf(stderr, "unknown part %s\n", argv[1]);
     return 2;

@@ -1257,6 +1257,10 @@ namespace {
 
 using detail::factor_quadratic_form;
 
+}  // namespace
+
+namespace detail {
+
 slong oriented_factor_exponent(
         const flint::Qfb& form,
         const QuadraticFormPrime& prime,
@@ -1270,10 +1274,6 @@ slong oriented_factor_exponent(
             flint::qfb_b(flint::QfbConstRef(form)).raw(), p << 1);
     return residue > p ? -exponent : exponent;
 }
-
-}  // namespace
-
-namespace detail {
 
 void add_form_factorization_row(
         flint::FmpzMat& row,

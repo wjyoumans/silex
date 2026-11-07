@@ -63,17 +63,60 @@ bool same_wide_form(const detail::IndefiniteQuadraticForm& f,
            ::fmpz_equal(f.b.raw(), g.b.raw()) != 0;
 }
 
-// Adds `exponent` times the column row of the ideal of the prime form of
+// Adds `multiplier` times the exponent row of the ideal I(form) itself to
+// `row`: each factor p^e of |form.a| goes to the column of the prime above
+// p that form.b selects, with exponent e.  (add_form_factorization_row
+// writes the conjugate P' as P^(-1) on a single column per rational prime,
+// as the class-group rows of the imaginary backend and of buch1.c's
+// factorquad do; that row differs from the ideal by a power of (p), and the
+// multipliers of this route generate the ideal itself.)  Returns false when
+// a factor has no column.
+bool add_form_ideal_row(
+        flint::FmpzMat& row,
+        const flint::Qfb& form,
+        const detail::QuadraticFormFactorization& factorization,
+        const std::vector<detail::QuadraticFormPrime>& primes,
+        slong multiplier) noexcept {
+    for (const detail::QuadraticFormFactor& factor : factorization.factors) {
+        const detail::QuadraticFormPrime& prime =
+                primes[static_cast<std::size_t>(factor.form_prime_index)];
+        const slong signed_exponent =
+                detail::oriented_factor_exponent(form, prime,
+                                                 factor.exponent) *
+                prime.factor_base_orientation;
+        if (signed_exponent == 0) {
+            return false;
+        }
+        const slong column = prime.ramified || signed_exponent > 0
+                ? prime.oriented_factor_base_index
+                : prime.conjugate_factor_base_index;
+        if (column < 0) {
+            return false;
+        }
+        const slong change = multiplier * factor.exponent;
+        flint::FmpzRef entry = flint::fmpz_mat_entry(row, 0, column);
+        if (change >= 0) {
+            flint::fmpz_add_ui(entry, flint::FmpzConstRef(entry.raw()),
+                               static_cast<ulong>(change));
+        } else {
+            flint::fmpz_sub_ui(entry, flint::FmpzConstRef(entry.raw()),
+                               static_cast<ulong>(-change));
+        }
+    }
+    return true;
+}
+
+// Adds `exponent` times the exponent row of the ideal of the prime form of
 // form_primes[index] to `row`.
-void add_prime_form_row(flint::FmpzMat& row,
+bool add_prime_form_row(flint::FmpzMat& row,
                         const std::vector<detail::QuadraticFormPrime>& primes,
                         slong index,
                         slong exponent) noexcept {
     detail::QuadraticFormFactorization factorization;
     factorization.factors.push_back({index, 1});
-    detail::add_form_factorization_row(
-            row, primes[static_cast<std::size_t>(index)].form, factorization,
-            primes, exponent);
+    return add_form_ideal_row(row,
+                              primes[static_cast<std::size_t>(index)].form,
+                              factorization, primes, exponent);
 }
 
 // Starts a walk at a random product of sub-factor-base powers (random_form,
@@ -105,8 +148,10 @@ bool start_walk(detail::RealQuadraticFormRouteState& state) noexcept {
                                power)) {
                 return false;
             }
-            add_prime_form_row(state.walk_target_row, state.form_primes,
-                               state.subfactor_base[i], exponent);
+            if (!add_prime_form_row(state.walk_target_row, state.form_primes,
+                                    state.subfactor_base[i], exponent)) {
+                return false;
+            }
         }
     }
     if (!state.first) {
@@ -116,8 +161,10 @@ bool start_walk(detail::RealQuadraticFormRouteState& state) noexcept {
                             state.current)])) {
             return false;
         }
-        add_prime_form_row(state.walk_target_row, state.form_primes,
-                           state.current, 1);
+        if (!add_prime_form_row(state.walk_target_row, state.form_primes,
+                                state.current, 1)) {
+            return false;
+        }
     }
     flint::fmpz_set(flint::FmpzRef(state.walk_start.a),
                     flint::FmpzConstRef(state.walk.form.a));
@@ -376,8 +423,10 @@ RealQuadraticFormSearchStatus real_quadratic_form_next_relation(
         // I(walk.form) = mu J: (mu) = I(walk.form) J^(-1) (real_relations:
         // col = fact(form1) - ex, and col[current]-- in the second phase).
         out.row = flint::FmpzMat(1, state.factor_base_length);
-        add_form_factorization_row(out.row, qfb_form, factorization,
-                                   state.form_primes, 1);
+        if (!add_form_ideal_row(out.row, qfb_form, factorization,
+                                state.form_primes, 1)) {
+            return RealQuadraticFormSearchStatus::failed;
+        }
         ::fmpz_mat_sub(out.row.raw(), out.row.raw(),
                        state.walk_target_row.raw());
         out.generator = Element(field);
