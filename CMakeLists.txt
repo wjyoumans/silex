@@ -221,6 +221,7 @@ add_library(silex
     src/class_group/relation_production.cpp
     src/class_group/maximal_imaginary_quadratic_relation_backend.cpp
     src/class_group/maximal_real_quadratic_relation_backend.cpp
+    src/class_group/maximal_real_quadratic_relation_route.cpp
     src/class_group/quadratic_form_reduction.cpp
     src/class_group/reduced_form_count.cpp
     src/class_group/native_relation_search.cpp

@@ -333,7 +333,14 @@ bool select_policy(
         policy.factor_base_bound =
                 NativeFactorBaseBoundStrategy::grh;
         policy.factor_base = NativeFactorBaseStrategy::norm_bounded;
-        policy.relations = NativeRelationStrategy::lll;
+        // A maximal real quadratic order takes the binary-form relation
+        // search (docs/specs/real-quadratic-forms.md Section 8); the units
+        // and the continuation stay as on the LLL route.
+        policy.relations =
+                options.max_candidates > 0 && options.max_relations > 0 &&
+                        real_quadratic_form_route_eligible(order)
+                ? NativeRelationStrategy::real_quadratic_forms
+                : NativeRelationStrategy::lll;
         policy.units = policy.unit_rank == 0
                 ? NativeUnitStrategy::rank_zero
                 : NativeUnitStrategy::class_relation;

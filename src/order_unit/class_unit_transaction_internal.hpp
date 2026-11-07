@@ -58,6 +58,10 @@ enum class NativeRelationStrategy : unsigned char {
     relation_completion_prepass = 3,
     relation_completion_table = 4,
     lll = 5,
+    // grh real quadratic maximal orders: the binary-form relation search of
+    // docs/specs/real-quadratic-forms.md inside the LLL route's class/unit
+    // loop (compute_with_relation_class_group_), with its units.
+    real_quadratic_forms = 6,
 };
 
 enum class NativeUnitStrategy : unsigned char {
@@ -323,8 +327,10 @@ inline bool uses_class_unit_kernel(
         const ClassUnitTransactionContext* context) noexcept {
     return context != nullptr &&
            context->audit.policy.selected &&
-           context->audit.policy.relations ==
-                   NativeRelationStrategy::lll;
+           (context->audit.policy.relations ==
+                    NativeRelationStrategy::lll ||
+            context->audit.policy.relations ==
+                    NativeRelationStrategy::real_quadratic_forms);
 }
 
 // The base kept in `context` by grh_factor_base_bound when it can stand in

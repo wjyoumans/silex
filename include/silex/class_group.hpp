@@ -595,6 +595,17 @@ private:
             const Order& order,
             flint::FmpzConstRef factor_base_bound,
             const detail::ClassGroupRelationOptions& options) noexcept;
+    SpecializedRelationBackendStatus
+    compute_tentative_real_quadratic_form_candidate_(
+            const Order& order,
+            flint::FmpzConstRef factor_base_bound,
+            const detail::ClassGroupRelationOptions& options) noexcept;
+    bool extend_real_quadratic_form_relations_(
+            const Order& order,
+            const detail::ClassGroupRelationOptions& options) noexcept;
+    SpecializedRelationBackendStatus run_real_quadratic_form_relations_(
+            const detail::ClassGroupRelationOptions& options,
+            bool initial) noexcept;
     bool build_relation_factor_base_(flint::FmpzConstRef bound) noexcept;
     bool build_search_factor_base_(
             flint::FmpzConstRef bound,

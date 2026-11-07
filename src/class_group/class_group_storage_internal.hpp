@@ -15,6 +15,7 @@
 #include "cyclotomic_galois_images_internal.hpp"
 #include "relation_candidate_split_prime_memo_internal.hpp"
 #include "relation_completion_scheduler_internal.hpp"
+#include "maximal_real_quadratic_relation_route_internal.hpp"
 #include "relation_search_budget_internal.hpp"
 #include "../factor_base/generation_different_route_internal.hpp"
 #include "../ideal/two_generator_internal.hpp"
@@ -615,6 +616,10 @@ struct ClassGroupContextStorage {
     // another reason).  Written by run_lll_relation_route_ and the
     // tentative-candidate and extension calls around it; read only to name
     // the failure of a class/unit transaction.
+    // The search state of the real quadratic form route
+    // (compute_tentative_real_quadratic_form_candidate_), kept for its
+    // extension slices; null on every other route.
+    std::unique_ptr<RealQuadraticFormRouteState> real_quadratic_form_route;
     RelationSearchBudgetCap lll_route_budget_cap =
             RelationSearchBudgetCap::none;
     ReducedIdealLatticeCache native_post_finite_reduced_lattices;

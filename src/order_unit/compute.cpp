@@ -5202,8 +5202,40 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
         SILEX_PROFILE_SCOPE(
                 active_diagnostics, DiagnosticsModule::unit_group,
                 "unit_group.compute_with_relation_class_group.tentative_candidate");
-        tentative_ok = candidate_class_group.compute_tentative_candidate_(
-                order, factor_base_bound, local_options);
+        detail::ClassUnitTransactionContext* const run_context =
+                candidate_class_group.class_unit_transaction_context_;
+        ClassGroupContext::SpecializedRelationBackendStatus form_status =
+                ClassGroupContext::SpecializedRelationBackendStatus::
+                        unavailable;
+        if (run_context != nullptr &&
+            run_context->audit.policy.relations ==
+                    detail::NativeRelationStrategy::real_quadratic_forms) {
+            form_status = candidate_class_group
+                                  .compute_tentative_real_quadratic_form_candidate_(
+                                          order, factor_base_bound,
+                                          local_options);
+            // A route that cannot run on this order declines, and today's
+            // LLL route runs it from scratch (decision Q-U3 a of
+            // docs/specs/real-quadratic-forms.md Section 12.1).
+            if (form_status == ClassGroupContext::
+                                       SpecializedRelationBackendStatus::
+                                               unavailable) {
+                SILEX_PROFILE_EVENT(
+                        active_diagnostics, DiagnosticsModule::unit_group,
+                        "unit_group.real_quadratic_forms_declined");
+                run_context->audit.policy.relations =
+                        detail::NativeRelationStrategy::lll;
+            }
+        }
+        tentative_ok =
+                form_status == ClassGroupContext::
+                                       SpecializedRelationBackendStatus::
+                                               succeeded ||
+                (form_status == ClassGroupContext::
+                                        SpecializedRelationBackendStatus::
+                                                unavailable &&
+                 candidate_class_group.compute_tentative_candidate_(
+                         order, factor_base_bound, local_options));
     }
     if (!tentative_ok) {
         record_relation_search_budget_cap();
@@ -5870,6 +5902,16 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
             extend_ok = detail::ComputeTestSeams::
                                 take_continuation_appends_nothing()
                     ? true
+                    : candidate_class_group.class_unit_transaction_context_ !=
+                                      nullptr &&
+                              candidate_class_group
+                                              .class_unit_transaction_context_
+                                              ->audit.policy.relations ==
+                                      detail::NativeRelationStrategy::
+                                              real_quadratic_forms
+                    ? candidate_class_group
+                              .extend_real_quadratic_form_relations_(
+                                      order, extend_options)
                     : candidate_class_group.extend_tentative_relations_(
                               order, factor_base_bound, extend_options);
         }
@@ -6080,7 +6122,9 @@ bool OrderUnitGroup::compute_with_class_group(
         return detail::ClassGroupCertificationAccess::publish_grh_labels(
                 class_group, *this, active_diagnostics);
     }
-    if (policy->relations == detail::NativeRelationStrategy::lll) {
+    if (policy->relations == detail::NativeRelationStrategy::lll ||
+        policy->relations ==
+                detail::NativeRelationStrategy::real_quadratic_forms) {
         return compute_with_relation_class_group_(
                 class_group, order, factor_base_bound, options, precision,
                 rank, active_diagnostics);
