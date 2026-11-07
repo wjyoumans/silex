@@ -295,7 +295,11 @@ class ZetaBfTestEntry {
 // otherwise.  `accept_grh_residue`, for a caller serving a `grh` request,
 // skips the quadratic L(1, chi) route and takes the Belabas-Friedman residue
 // in every degree above one (`unconditional` is then false); the default
-// keeps the unconditional route first.
+// keeps the unconditional route first.  `quadratic_afe_precision`, when
+// positive, is the FLINT precision at which the quadratic route evaluates
+// L(1, chi_D) in place of quadratic_residue_afe_precision(precision), and
+// the route is then taken alone: false, with no Belabas-Friedman fallback,
+// when it does not apply or its evaluation fails.  Zero keeps the default.
 bool zeta_class_regulator_product_with_diagnostics(
         flint::ArbRef out,
         const Order& order,
@@ -305,7 +309,13 @@ bool zeta_class_regulator_product_with_diagnostics(
         ZetaBfResidueDegreeCache* residue_degree_cache = nullptr,
         bool* unconditional = nullptr,
         ZetaBfRouteAudit* bf_audit = nullptr,
-        bool accept_grh_residue = false) noexcept;
+        bool accept_grh_residue = false,
+        slong quadratic_afe_precision = 0) noexcept;
+
+// The FLINT precision, max(precision + 64, 128), at which the quadratic
+// L(1, chi_D) route of the zeta residue and of the class-regulator product
+// evaluates L(1, chi_D) for a request at `precision`.
+slong quadratic_residue_afe_precision(slong precision) noexcept;
 
 // True when `zeta_class_regulator_product` has an unconditional route for
 // `order`: degree one, or the quadratic L(1, chi) route preconditions.  The

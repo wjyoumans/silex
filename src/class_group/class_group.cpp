@@ -314,6 +314,140 @@ bool imaginary_quadratic_class_number(flint::FmpzRef out,
 
 namespace {
 
+// Accuracy of the first step of the real quadratic hR ladder below: the
+// FLINT precision, in bits, at which that step evaluates L(1, chi_D).  The
+// rule is the one of the analytic class number ladder above (rule A2):
+// size the accuracy for the test that consumes the ball, then fall back to
+// the default precision and to twice it (decision 2026-11-06).  The only
+// consumer of the real quadratic hR on the `proven` path is the index-one
+// test, detail::class_regulator_index_is_one_from_candidate_product
+// (src/order_unit/order_unit.cpp), which proves index one when the quotient
+// candidate hR / analytic hR contains 1 and its upper endpoint is below 2,
+// so it needs a relative radius well below 1/2, not 2^-precision.  At p
+// bits, FLINT's precision mapping (quadratic_l1_afe in src/zeta/zeta.cpp)
+// takes the tolerances 2^(mmax - 1.001 p - 2 bitlen(q)), with mmax below 1
+// for real characters, and per-sum precisions of at least that, and rounds
+// the value to p bits.  Since L(1, chi_D) = 2 h R / sqrt(D) with h >= 1 and
+// R >= 0.2052 (Friedman 1989, Theorem B; see
+// regulator_lower_bound_friedman_minimum in src/unit/unit.cpp), the
+// tolerances lie below 2^-p L(1, chi_D), and the relative radius of the
+// ball for hR is a small multiple of 2^-p.  p = 16 leaves the quotient ball
+// for index one about 2^-14 wide around 1.  This is a cost parameter only:
+// the ball is a rigorous enclosure at any precision (the tail bound is
+// FLINT's), index one is taken only when the ball decides it, and any
+// failure of the first step moves on to the default precision.
+constexpr slong kRealQuadraticIndexTestAfePrecision = 16;
+
+// True when the index-one test of
+// class_regulator_index_is_one_from_candidate_product is undecided for
+// these balls: the quotient contains 1 but its upper endpoint is not below
+// 2, so a narrower analytic ball could still decide it.  A quotient that
+// excludes 1 fails that test at any width of the analytic ball.
+bool index_one_quotient_undecided(flint::ArbConstRef candidate_hR,
+                                  flint::ArbConstRef analytic_hR,
+                                  slong precision) noexcept {
+    flint::Arb quotient;
+    ::arb_div(quotient.raw(), candidate_hR.raw(), analytic_hR.raw(),
+              precision);
+    if (!flint::arb_contains_si(quotient, 1)) {
+        return false;
+    }
+    flint::Arf upper;
+    flint::arb_get_ubound_arf(upper, quotient, precision);
+    return !flint::arf_is_finite(upper) ||
+           flint::arf_cmp_ui(upper, UWORD(2)) >= 0;
+}
+
+}  // namespace
+
+namespace detail {
+
+bool real_quadratic_class_regulator_product_for_index_test(
+        flint::ArbRef out,
+        const Order& order,
+        const flint::Arb* candidate_hR,
+        slong precision,
+        const DiagnosticsContext* diagnostics,
+        RealQuadraticIndexTestAudit* audit) noexcept {
+    if (audit != nullptr) {
+        audit->step = -1;
+    }
+    if (precision <= 0) {
+        return false;
+    }
+
+    flint::Fmpz discriminant;
+    const bool ladder =
+            candidate_hR != nullptr &&
+            flint::arb_is_finite(*candidate_hR) &&
+            flint::arb_is_positive(*candidate_hR) && order.degree() == 2 &&
+            order.discriminant(flint::FmpzRef(discriminant)) &&
+            flint::fmpz_sgn(flint::FmpzConstRef(discriminant)) > 0;
+
+    // Step 0: L(1, chi_D) at the precision sized for the index-one test.
+    if (ladder) {
+        const slong first_precision =
+                audit != nullptr && audit->override_first_afe_precision
+                        ? audit->first_afe_precision
+                        : kRealQuadraticIndexTestAfePrecision;
+        flint::Arb value;
+        bool unconditional = false;
+        if (first_precision > 0 &&
+            zeta_class_regulator_product_with_diagnostics(
+                    flint::ArbRef(value), order, precision, diagnostics,
+                    nullptr, nullptr, &unconditional, nullptr, false,
+                    first_precision) &&
+            unconditional &&
+            class_regulator_index_is_one_from_candidate_product(
+                    flint::ArbConstRef(*candidate_hR),
+                    flint::ArbConstRef(value), precision, diagnostics)) {
+            flint::arb_set(out, flint::ArbConstRef(value));
+            if (audit != nullptr) {
+                audit->step = 0;
+            }
+            return true;
+        }
+    }
+
+    // Step 1: the default precision, the evaluation made before the ladder.
+    flint::Arb value;
+    bool unconditional = false;
+    if (!zeta_class_regulator_product_with_diagnostics(
+                flint::ArbRef(value), order, precision, diagnostics,
+                nullptr, nullptr, &unconditional) ||
+        !unconditional) {
+        return false;
+    }
+    int step = 1;
+
+    // Step 2: twice the default precision, only while the test is
+    // undecided.  If that evaluation fails, the step 1 ball is kept.
+    if (ladder && index_one_quotient_undecided(
+                          flint::ArbConstRef(*candidate_hR),
+                          flint::ArbConstRef(value), precision)) {
+        flint::Arb doubled;
+        bool doubled_unconditional = false;
+        if (zeta_class_regulator_product_with_diagnostics(
+                    flint::ArbRef(doubled), order, precision, diagnostics,
+                    nullptr, nullptr, &doubled_unconditional, nullptr, false,
+                    2 * quadratic_residue_afe_precision(precision)) &&
+            doubled_unconditional) {
+            ::arb_swap(value.raw(), doubled.raw());
+            step = 2;
+        }
+    }
+
+    flint::arb_set(out, flint::ArbConstRef(value));
+    if (audit != nullptr) {
+        audit->step = step;
+    }
+    return true;
+}
+
+}  // namespace detail
+
+namespace {
+
 constexpr ulong kRowModuleModRankPrime = UWORD(27449);
 constexpr slong kAnalyticProofAuxPrimeBound = 31;
 constexpr slong kCompactMaxPrecision = WORD(1) << 18;
@@ -14758,12 +14892,19 @@ bool ClassGroupContext::try_certify_with_units(
     // is not evaluated here.
     (void) zeta_bf_max_cutoff;
     if (detail::zeta_unconditional_route_available(parent_)) {
+        // A real quadratic hR is evaluated at the accuracy the index-one
+        // test needs, falling back to the default precision
+        // (detail::real_quadratic_class_regulator_product_for_index_test);
+        // every other order, or a missing candidate hR, takes the default
+        // precision alone.
+        flint::Arb candidate_hR;
+        const bool have_candidate = units.class_regulator_product(
+                flint::ArbRef(candidate_hR), *this, precision);
         flint::Arb analytic_hR;
-        bool hr_unconditional = false;
-        if (detail::zeta_class_regulator_product_with_diagnostics(
-                    flint::ArbRef(analytic_hR), parent_, precision,
-                    diagnostics_, nullptr, nullptr, &hr_unconditional) &&
-            hr_unconditional) {
+        if (detail::real_quadratic_class_regulator_product_for_index_test(
+                    flint::ArbRef(analytic_hR), parent_,
+                    have_candidate ? &candidate_hR : nullptr, precision,
+                    diagnostics_)) {
             if (try_certify_analytic_class_regulator_(
                         units, flint::ArbConstRef(analytic_hR), precision,
                         true)) {

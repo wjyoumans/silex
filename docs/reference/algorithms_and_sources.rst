@@ -2719,6 +2719,38 @@ from scratch.  The analytic imaginary-quadratic class number above also
 evaluates the same sums with a tolerance sized for ``h(D)`` instead of
 FLINT's precision mapping (first step of its ladder).
 
+A ``proven`` class/unit computation of a real quadratic field uses this
+``hR`` only in the index-one test: the quotient of the candidate ``hR`` by
+the analytic ``hR`` must contain 1 and have its upper endpoint below 2.
+That needs a relative radius well below 1/2, not the ``2^-(prec + 64)``
+of the default evaluation, so the analytic ``hR`` for that test follows
+the rule of the imaginary-quadratic ladder above: the accuracy is sized for
+the test that consumes the ball, with a fallback that keeps every success
+of the default.  It is computed in up to three steps:
+
+#. ``L(1, chi_D)`` by FLINT's precision mapping at 16 bits; this ball is
+   used when the index-one test passes on it;
+#. the default evaluation, FLINT's mapping at ``max(prec + 64, 128)``
+   bits, which is the evaluation made before the ladder;
+#. the same at twice that precision, only while the test is undecided at
+   the second step (the quotient contains 1 but its upper endpoint is not
+   below 2).
+
+Any failure of the first step moves on to the second, so the test
+succeeds wherever the default evaluation alone succeeds.  At ``p`` bits
+FLINT's mapping takes the tolerances ``2^(mmax - 1.001 p - 2 bits(q))``,
+with ``mmax`` below 1 for a real character, and rounds the value to ``p``
+bits.  Since ``L(1, chi_D) = 2 h R / sqrt(D)`` with ``h >= 1`` and
+``R >= 0.2052`` (Friedman 1989, Theorem B), the tolerances lie below
+``2^-p L(1, chi_D)`` and the relative radius of ``hR`` is a small multiple
+of ``2^-p``, so at 16 bits the quotient ball for index one is about
+``2^-14`` wide.  The tail bound and per-term precisions are FLINT's, so
+every step gives a rigorous enclosure; the 16 bits are a cost parameter
+only, adopted as an approved change of the precision rule, as for the
+imaginary-quadratic ladder.  Other callers of the residue
+(``zeta_residue``, ``zeta_log_residue``, ``zeta_class_regulator_product``
+and the analytic finish) keep the default evaluation.
+
 The stepping is Silex's own evaluator and uses no FLINT code.  Its closest
 upstream analogue is in the same FLINT file: the term loop there has a
 disabled branch that would continue each incomplete gamma value from the

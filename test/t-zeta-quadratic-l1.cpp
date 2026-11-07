@@ -1,4 +1,5 @@
 #include "class_group/class_group_internal.hpp"
+#include "order_unit/order_unit_internal.hpp"
 #include "test_hook_access.hpp"
 #include "zeta/zeta_internal.hpp"
 
@@ -425,6 +426,225 @@ silex::Order quadratic_maximal_order(silex::NumberField& field,
     assert(sflint::fmpz_equal(sflint::FmpzConstRef(discriminant),
                               sflint::FmpzConstRef(want)));
     return order;
+}
+
+// h R for a real quadratic field with fundamental unit
+// (a + b sqrt(r)) / c, at 256 bits.
+void real_quadratic_hR(sflint::Arb& out, ulong h, ulong a, ulong b, ulong r,
+                       ulong c) {
+    sflint::Arb t;
+    sflint::arb_sqrt_ui(t, r, 256);
+    sflint::arb_mul_ui(t, t, b, 256);
+    sflint::arb_add_ui(t, t, a, 256);
+    sflint::arb_div_ui(t, t, c, 256);
+    sflint::arb_log(out, t, 256);
+    sflint::arb_mul_ui(out, out, h, 256);
+}
+
+// A quotient ball containing 1, with upper endpoint 2 - 2^-20 (sign -1) or
+// 2 + 2^-20 (sign +1), times `hR`: in units of 2^-22, the radius is
+// 2^21 + 1 or 2^21 + 4 and the midpoint the upper endpoint minus that, so
+// the lower endpoint is below 1.
+void candidate_near_two(sflint::Arb& out, const sflint::Arb& hR, int sign) {
+    const slong radius = (WORD(1) << 21) + (sign < 0 ? 1 : 4);
+    const slong upper = (WORD(1) << 23) + (sign < 0 ? -4 : 4);
+    sflint::Arb q;
+    sflint::arb_set_si(q, upper - radius);
+    sflint::arb_mul_2exp_si(q, q, -22);
+    sflint::Arf r;
+    ::arf_set_si(r.raw(), radius);
+    ::arf_mul_2exp_si(r.raw(), r.raw(), -22);
+    ::arb_add_error_arf(q.raw(), r.raw());
+    assert(sflint::arb_contains_si(q, 1));
+    sflint::arb_mul(out, q, hR, 256);
+}
+
+bool index_one(const sflint::Arb& candidate, const sflint::Arb& analytic) {
+    return silex::detail::class_regulator_index_is_one_from_candidate_product(
+            sflint::ArbConstRef(candidate), sflint::ArbConstRef(analytic),
+            128, nullptr);
+}
+
+// The analytic hR ladder of the real quadratic index-one test
+// (real_quadratic_class_regulator_product_for_index_test): L(1, chi_D) at
+// the 16 bits sized for the test, then at the default precision and at
+// twice it.  Fields of small D, where L(1, chi_D) is largest relative to
+// the number of terms and the per-sum precisions sit at their floor of 32
+// bits, and a field with D about 1e11: the first step decides index one
+// against the true h R, with a relative radius below 2^-12, and its ball
+// overlaps the default one.  A first step forced to 1 bit, which does not
+// decide, falls back to the default precision.  Near quotient 2: a
+// candidate ball whose quotient by h R reaches 2 - 2^-20 is undecided at 16
+// bits and decided at the default precision, which is returned; one
+// reaching 2 + 2^-20 stays undecided and takes the doubled step; and twice
+// h R, which excludes 1, stops at the default precision.  The units are
+// standard (h and the fundamental unit of each field are classical; for
+// D = 100000000057 they are those of check_large_real_discriminant).
+void check_real_quadratic_index_test_ladder() {
+    struct Case {
+        const char* radicand;
+        const char* discriminant;
+        ulong h;
+        ulong a;
+        ulong b;
+        ulong c;
+    };
+    const Case cases[] = {
+            {"5", "5", 1, 1, 1, 2},       {"2", "8", 1, 1, 1, 1},
+            {"3", "12", 1, 2, 1, 1},      {"13", "13", 1, 3, 1, 2},
+            {"10", "40", 2, 3, 1, 1},     {"15", "60", 2, 4, 1, 1},
+            {"34", "136", 2, 35, 6, 1},   {"229", "229", 3, 15, 1, 2},
+            {"79", "316", 3, 80, 9, 1},
+    };
+    for (const Case& c : cases) {
+        silex::NumberField field;
+        const silex::Order order =
+                quadratic_maximal_order(field, c.radicand, c.discriminant);
+        sflint::Arb hR;
+        const ulong r = std::strtoul(c.radicand, nullptr, 10);
+        real_quadratic_hR(hR, c.h, c.a, c.b, r, c.c);
+
+        // The default precision: the evaluation made before the ladder.
+        sflint::Arb standard;
+        bool unconditional = false;
+        assert(silex::detail::zeta_class_regulator_product_with_diagnostics(
+                sflint::ArbRef(standard), order, 128, nullptr, nullptr,
+                nullptr, &unconditional));
+        assert(unconditional);
+        assert(radius_lt_2exp_si(standard, -100));
+        assert(index_one(hR, standard));
+
+        silex::detail::RealQuadraticIndexTestAudit audit;
+        sflint::Arb value;
+        assert(silex::detail::
+                       real_quadratic_class_regulator_product_for_index_test(
+                               sflint::ArbRef(value), order, &hR, 128,
+                               nullptr, &audit));
+        assert(audit.step == 0);
+        assert(::arb_overlaps(value.raw(), standard.raw()) != 0);
+        sflint::Arb relative;
+        sflint::arb_get_rad_arb(relative, value);
+        sflint::arb_div(relative, relative, hR, 128);
+        {
+            sflint::Arb bound;
+            sflint::arb_one(bound);
+            sflint::arb_mul_2exp_si(bound, bound, -12);
+            assert(sflint::arb_lt(relative, bound));
+        }
+        assert(index_one(hR, value));
+
+        // The ball of the first step, at the 16 bits sized for the test.
+        sflint::Arb sized;
+        assert(silex::detail::zeta_class_regulator_product_with_diagnostics(
+                sflint::ArbRef(sized), order, 128, nullptr, nullptr,
+                nullptr, &unconditional, nullptr, false, 16));
+        assert(unconditional);
+        assert(::arb_equal(sized.raw(), value.raw()) != 0);
+
+        // A first step at 1 bit does not decide (its evaluation fails or its
+        // ball is too wide); the ladder falls back to the default precision.
+        sflint::Arb coarse;
+        assert(!(silex::detail::zeta_class_regulator_product_with_diagnostics(
+                         sflint::ArbRef(coarse), order, 128, nullptr,
+                         nullptr, nullptr, &unconditional, nullptr, false,
+                         1) &&
+                 unconditional && index_one(hR, coarse)));
+        silex::detail::RealQuadraticIndexTestAudit forced;
+        forced.override_first_afe_precision = true;
+        forced.first_afe_precision = 1;
+        assert(silex::detail::
+                       real_quadratic_class_regulator_product_for_index_test(
+                               sflint::ArbRef(value), order, &hR, 128,
+                               nullptr, &forced));
+        assert(forced.step == 1);
+        assert(::arb_equal(value.raw(), standard.raw()) != 0);
+        assert(index_one(hR, value));
+
+        // Near quotient 2, decided only at the default precision.
+        sflint::Arb candidate;
+        candidate_near_two(candidate, hR, -1);
+        assert(!index_one(candidate, sized));
+        assert(index_one(candidate, standard));
+        silex::detail::RealQuadraticIndexTestAudit near_two;
+        assert(silex::detail::
+                       real_quadratic_class_regulator_product_for_index_test(
+                               sflint::ArbRef(value), order, &candidate, 128,
+                               nullptr, &near_two));
+        assert(near_two.step == 1);
+        assert(index_one(candidate, value));
+
+        // Undecided at the default precision: the doubled step is taken.
+        candidate_near_two(candidate, hR, 1);
+        assert(!index_one(candidate, standard));
+        silex::detail::RealQuadraticIndexTestAudit undecided;
+        assert(silex::detail::
+                       real_quadratic_class_regulator_product_for_index_test(
+                               sflint::ArbRef(value), order, &candidate, 128,
+                               nullptr, &undecided));
+        assert(undecided.step == 2);
+        assert(::arb_overlaps(value.raw(), standard.raw()) != 0);
+        assert(!index_one(candidate, value));
+
+        // Index two excludes 1 at every precision: decided at the default.
+        sflint::arb_mul_ui(candidate, hR, 2, 256);
+        silex::detail::RealQuadraticIndexTestAudit index_two;
+        assert(silex::detail::
+                       real_quadratic_class_regulator_product_for_index_test(
+                               sflint::ArbRef(value), order, &candidate, 128,
+                               nullptr, &index_two));
+        assert(index_two.step == 1);
+        assert(!index_one(candidate, value));
+
+        // No candidate: the default precision alone.
+        silex::detail::RealQuadraticIndexTestAudit no_candidate;
+        assert(silex::detail::
+                       real_quadratic_class_regulator_product_for_index_test(
+                               sflint::ArbRef(value), order, nullptr, 128,
+                               nullptr, &no_candidate));
+        assert(no_candidate.step == 1);
+        assert(::arb_equal(value.raw(), standard.raw()) != 0);
+    }
+
+    // An imaginary quadratic order takes the default precision alone.
+    {
+        silex::NumberField field;
+        const silex::Order order = quadratic_maximal_order(field, "-5", "-20");
+        sflint::Arb candidate;
+        sflint::arb_set_ui(candidate, 2);
+        silex::detail::RealQuadraticIndexTestAudit audit;
+        sflint::Arb value;
+        assert(silex::detail::
+                       real_quadratic_class_regulator_product_for_index_test(
+                               sflint::ArbRef(value), order, &candidate, 128,
+                               nullptr, &audit));
+        assert(audit.step == 1);
+    }
+}
+
+// The first step of the ladder above at D = 100000000057 (h = 1,
+// R = 468981.557709373150346..., see main), where L(1, chi_D) is about
+// 2^-14: it decides index one with a relative radius below 2^-12.
+void check_real_quadratic_index_test_large() {
+    silex::NumberField field;
+    const silex::Order order =
+            quadratic_maximal_order(field, "100000000057", "100000000057");
+    sflint::Arb hR;
+    assert(::arb_set_str(hR.raw(), "468981.557709373150346155393 +/- 1e-21",
+                         128) == 0);
+    silex::detail::RealQuadraticIndexTestAudit audit;
+    sflint::Arb value;
+    assert(silex::detail::real_quadratic_class_regulator_product_for_index_test(
+            sflint::ArbRef(value), order, &hR, 128, nullptr, &audit));
+    assert(audit.step == 0);
+    assert(::arb_overlaps(value.raw(), hR.raw()) != 0);
+    sflint::Arb relative;
+    sflint::Arb bound;
+    sflint::arb_get_rad_arb(relative, value);
+    sflint::arb_div(relative, relative, hR, 128);
+    sflint::arb_one(bound);
+    sflint::arb_mul_2exp_si(bound, bound, -12);
+    assert(sflint::arb_lt(relative, bound));
+    assert(index_one(hR, value));
 }
 
 // The quadratic L(1, chi) route takes only |D| < 2^44 = 17592186044416;
@@ -1392,5 +1612,7 @@ int main(int argc, char** argv) {
     // class-group certificate.
     check_large_real_discriminant(100000000057,
                                   "468981.557709373150346155393 +/- 1e-21");
+    check_real_quadratic_index_test_ladder();
+    check_real_quadratic_index_test_large();
     return 0;
 }

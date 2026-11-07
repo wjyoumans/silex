@@ -108,6 +108,44 @@ bool imaginary_quadratic_class_number_analytic(
         flint::FmpzConstRef discriminant,
         ImaginaryQuadraticClassNumberAudit* audit = nullptr) noexcept;
 
+// Test controls and record of the steps of
+// `real_quadratic_class_regulator_product_for_index_test`.
+struct RealQuadraticIndexTestAudit {
+    // When true, the first step evaluates L(1, chi_D) at
+    // `first_afe_precision` bits (no first step when it is not positive) in
+    // place of the precision sized for the index-one test, so a test can
+    // make that step fail to decide.
+    bool override_first_afe_precision = false;
+    slong first_afe_precision = 0;
+    // The step whose ball was returned: 0 for the precision sized for the
+    // index-one test, 1 for the default precision
+    // (quadratic_residue_afe_precision), 2 for twice that; -1 when none.
+    int step = -1;
+};
+
+// The unconditional analytic hR of `order` for the index-one test against
+// `candidate_hR` (class_regulator_index_is_one_from_candidate_product at
+// `precision`), through the quadratic L(1, chi_D) route of
+// zeta_class_regulator_product_with_diagnostics.  For a real quadratic
+// order with a finite positive candidate, L(1, chi_D) is evaluated first at
+// the precision sized for that test (see kRealQuadraticIndexTestAfePrecision
+// in class_group.cpp), and that ball is returned when the test passes on
+// it; otherwise at the default precision, and, while the test is undecided
+// there (the quotient contains 1 and its upper endpoint is not below 2), at
+// twice the default precision.  Any other order, or a null candidate, takes
+// the default precision alone, which is the evaluation made before the
+// ladder.  True, with the ball in `out`, exactly when an unconditional ball
+// was obtained; false when the default step is not unconditional or fails,
+// leaving `out` untouched.  `audit`, when given, is used and updated as
+// described above.
+bool real_quadratic_class_regulator_product_for_index_test(
+        flint::ArbRef out,
+        const Order& order,
+        const flint::Arb* candidate_hR,
+        slong precision,
+        const DiagnosticsContext* diagnostics,
+        RealQuadraticIndexTestAudit* audit = nullptr) noexcept;
+
 struct WitnessedClassRelationHnfBasis {
     flint::FmpzMat rows{0, 0};
     flint::FmpzMat relation_coefficients{0, 0};

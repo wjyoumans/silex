@@ -1508,19 +1508,29 @@ bool quadratic_residue_modulus(ulong& modulus,
     return modulus != 0;
 }
 
+// L(1, chi_D) for the quadratic route, evaluated by FLINT's precision
+// mapping at `afe_precision` bits, or at
+// quadratic_residue_afe_precision(precision) when `afe_precision` is zero.
+// Only the cost and the width of the ball depend on it: the tail bound and
+// the per-term precisions are FLINT's at that precision, so the ball is a
+// rigorous enclosure at any value.
 bool quadratic_residue(flint::Arb& out,
                        const Order& order,
-                       slong precision) noexcept {
+                       slong precision,
+                       slong afe_precision = 0) noexcept {
     ulong modulus = 0;
     flint::Fmpz discriminant;
-    if (precision <= 0 ||
+    if (precision <= 0 || afe_precision < 0 ||
         !quadratic_residue_modulus(modulus, discriminant, order)) {
         return false;
     }
 
     flint::Arb value;
     if (!quadratic_l1_afe(value, flint::FmpzConstRef(discriminant), modulus,
-                          FLINT_MAX(precision + 64, 128)) ||
+                          afe_precision > 0
+                                  ? afe_precision
+                                  : detail::quadratic_residue_afe_precision(
+                                            precision)) ||
         !flint::arb_is_positive(value)) {
         return false;
     }
@@ -5183,7 +5193,8 @@ bool zeta_residue_impl(flint::ArbRef out,
                                residue_degree_cache = nullptr,
                        bool* unconditional = nullptr,
                        detail::ZetaBfRouteAudit* bf_audit = nullptr,
-                       bool accept_grh_residue = false)
+                       bool accept_grh_residue = false,
+                       slong quadratic_afe_precision = 0)
         noexcept {
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::unit_group,
                         "unit_group.zeta_bf.residue");
@@ -5200,7 +5211,14 @@ bool zeta_residue_impl(flint::ArbRef out,
     if (order.degree() == 1) {
         flint::arb_one(result);
     } else if (accept_grh_residue ||
-               !quadratic_residue(result, order, precision)) {
+               !quadratic_residue(result, order, precision,
+                                  quadratic_afe_precision)) {
+        // An explicit L(1, chi) precision asks for the quadratic route
+        // alone (detail::real_quadratic_class_regulator_product_for_index_test
+        // in src/class_group/class_group.cpp), so there is no fallback.
+        if (quadratic_afe_precision != 0) {
+            return false;
+        }
         route_unconditional = false;
         // A degree-two grh request takes the cutoff of the validation
         // target (an error below 0.6931/2 - 2^-20, reference Clgp.jl),
@@ -5406,7 +5424,8 @@ bool zeta_class_regulator_product_impl(
         detail::ZetaBfResidueDegreeCache* residue_degree_cache = nullptr,
         bool* unconditional = nullptr,
         detail::ZetaBfRouteAudit* bf_audit = nullptr,
-        bool accept_grh_residue = false)
+        bool accept_grh_residue = false,
+        slong quadratic_afe_precision = 0)
         noexcept {
     SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::unit_group,
                         "unit_group.zeta_bf.class_regulator_product");
@@ -5429,7 +5448,8 @@ bool zeta_class_regulator_product_impl(
                                residue_degree_cache, &route_unconditional,
                                bf_audit != nullptr ? &local_audit
                                                    : nullptr,
-                               accept_grh_residue) ||
+                               accept_grh_residue,
+                               quadratic_afe_precision) ||
             !class_regulator_product_from_residue(
                     flint::ArbRef(result), order, flint::ArbConstRef(residue),
                     precision, diagnostics)) {
@@ -5628,13 +5648,19 @@ bool zeta_class_regulator_product_with_diagnostics(
         ZetaBfResidueDegreeCache* residue_degree_cache,
         bool* unconditional,
         ZetaBfRouteAudit* bf_audit,
-        bool accept_grh_residue) noexcept {
+        bool accept_grh_residue,
+        slong quadratic_afe_precision) noexcept {
     return zeta_class_regulator_product_impl(out, order, precision,
                                             diagnostics,
                                             residue_degree_base,
                                             residue_degree_cache,
                                             unconditional, bf_audit,
-                                            accept_grh_residue);
+                                            accept_grh_residue,
+                                            quadratic_afe_precision);
+}
+
+slong quadratic_residue_afe_precision(slong precision) noexcept {
+    return FLINT_MAX(precision + 64, 128);
 }
 
 bool zeta_unconditional_route_available(const Order& order) noexcept {
