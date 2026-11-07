@@ -1956,6 +1956,116 @@ int test_remak_pohst_term() {
     return 0;
 }
 
+// value is at most reference (up to the 10^-15 rounding of the decimal) and
+// within a relative 10^-10 of it: a certified lower value close to exact.
+bool arb_lower_near_decimal(const sflint::Arb& value,
+                            const char* reference) noexcept {
+    sflint::Arb expected;
+    sflint::Arb scaled;
+    if (::arb_set_str(expected.raw(), reference, 256) != 0) {
+        return false;
+    }
+    // value <= reference + 10^-15.
+    ::arb_set_str(scaled.raw(), "1e-15", 256);
+    ::arb_add(scaled.raw(), scaled.raw(), expected.raw(), 256);
+    if (::arb_le(value.raw(), scaled.raw()) == 0) {
+        return false;
+    }
+    // value >= reference (1 - 10^-10).
+    ::arb_set_str(scaled.raw(), "0.9999999999", 256);
+    ::arb_mul(scaled.raw(), scaled.raw(), expected.raw(), 256);
+    return ::arb_ge(value.raw(), scaled.raw()) != 0;
+}
+
+bool t2_minimum_relaxation_near(slong n,
+                                slong numerator,
+                                slong denominator,
+                                const char* reference) noexcept {
+    sflint::Fmpq bound;
+    sflint::Arb value;
+    ::fmpq_set_si(bound.raw(), numerator, static_cast<ulong>(denominator));
+    return silex::detail::t2_minimum_relaxation_lower_bound(
+                   sflint::ArbRef(value), n, sflint::FmpqConstRef(bound.raw()),
+                   256) &&
+           ::arb_is_exact(value.raw()) != 0 &&
+           arb_lower_near_decimal(value, reference);
+}
+
+bool t2_minimum_regulator_near(slong r1,
+                               slong r2,
+                               slong bound_value,
+                               const char* reference) noexcept {
+    sflint::Fmpq bound;
+    sflint::Arb value;
+    ::fmpq_set_si(bound.raw(), bound_value, 1);
+    return silex::detail::regulator_lower_bound_t2_minimum(
+                   sflint::ArbRef(value), r1, r2,
+                   sflint::FmpqConstRef(bound.raw()), 256) &&
+           ::arb_is_exact(value.raw()) != 0 &&
+           arb_lower_near_decimal(value, reference);
+}
+
+bool t2_minimum_regulator_skipped(slong r1,
+                                  slong r2,
+                                  const sflint::Fmpq& bound,
+                                  slong precision = 256) noexcept {
+    sflint::Arb sentinel;
+    sflint::arb_set_si(sflint::ArbRef(sentinel), 123);
+    return !silex::detail::regulator_lower_bound_t2_minimum(
+                   sflint::ArbRef(sentinel), r1, r2,
+                   sflint::FmpqConstRef(bound.raw()), precision) &&
+           sflint::arb_contains_si(sentinel, 123);
+}
+
+// REG-t2min-relaxation and REG-t2min-regulator-bound (silex-research,
+// research/proofs/regulator), their Evaluation procedures.  References by
+// mpmath at 50 digits from the Theorem's candidate set:
+//   m(n, K) = min(A_p(K), B(1), B(y_0)),
+//   R_low = (m(n, B)^r 2^r2 / (n G_r))^(1/2).
+int test_t2_minimum_regulator_bound() {
+    // m(2, 6) = (1/2) arcosh^2(3); with B = 6 the bound for Z[sqrt2] is
+    // log(1 + sqrt2) = Reg, equality (the proof file's sanity check).
+    assert(t2_minimum_relaxation_near(2, 6, 1, "1.5536387997913920"));
+    assert(t2_minimum_regulator_near(2, 0, 6, "0.88137358701954303"));
+    // n = 3, K = 30 (the relaxation's sanity anchor): m(3, 30) = B(1).
+    assert(t2_minimum_relaxation_near(3, 30, 1, "5.6653302335609878"));
+    assert(t2_minimum_regulator_near(3, 0, 30, "2.8326651167804939"));
+    // Signature (1, 1), B = 10.
+    assert(t2_minimum_relaxation_near(3, 10, 1, "2.3863342480993729"));
+    assert(t2_minimum_regulator_near(1, 1, 10, "1.2613046811666542"));
+    // Higher rank: r = 4, 9 and 11 (Blichfeldt's G_r beyond r = 8) and 15.
+    assert(t2_minimum_regulator_near(0, 5, 174, "152.69749063606232"));
+    assert(t2_minimum_regulator_near(0, 10, 30, "29.515911179397220"));
+    assert(t2_minimum_regulator_near(0, 12, 44, "451.73769955962061"));
+    assert(t2_minimum_regulator_near(16, 0, 48, "55.309719847952073"));
+
+    // Side conditions: B > n exactly, unit rank r >= 1, l(n, B) > 0.
+    sflint::Fmpq bound;
+    ::fmpq_set_si(bound.raw(), 3, 1);
+    assert(t2_minimum_regulator_skipped(3, 0, bound));
+    assert(t2_minimum_regulator_skipped(1, 1, bound));
+    ::fmpq_set_si(bound.raw(), 31, 10);
+    assert(!t2_minimum_regulator_skipped(3, 0, bound));
+    ::fmpq_set_si(bound.raw(), 10, 1);
+    assert(t2_minimum_regulator_skipped(0, 1, bound));
+    assert(t2_minimum_regulator_skipped(1, 0, bound));
+    // B = 2 + 2^-200: zeta_1 - 1 is near 2^-100, below the bisection width,
+    // so l(2, B) = 0 and there is no bound.
+    ::fmpq_set_si(bound.raw(), 1, 1);
+    ::fmpq_div_2exp(bound.raw(), bound.raw(), 200);
+    ::fmpq_add_si(bound.raw(), bound.raw(), 2);
+    sflint::Arb lambda;
+    assert(silex::detail::t2_minimum_relaxation_lower_bound(
+            sflint::ArbRef(lambda), 2, sflint::FmpqConstRef(bound.raw()), 256));
+    assert(::arb_is_zero(lambda.raw()) != 0);
+    assert(t2_minimum_regulator_skipped(2, 0, bound));
+    // Invalid input.
+    ::fmpq_set_si(bound.raw(), 10, 1);
+    assert(t2_minimum_regulator_skipped(3, 0, bound, 0));
+    assert(t2_minimum_regulator_skipped(-1, 2, bound));
+    return 0;
+}
+
 // field_lower_regulator_bound with d_K from Silex's maximal order, on
 // prime-degree corpus fields and two composite-degree controls.  GP 2.17:
 // K = bnfinit(f, 1) with bnfcertify(K) = 1; K.disc and K.reg (\p 40).  The
@@ -2233,6 +2343,7 @@ int main() {
     test_lower_regulator_bound_maximum();
     test_lower_regulator_bound_pruning_matches_all_terms();
     test_remak_pohst_term();
+    test_t2_minimum_regulator_bound();
     test_field_lower_regulator_bound();
     test_log_matrix_regulator_and_independence();
     return 0;
