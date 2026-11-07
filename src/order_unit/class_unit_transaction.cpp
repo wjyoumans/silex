@@ -1123,8 +1123,14 @@ bool compute_class_unit_transaction_impl(
         // same fresh attempt on the same base and budgets, publishing only
         // through the same grh validation, and its failure falls back to the
         // minimum-size base as before (see the early rank stall above).
-        // The cost: an attempt that would have published without the images
-        // now pays for them.  On the degree 4 to 6 grh corpus rows the skip
+        // That holds for a field whose first attempt would have stalled.
+        // For one whose first attempt would have published, the class
+        // number, group structure, unit rank, regulator and grh label are
+        // still route-independent, but the class generators, fundamental
+        // units and regulator radius may differ, and the transaction can
+        // fail where the first attempt would have published, as for the
+        // early rank stall above.  The cost: such an attempt now pays for
+        // the images.  On the degree 4 to 6 grh corpus rows the skip
         // fires only on x^4 - 7, whose first attempt stalls and is
         // discarded; with the full bound it would also fire on x^4 - 5,
         // which publishes from its first attempt and was 8% slower in
@@ -1148,6 +1154,7 @@ bool compute_class_unit_transaction_impl(
                                                           order) &&
                         galois_images.available;
                 direct_retry = images_found;
+                stall.early_stall_images = nullptr;
             }
         }
         if (direct_retry) {
@@ -1167,7 +1174,8 @@ bool compute_class_unit_transaction_impl(
                     grh_small_field.base, grh_small_field,
                     small_field_options, run_plan, precision, audit, true,
                     nullptr, &stall);
-            // The direct-retry check found no automorphism: the retry below
+            // The direct-retry check found no automorphism: the attempt ran
+            // without the early stall, which needs one, and the retry below
             // reuses that answer rather than preparing the data again.
             if (images_checked && !stall.images_prepared) {
                 stall.images_prepared = true;

@@ -4110,6 +4110,55 @@ int test_grh_small_field_direct_galois_image_retry() {
                      "attempt\n";
         return 1;
     }
+    // x^4 + 2x^3 + 3x^2 + 5x + 13 (S4, D = 331425, signature (0, 2),
+    // class group C4) has 2, 0, 2 roots modulo 103, 107, 109, so the prefix
+    // bound is 2, but no automorphism: the check prepares the data, finds
+    // none and declines.  With no relation left out (limit 0) the first
+    // attempt stalls below full unit rank; the retry must reuse the check's
+    // answer and not run, and the transaction publishes as with the direct
+    // retry disabled.
+    // GP 2.17: bnf = bnfinit(f, 1); bnf.cyc; bnf.reg; bnfcertify(bnf) (= 1);
+    // polgalois(f); nfgaloisconj(f); polrootsmod(f, p), p = 103, 107, 109.
+    const slong s4[] = {13, 5, 3, 2};
+    const char* s4_regulator =
+            "10.470034332475654918808692520681673639084872288388 +/- 1e-45";
+    Route s4_route[2];
+    for (int disabled = 0; disabled < 2; ++disabled) {
+        Route& r = s4_route[disabled];
+        const unsigned long s4_retries =
+                TestHookAccess::grh_small_field_galois_image_retries();
+        const unsigned long s4_direct =
+                TestHookAccess::grh_small_field_direct_galois_image_retries();
+        TestHookAccess::set_grh_small_field_direct_retry_disabled(
+                disabled != 0);
+        TestHookAccess::
+                set_grh_small_field_rank_neutral_relation_limit_override(0);
+        const bool ok = grh_class_unit_transaction(
+                r.bound, r.images, s4, 4, 4, 1, s4_regulator, nullptr,
+                nullptr, &r.relations);
+        TestHookAccess::
+                set_grh_small_field_rank_neutral_relation_limit_override(-1);
+        TestHookAccess::set_grh_small_field_direct_retry_disabled(false);
+        r.retries = TestHookAccess::grh_small_field_galois_image_retries() -
+                    s4_retries;
+        r.direct = TestHookAccess::
+                           grh_small_field_direct_galois_image_retries() -
+                   s4_direct;
+        if (!ok) {
+            std::cerr << "grh direct Galois-image retry: the S4 quartic "
+                         "x^4 + 2x^3 + 3x^2 + 5x + 13 not published\n";
+            return 1;
+        }
+    }
+    if (s4_route[0].direct != 0 || s4_route[0].retries != 0 ||
+        s4_route[1].retries != 0 || s4_route[0].images != 0 ||
+        !sflint::fmpz_equal(sflint::FmpzConstRef(s4_route[0].bound),
+                            sflint::FmpzConstRef(s4_route[1].bound)) ||
+        s4_route[0].relations != s4_route[1].relations) {
+        std::cerr << "grh direct Galois-image retry: the S4 quartic "
+                     "x^4 + 2x^3 + 3x^2 + 5x + 13 took a Galois-image retry\n";
+        return 1;
+    }
     return 0;
 }
 
