@@ -18139,12 +18139,18 @@ int test_grh_relation_refill_grows_on_repeated_validation() {
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
     silex::detail::ClassUnitTransactionReport audit;
+    // The refill under test belongs to the LLL route; x^2 + 34 would take the
+    // imaginary quadratic form route by default.
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(true,
+                                                                      false);
     silex::detail::TestHookAccess::set_grh_small_field_disabled(true);
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
             true);
     const bool computed = silex::detail::compute_class_unit_transaction(
             units, class_group, order, sflint::FmpzConstRef(bound), options,
             128, audit);
+    silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(false,
+                                                                      false);
     silex::detail::TestHookAccess::set_grh_small_field_disabled(false);
     silex::detail::TestHookAccess::set_initial_pair_relation_test_disabled(
             false);
