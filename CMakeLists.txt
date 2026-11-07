@@ -203,6 +203,7 @@ add_library(silex
     src/class_group/ideal_t2_enumeration.cpp
     src/class_group/relation_production.cpp
     src/class_group/maximal_imaginary_quadratic_relation_backend.cpp
+    src/class_group/maximal_real_quadratic_relation_backend.cpp
     src/class_group/quadratic_form_reduction.cpp
     src/class_group/reduced_form_count.cpp
     src/class_group/native_relation_search.cpp
@@ -712,6 +713,20 @@ if(SILEX_BUILD_TESTS)
     add_test(NAME silex-quadratic-form-reduction
         COMMAND t-silex-quadratic-form-reduction)
     list(APPEND SILEX_TEST_NAMES silex-quadratic-form-reduction)
+
+    add_executable(t-silex-real-quadratic-forms
+        test/t-real-quadratic-forms.cpp)
+    target_link_libraries(t-silex-real-quadratic-forms
+        PRIVATE Silex::silex)
+    target_include_directories(t-silex-real-quadratic-forms PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    silex_apply_target_warnings(t-silex-real-quadratic-forms)
+    foreach(real_quadratic_forms_part IN ITEMS reduction multipliers distance)
+        add_test(NAME silex-real-quadratic-forms-${real_quadratic_forms_part}
+            COMMAND t-silex-real-quadratic-forms ${real_quadratic_forms_part})
+        list(APPEND SILEX_TEST_NAMES
+            silex-real-quadratic-forms-${real_quadratic_forms_part})
+    endforeach()
 
     add_executable(t-silex-reduced-form-count
         test/t-reduced-form-count.cpp)
