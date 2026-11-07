@@ -12,6 +12,7 @@
 
 namespace silex::detail {
 
+class AnalyticClassRegulatorCache;
 struct CyclotomicGaloisImages;
 struct PrimeDecompositionCache;
 
@@ -251,6 +252,14 @@ struct ClassUnitTransactionContext {
     // owned.  The LLL route hands it to the relation search's Galois-image
     // step (ClassGroupRelationSearchAccess::small_field_galois_images).
     CyclotomicGaloisImages* grh_small_field_galois_images = nullptr;
+    // The analytic hR cache of the running class/unit loop
+    // (OrderUnitGroup::compute_with_class_group) and the precision of its
+    // validation, set for the loop's duration and nullptr otherwise; not
+    // owned.  The grh imaginary quadratic form route at |D| >= 2^34 reads
+    // the Belabas-Friedman index-one value through it to decide when its
+    // relation lattice is complete, so the validation reuses that value.
+    AnalyticClassRegulatorCache* analytic_cache = nullptr;
+    slong analytic_cache_precision = 0;
 };
 
 // Unit extractions below full rank after which a grh small-field first

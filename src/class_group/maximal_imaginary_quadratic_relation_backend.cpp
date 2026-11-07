@@ -18,6 +18,8 @@
 #include "relation_factor_base_plan_internal.hpp"
 #include "relation_search_internal.hpp"
 #include "../order_unit/class_unit_transaction_internal.hpp"
+#include "../order_unit/compute_internal.hpp"
+#include "../order_unit/order_unit_internal.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -1835,13 +1837,46 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
                 }
                 if (candidate_order_ready && grh_lattice_class_number) {
                     // A grh request at |D| >= 2^34 takes h from the GRH
-                    // relation lattice: the full-rank lattice is published
-                    // and the transaction's validation applies the analytic
-                    // index-one test against a Belabas-Friedman hR
-                    // (rank_zero_quadratic_class_index_bound declines there,
-                    // grh_imaginary_quadratic_lattice_min_abs_discriminant_
-                    // bits).  No reduced forms are counted.
-                    exact_relation_lattice = true;
+                    // relation lattice, and the transaction's validation
+                    // applies the analytic index-one test against a
+                    // Belabas-Friedman hR (rank_zero_quadratic_class_index_
+                    // bound declines there, grh_imaginary_quadratic_lattice_
+                    // min_abs_discriminant_bits).  No reduced forms are
+                    // counted.  As in the reference (buch1.c, Buchquad: the
+                    // tentative h is checked against the analytic hR by
+                    // get_R, and a quotient outside its window asks for
+                    // more relations), a full-rank lattice whose index the
+                    // test does not show to be h is not published: the
+                    // search goes on.  The test is the validation's own, on
+                    // the value it reuses from the loop's cache, so a
+                    // lattice published here passes it.  Without a value
+                    // the lattice is published and the validation decides.
+                    detail::ClassUnitTransactionContext* const run_context =
+                            class_unit_transaction_context_;
+                    if (run_context->analytic_cache == nullptr ||
+                        !run_context->analytic_cache->ensure_index_one(
+                                order, run_context->analytic_cache_precision,
+                                active_diagnostics, &base_)) {
+                        exact_relation_lattice = true;
+                    } else {
+                        SILEX_PROFILE_SCOPE(
+                                active_diagnostics,
+                                DiagnosticsModule::class_group,
+                                "class_group."
+                                "maximal_imaginary_quadratic_relations."
+                                "checkpoint.index_one");
+                        flint::Arb candidate_class_regulator_product;
+                        flint::arb_set_fmpz(
+                                candidate_class_regulator_product,
+                                flint::FmpzConstRef(candidate_order));
+                        exact_relation_lattice = detail::
+                                class_regulator_index_is_one_from_candidate_product(
+                                        flint::ArbConstRef(
+                                                candidate_class_regulator_product),
+                                        run_context->analytic_cache->value(),
+                                        run_context->analytic_cache_precision,
+                                        active_diagnostics);
+                    }
                 } else if (candidate_order_ready) {
                     if (!exact_class_order_ready) {
                         SILEX_PROFILE_SCOPE(

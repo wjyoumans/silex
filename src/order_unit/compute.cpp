@@ -6114,6 +6114,23 @@ bool OrderUnitGroup::compute_with_class_group(
         analytic_cache.configure_validation(
                 detail::validation_bf_max_cutoff_for_options(order, options));
     }
+    // The relation search of this loop may read the cache through the
+    // transaction context (ClassUnitTransactionContext::analytic_cache);
+    // the guard clears the pointer before the cache goes out of scope.
+    struct AnalyticCacheContextGuard {
+        detail::ClassUnitTransactionContext* context;
+        ~AnalyticCacheContextGuard() {
+            if (context != nullptr) {
+                context->analytic_cache = nullptr;
+                context->analytic_cache_precision = 0;
+            }
+        }
+    } analytic_cache_context_guard{class_group.class_unit_transaction_context_};
+    if (analytic_cache_context_guard.context != nullptr) {
+        analytic_cache_context_guard.context->analytic_cache = &analytic_cache;
+        analytic_cache_context_guard.context->analytic_cache_precision =
+                precision;
+    }
     bool validation_cache_seeded_from_relation_factor_base_plan = false;
     detail::RelationUnitExtractionState relation_unit_state;
     relation_unit_state.expand_reduce_mod_units_log_generators =
