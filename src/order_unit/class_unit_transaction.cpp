@@ -24,8 +24,6 @@
 #include <flint/ulong_extras.h>
 
 #include <chrono>
-#include <cstdio>
-#include <cstdlib>
 #include <utility>
 
 namespace silex::detail {
@@ -1105,46 +1103,58 @@ bool compute_class_unit_transaction_impl(
         // (kGrhSmallFieldEarlyStallExtractions).
         CyclotomicGaloisImages galois_images;
         SmallFieldAttemptStall stall;
-        // T-1366 PROTOTYPE (wip): direct retry predicate.
-        const char* t1366_mode_env = std::getenv("T1366_MODE");
-        const bool t1366_direct = t1366_mode_env != nullptr &&
-                                  t1366_mode_env[0] == '1';
-        const bool t1366_eval = std::getenv("T1366_EVAL") != nullptr;
-        bool t1366_fire = false;
-        bool t1366_prepared = false;
-        bool t1366_ready = false;
+        // Direct retry.  Where the retry below could run, a field that has
+        // automorphisms but is not normal skips the first attempt and runs
+        // the retry at once, with the automorphism data prepared here.  The
+        // check is the order bound of prepare_field_automorphism_images over
+        // its first kGrhSmallFieldDirectRetryBoundPrimes tested primes
+        // (field_automorphism_order_bound_prefix): a prefix bound B' with
+        // 1 < B' < n shows that K is not normal, and the automorphism data
+        // is then prepared and the skip taken if it finds an automorphism.
+        // B' is a multiple of the full bound B and of |Aut(K)|, B' <= n, so
+        // the skip fires only where 1 < B < n and an automorphism is found,
+        // never more often, and never on a normal field, where B' = n.
+        // A prefix that leaves B' = n declines: such a field takes the first
+        // attempt as before.  The prefix length is a Silex cost limit, not
+        // the reference's: the check runs on every transaction that can take
+        // the retry, most of them on normal fields, where it tests all its
+        // primes.  Why skipping changes no published value: the retry is the
+        // route a first attempt that stalls below full unit rank takes, the
+        // same fresh attempt on the same base and budgets, publishing only
+        // through the same grh validation, and its failure falls back to the
+        // minimum-size base as before (see the early rank stall above).
+        // The cost: an attempt that would have published without the images
+        // now pays for them.  On the degree 4 to 6 grh corpus rows the skip
+        // fires only on x^4 - 7, whose first attempt stalls and is
+        // discarded; with the full bound it would also fire on x^4 - 5,
+        // which publishes from its first attempt and was 8% slower in
+        // callgrind instructions through the retry, with the same output.
+        bool direct_retry = false;
+        bool images_checked = false;
+        bool images_found = false;
         if (small_field_base_stable &&
             order.degree() >= kSmallFieldGaloisImageMinDegree) {
             stall.early_stall_images = &galois_images;
-            slong aut_bound = 1;
-            if (!field_automorphism_order_bound(aut_bound, order)) {
-                aut_bound = 1;
+            slong prefix_bound = 1;
+            if (!ComputeTestSeams::grh_small_field_attempt_skipped() &&
+                !ComputeTestSeams::grh_small_field_direct_retry_disabled() &&
+                field_automorphism_order_bound_prefix(
+                        prefix_bound, order,
+                        kGrhSmallFieldDirectRetryBoundPrimes) &&
+                prefix_bound > 1 && prefix_bound < order.degree()) {
+                images_checked = true;
+                images_found =
+                        prepare_field_automorphism_images(galois_images,
+                                                          order) &&
+                        galois_images.available;
+                direct_retry = images_found;
             }
-            long found = -1;
-            if (t1366_eval) {
-                CyclotomicGaloisImages scratch;
-                if (prepare_field_automorphism_images(scratch, order)) {
-                    found = static_cast<long>(scratch.image_matrices.size());
-                }
-            }
-            if (aut_bound > 1 && aut_bound < order.degree()) {
-                if (t1366_direct) {
-                    t1366_prepared = true;
-                    t1366_ready =
-                            prepare_field_automorphism_images(galois_images,
-                                                              order) &&
-                            galois_images.available;
-                    t1366_fire = t1366_ready;
-                    stall.early_stall_images = nullptr;
-                } else {
-                    t1366_fire = true;
-                }
-            }
-            std::fprintf(stderr, "T1366_PRED bound=%ld found=%ld fire=%d\n",
-                         static_cast<long>(aut_bound), found,
-                         t1366_fire ? 1 : 0);
         }
-        if (t1366_direct && t1366_fire) {
+        if (direct_retry) {
+            SILEX_PROFILE_EVENT(
+                    options.diagnostics, DiagnosticsModule::class_group,
+                    "class_unit.grh_small_field_direct_galois_image_retry");
+            ComputeTestSeams::count_grh_small_field_direct_galois_image_retry();
             outcome = ClassUnitAttemptOutcome::computation_failed;
             stall.rank_stalled = true;
             stall.images_prepared = true;
@@ -1152,15 +1162,16 @@ bool compute_class_unit_transaction_impl(
         } else if (ComputeTestSeams::grh_small_field_attempt_skipped()) {
             outcome = ClassUnitAttemptOutcome::computation_failed;
         } else {
-            std::fprintf(stderr, "T1366_FIRST\n");
             outcome = run_class_unit_attempt(
                     units, class_group, order, grh_small_field.bound,
                     grh_small_field.base, grh_small_field,
                     small_field_options, run_plan, precision, audit, true,
                     nullptr, &stall);
-            if (t1366_prepared) {
+            // The direct-retry check found no automorphism: the retry below
+            // reuses that answer rather than preparing the data again.
+            if (images_checked && !stall.images_prepared) {
                 stall.images_prepared = true;
-                stall.images_ready = t1366_ready;
+                stall.images_ready = images_found;
             }
         }
         // Galois-image retry.  When the attempt stalled with a unit group of
@@ -1177,16 +1188,18 @@ bool compute_class_unit_transaction_impl(
         // line 179; class_group passes is_automorphisms_known, line 395).
         // Silex keeps the first attempt without them and adds them only
         // where the attempt would otherwise be discarded for want of unit
-        // rank: run on every first attempt they made rows that publish
-        // without them up to 24% slower in callgrind instructions.  The
+        // rank, or, on a field the direct-retry check above finds not
+        // normal with automorphisms, in place of the first attempt: run on
+        // every first attempt they made rows that publish without them up
+        // to 24% slower in callgrind instructions.  The
         // retry is a fresh attempt; only its outcome is kept.  It runs only
         // on a base stable under the automorphisms: on any other base the
         // Galois-image step adds no image (relation_candidate.cpp,
         // add_cyclotomic_galois_image_relations), so the retry would repeat
         // the first attempt and stall again.
-        // The automorphism data is prepared here unless the attempt already
-        // prepared it (the early rank stall above), in which case its
-        // result is reused.
+        // The automorphism data is prepared here unless the direct-retry
+        // check or the attempt already prepared it (the early rank stall
+        // above), in which case that result is reused.
         if (outcome != ClassUnitAttemptOutcome::published &&
             stall.rank_stalled && small_field_base_stable &&
             order.degree() >= kSmallFieldGaloisImageMinDegree) {
@@ -1200,7 +1213,6 @@ bool compute_class_unit_transaction_impl(
                         options.diagnostics, DiagnosticsModule::class_group,
                         "class_unit.grh_small_field_galois_image_retry");
                 ComputeTestSeams::count_grh_small_field_galois_image_retry();
-                std::fprintf(stderr, "T1366_RETRY\n");
                 SILEX_LOG(options.diagnostics, DiagnosticsModule::class_group,
                           LogLevel::detail,
                           "grh small-field factor base stalled below full "

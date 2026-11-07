@@ -3891,10 +3891,13 @@ int test_grh_unit_rank_precheck_wrong_deficit_at_early_stall() {
 // full rank, t = 6 fewer (4).  x^4 - 7 (h = 2, unit rank 2), the corpus
 // row that does need the retry, stops at the K-th such extraction (with
 // K = 8 it ran on to its relation budget after 6) and publishes through the
-// retry with images.  Bounds: the small bases 49, 16 and 14.
+// retry with images.  It now skips that first attempt and runs the retry
+// directly (test_grh_small_field_direct_galois_image_retry), so this test
+// runs with the direct retry disabled, the route of every field the
+// direct-retry check declines.  Bounds: the small bases 49, 16 and 14.
 // GP 2.17: bnf = bnfinit(f, 1); bnf.cyc; bnf.reg; bnfcertify(bnf) (= 1);
 // nfdisc(f); polgalois(f) (t = 6: C(4)).
-int test_grh_small_field_early_stall_margin() {
+int grh_small_field_early_stall_margin_rows() {
     using silex::detail::TestHookAccess;
     const slong limit = silex::detail::kGrhSmallFieldEarlyStallExtractions;
     struct Row {
@@ -3989,6 +3992,122 @@ int test_grh_small_field_early_stall_margin() {
                   << longest_published_run << ", limit " << limit
                   << "; kGrhSmallFieldEarlyStallExtractions is no longer "
                      "one above it\n";
+        return 1;
+    }
+    return 0;
+}
+
+int test_grh_small_field_early_stall_margin() {
+    silex::detail::TestHookAccess::set_grh_small_field_direct_retry_disabled(
+            true);
+    const int status = grh_small_field_early_stall_margin_rows();
+    silex::detail::TestHookAccess::set_grh_small_field_direct_retry_disabled(
+            false);
+    return status;
+}
+
+// The grh small-field direct Galois-image retry
+// (compute_class_unit_transaction): on a field that can take the retry and
+// that the direct-retry check finds not normal with automorphisms, the
+// transaction skips the first attempt and runs the retry at once.
+// x^4 - 7 (automorphisms x -> +-x, not normal; h = 2, unit rank 2) on the
+// production path (no floor forced): the order bound over the first
+// kGrhSmallFieldDirectRetryBoundPrimes tested primes is 2 (2 roots modulo
+// 103), so it takes the direct retry and publishes on the small base
+// (bound 14) with images, with no first attempt and so no early stall.
+// With the direct retry disabled the first attempt stops at the early rank
+// stall and the retry publishes the same result: the same base, class
+// number, regulator, relation count and number of Galois-image relations.
+// Simplest quartic t = 6 (cyclic of order 4, normal) declines and publishes
+// from its first attempt, without images, as in
+// test_grh_small_field_early_stall_margin.
+// GP 2.17: bnf = bnfinit(f, 1); bnf.cyc; bnf.reg; bnfcertify(bnf) (= 1);
+// nfgaloisconj(f); polrootsmod(f, 103).
+int test_grh_small_field_direct_galois_image_retry() {
+    using silex::detail::TestHookAccess;
+    const slong pure_x4_minus_7[] = {-7, 0, 0, 0};
+    const char* regulator =
+            "14.229975145405511722395637833443108790 +/- 1e-35";
+    struct Route {
+        sflint::Fmpz bound;
+        slong images = -1;
+        slong relations = -1;
+        unsigned long retries = 0;
+        unsigned long direct = 0;
+        unsigned long early_stalls = 0;
+    };
+    Route route[2];
+    for (int disabled = 0; disabled < 2; ++disabled) {
+        Route& r = route[disabled];
+        const unsigned long retries =
+                TestHookAccess::grh_small_field_galois_image_retries();
+        const unsigned long direct =
+                TestHookAccess::grh_small_field_direct_galois_image_retries();
+        const unsigned long early_stalls =
+                TestHookAccess::grh_small_field_early_rank_stalls();
+        TestHookAccess::set_grh_small_field_direct_retry_disabled(
+                disabled != 0);
+        const bool ok = grh_class_unit_transaction(
+                r.bound, r.images, pure_x4_minus_7, 4, 2, 2, regulator,
+                nullptr, nullptr, &r.relations);
+        TestHookAccess::set_grh_small_field_direct_retry_disabled(false);
+        if (!ok) {
+            std::cerr << "grh direct Galois-image retry: x^4 - 7 not "
+                         "published"
+                      << (disabled != 0 ? " with the direct retry disabled"
+                                        : "")
+                      << "\n";
+            return 1;
+        }
+        r.retries =
+                TestHookAccess::grh_small_field_galois_image_retries() -
+                retries;
+        r.direct = TestHookAccess::
+                           grh_small_field_direct_galois_image_retries() -
+                   direct;
+        r.early_stalls =
+                TestHookAccess::grh_small_field_early_rank_stalls() -
+                early_stalls;
+    }
+    if (route[0].direct != 1 || route[0].retries != 1 ||
+        route[0].early_stalls != 0) {
+        std::cerr << "grh direct Galois-image retry: x^4 - 7 did not skip "
+                     "its first attempt for the retry\n";
+        return 1;
+    }
+    if (route[1].direct != 0 || route[1].retries != 1 ||
+        route[1].early_stalls != 1) {
+        std::cerr << "grh direct Galois-image retry: x^4 - 7 with the "
+                     "direct retry disabled did not stall and retry\n";
+        return 1;
+    }
+    if (!sflint::fmpz_equal_si(sflint::FmpzConstRef(route[0].bound), 14) ||
+        !sflint::fmpz_equal(sflint::FmpzConstRef(route[0].bound),
+                            sflint::FmpzConstRef(route[1].bound)) ||
+        route[0].images <= 0 || route[0].images != route[1].images ||
+        route[0].relations != route[1].relations) {
+        std::cerr << "grh direct Galois-image retry: x^4 - 7 published "
+                     "differently on the direct retry\n";
+        return 1;
+    }
+    const slong t6[] = {1, 6, -6, -6};
+    const unsigned long direct =
+            TestHookAccess::grh_small_field_direct_galois_image_retries();
+    const unsigned long retries =
+            TestHookAccess::grh_small_field_galois_image_retries();
+    sflint::Fmpz bound;
+    slong images = -1;
+    if (!grh_class_unit_transaction(
+                bound, images, t6, 4, 1, 3,
+                "8.9306200100541384909665729219922797862049810554 +/- 1e-45") ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(bound), 16) ||
+        images != 0 ||
+        TestHookAccess::grh_small_field_direct_galois_image_retries() !=
+                direct ||
+        TestHookAccess::grh_small_field_galois_image_retries() != retries) {
+        std::cerr << "grh direct Galois-image retry: the normal simplest "
+                     "quartic t = 6 did not publish from its first "
+                     "attempt\n";
         return 1;
     }
     return 0;
@@ -5059,6 +5178,7 @@ int main() {
     status |= test_grh_small_field_early_stall_without_automorphisms();
     status |= test_grh_unit_rank_precheck_wrong_deficit_at_early_stall();
     status |= test_grh_small_field_early_stall_margin();
+    status |= test_grh_small_field_direct_galois_image_retry();
     status |= test_real_quadratic_h_gt_one_proven_saturation();
     // Assumes the floored grh base (floor forced).
     status |= with_grh_small_field_floor_forced(

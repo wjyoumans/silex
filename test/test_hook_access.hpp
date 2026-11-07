@@ -440,6 +440,20 @@ public:
         return ComputeTestSeams::grh_small_field_galois_image_retries_.load(
                 std::memory_order_relaxed);
     }
+    // Of those, the retries run directly, without the first attempt.
+    // Read-only; a test compares the counts before and after a call.
+    static unsigned long grh_small_field_direct_galois_image_retries() noexcept {
+        return ComputeTestSeams::grh_small_field_direct_galois_image_retries_
+                .load(std::memory_order_relaxed);
+    }
+    // While on, a grh transaction that could run the small-field
+    // Galois-image retry directly runs the first attempt instead, as before
+    // the direct retry.  Skips no invariant: that is the route of every
+    // field the direct-retry check declines.
+    static void set_grh_small_field_direct_retry_disabled(bool on) noexcept {
+        ComputeTestSeams::grh_small_field_direct_retry_disabled_.store(
+                on, std::memory_order_relaxed);
+    }
     // While nonnegative, every grh small-field attempt may leave at most
     // `limit` rank-neutral relations out of its relation budget, in place of
     // grh_small_field_rank_neutral_relation_limit of that budget; -1 restores

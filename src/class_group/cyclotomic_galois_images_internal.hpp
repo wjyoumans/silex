@@ -218,16 +218,26 @@ inline constexpr slong kFieldAutomorphismLiftBitsPerDegree = 8;
 bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
                                        const Order& order) noexcept;
 
-// The order bound prepare_field_automorphism_images computes before it
-// lifts any root (reference _order_bound as ported above): the gcd of the
-// degree n and the positive root counts of the defining polynomial modulo
-// the unramified primes it tests.  |Aut(K)| divides `bound`, so that call
-// finds at most `bound` automorphisms, the identity included, and a field
-// with 1 < `bound` < n is not normal.  `bound` is 1 when the
-// call finds none without lifting (a field it does not handle, or no tested
-// prime with a root).  Fails only when the call would fail before lifting.
-bool field_automorphism_order_bound(slong& bound,
-                                    const Order& order) noexcept;
+// The order bound of prepare_field_automorphism_images (the reference's
+// _order_bound as ported above) over only the first `primes` (at most 15)
+// of the unramified primes it tests: the gcd of the degree n and the
+// positive root counts of the defining polynomial f modulo those primes,
+// n when none of them has a root, and 1 for a field
+// prepare_field_automorphism_images does not handle (it finds no
+// automorphism there).  Fails only when that call would fail before
+// lifting.
+//
+// Why this prefix bound is an upper bound on |Aut(K)| that can only
+// overstate the full one.  |Aut(K)| divides n, and the root count of f
+// modulo every tested p with a root (Aut(K) permutes the degree-one primes
+// above such a p freely, see above), so it divides the gcd over any set of
+// tested primes.  The full bound B is the gcd over a superset of the
+// prefix's primes, so B divides the prefix bound B': |Aut(K)| <= B <= B'
+// <= n.  Hence B' < n implies that K is not normal, B' = 1 that it has no
+// automorphism, and on a normal field (|Aut(K)| = n) B' = n always.
+bool field_automorphism_order_bound_prefix(slong& bound,
+                                           const Order& order,
+                                           slong primes) noexcept;
 
 // True when every rational-prime block of `base` contains all prime ideals
 // above its rational prime; see the stability note above.

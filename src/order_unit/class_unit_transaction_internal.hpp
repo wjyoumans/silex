@@ -283,6 +283,17 @@ struct ClassUnitTransactionContext {
 // (test_grh_small_field_early_stall_margin pins it).
 inline constexpr slong kGrhSmallFieldEarlyStallExtractions = 6;
 
+// Primes of the order bound on |Aut(K)| (field_automorphism_order_bound_
+// prefix) that compute_class_unit_transaction tests before the grh
+// small-field first attempt, to find a non-normal field with automorphisms
+// that runs the Galois-image retry directly.  Silex's cost limit, not the
+// reference's: the check runs on every transaction that can take the retry
+// and tests all its primes on a normal field, at about 14k callgrind
+// instructions a prime on a quartic.  Fewer primes only make the check
+// decline more often, never fire where the reference's 15-prime bound
+// would not.
+inline constexpr slong kGrhSmallFieldDirectRetryBoundPrimes = 3;
+
 // Called by the grh class/unit loop (compute_with_relation_class_group_)
 // after each unit extraction that leaves the unit group below full rank.
 // True when the attempt is to stop now as rank-stalled: `context` is a grh

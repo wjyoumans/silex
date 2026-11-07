@@ -315,13 +315,14 @@ void round_against_basis(flint::FmpzMat& out,
 }
 
 // The reference's order bound on |Aut(K)| (_order_bound) as
-// prepare_field_automorphism_images uses it.  `usable` is false when the
-// field is not handled (degree below 2, defining polynomial not monic and
-// integral); otherwise `f` is the defining polynomial, `bound` the gcd of n
-// and the positive root counts of f modulo the unramified primes tested,
-// and `lift_prime` the tested prime with the fewest positive root count
-// (0 when no tested prime has a root).  Fails only on an undefined field or
-// a zero discriminant.
+// prepare_field_automorphism_images uses it, over at most `max_primes` of
+// the unramified primes it tests (kOrderBoundPrimes for the reference's
+// bound).  `usable` is false when the field is not handled (degree below 2,
+// defining polynomial not monic and integral); otherwise `f` is the
+// defining polynomial, `bound` the gcd of n and the positive root counts of
+// f modulo the unramified primes tested, and `lift_prime` the tested prime
+// with the fewest positive root count (0 when no tested prime has a root).
+// Fails only on an undefined field or a zero discriminant.
 struct FieldAutomorphismOrderBound {
     bool usable = false;
     flint::FmpzPoly f;
@@ -330,7 +331,8 @@ struct FieldAutomorphismOrderBound {
 };
 
 bool compute_field_automorphism_order_bound(FieldAutomorphismOrderBound& out,
-                                            const NumberField& field) noexcept {
+                                            const NumberField& field,
+                                            slong max_primes) noexcept {
     const nf_struct* raw = field.raw_flint_field();
     if (raw == nullptr) {
         return false;
@@ -361,7 +363,7 @@ bool compute_field_automorphism_order_bound(FieldAutomorphismOrderBound& out,
     ulong lift_prime = 0;
     slong lift_roots = n + 1;
     ulong p = kOrderBoundFirstPrime;
-    for (slong tested = 0; tested < kOrderBoundPrimes && bound != 1;) {
+    for (slong tested = 0; tested < max_primes && bound != 1;) {
         p = n_nextprime(p, 1);
         if (fmpz_fdiv_ui(discriminant.raw(), p) == 0) {
             continue;
@@ -386,17 +388,20 @@ bool compute_field_automorphism_order_bound(FieldAutomorphismOrderBound& out,
 
 }  // namespace
 
-bool field_automorphism_order_bound(slong& bound,
-                                    const Order& order) noexcept {
+bool field_automorphism_order_bound_prefix(slong& bound,
+                                           const Order& order,
+                                           slong primes) noexcept {
     const NumberField* field = order.parent();
     if (field == nullptr) {
         return false;
     }
     FieldAutomorphismOrderBound computed;
-    if (!compute_field_automorphism_order_bound(computed, *field)) {
+    if (!compute_field_automorphism_order_bound(
+                computed, *field,
+                primes < kOrderBoundPrimes ? primes : kOrderBoundPrimes)) {
         return false;
     }
-    bound = computed.usable && computed.lift_prime != 0 ? computed.bound : 1;
+    bound = computed.usable ? computed.bound : 1;
     return true;
 }
 
@@ -410,7 +415,8 @@ bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
     next.order = order;
     next.initialized = true;
     FieldAutomorphismOrderBound computed;
-    if (!compute_field_automorphism_order_bound(computed, *field)) {
+    if (!compute_field_automorphism_order_bound(computed, *field,
+                                                kOrderBoundPrimes)) {
         return false;
     }
     const slong n = field->degree();

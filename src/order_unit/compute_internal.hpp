@@ -278,6 +278,21 @@ public:
         grh_small_field_galois_image_retries_.fetch_add(
                 1, std::memory_order_relaxed);
     }
+    // compute_class_unit_transaction: counts the grh small-field
+    // Galois-image retries it runs directly, without the first attempt.
+    // One relaxed increment per such retry; it never changes a result.
+    static void count_grh_small_field_direct_galois_image_retry() noexcept {
+        grh_small_field_direct_galois_image_retries_.fetch_add(
+                1, std::memory_order_relaxed);
+    }
+    // compute_class_unit_transaction: true while a field that could take
+    // the grh small-field Galois-image retry directly runs the first
+    // attempt instead, as before the direct retry.  Read once per
+    // transaction.
+    static bool grh_small_field_direct_retry_disabled() noexcept {
+        return grh_small_field_direct_retry_disabled_.load(
+                std::memory_order_relaxed);
+    }
 
     // compute_class_unit_transaction: true while the grh small-field first
     // attempt, once selected, should not run and count as failed, so the
@@ -424,6 +439,10 @@ private:
             reduce_mod_units_retry_bound_hits_{0};
     inline static std::atomic<unsigned long>
             grh_small_field_galois_image_retries_{0};
+    inline static std::atomic<unsigned long>
+            grh_small_field_direct_galois_image_retries_{0};
+    inline static std::atomic<bool> grh_small_field_direct_retry_disabled_{
+            false};
     inline static std::atomic<unsigned long>
             grh_small_field_early_rank_stalls_{0};
     inline static std::atomic<slong>

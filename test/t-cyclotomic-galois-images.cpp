@@ -922,6 +922,57 @@ int test_field_automorphism_images() {
     return 0;
 }
 
+// field_automorphism_order_bound_prefix over the first k primes the order
+// bound of prepare_field_automorphism_images tests (those after 101 not
+// dividing disc(f)): a multiple of the full 15-prime bound and of |Aut(K)|
+// for every k, the degree n on a normal field for every k, and above the
+// full bound where the prefix misses the primes that lower it.  Root counts
+// of f modulo p and automorphism counts from GP 2.17: polrootsmod(f, p);
+// #nfgaloisconj(f).
+int test_field_automorphism_order_bound_prefix() {
+    struct Row {
+        std::initializer_list<slong> coefficients;
+        slong automorphisms;
+        slong full_bound;
+        slong three_prime_bound;
+    };
+    const Row rows[] = {
+            // x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10),
+            // cyclic of order 4: normal.
+            {{1, 10, -6, -10, 1}, 4, 4, 4},
+            // x^4 - 7: 2 roots modulo 103, the first prime tested.
+            {{-7, 0, 0, 0, 1}, 2, 2, 2},
+            // x^4 - 5: no root modulo 103 or 107 and 4 modulo 109; the
+            // first prime with 2 roots is 131, the sixth tested.
+            {{-5, 0, 0, 0, 1}, 2, 2, 4},
+            // x^5 - 3: trivial automorphism group.
+            {{-3, 0, 0, 0, 0, 1}, 1, 1, 1},
+    };
+    for (const Row& row : rows) {
+        silex::NumberField field = field_from(row.coefficients);
+        silex::Order order(field);
+        assert(order.maximal_order(silex::test::equation_order(field)));
+        slong full = 0;
+        assert(silex::detail::field_automorphism_order_bound_prefix(
+                full, order, 15));
+        assert(full == row.full_bound);
+        slong three = 0;
+        assert(silex::detail::field_automorphism_order_bound_prefix(
+                three, order, 3));
+        assert(three == row.three_prime_bound);
+        for (slong k = 0; k <= 16; ++k) {
+            slong prefix = 0;
+            assert(silex::detail::field_automorphism_order_bound_prefix(
+                    prefix, order, k));
+            assert(prefix >= 1 && prefix <= order.degree());
+            assert(prefix % full == 0 && full % row.automorphisms == 0);
+            assert(row.automorphisms != order.degree() ||
+                   prefix == order.degree());
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -937,7 +988,8 @@ int main() {
         test_admission_cache_images() != 0 ||
         test_admission_cache_images_not_left_out_as_rank_neutral() != 0 ||
         test_class_unit_runs() != 0 ||
-        test_field_automorphism_images() != 0) {
+        test_field_automorphism_images() != 0 ||
+        test_field_automorphism_order_bound_prefix() != 0) {
         return 1;
     }
     return 0;
