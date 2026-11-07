@@ -167,10 +167,7 @@ Changed
   Outputs are identical on 17 rows (x^2-31333, x^2-210 and 15 small-D rows,
   timing fields removed).  The callgrind instruction count of
   ``quadratic_l1_afe`` drops from 359.6M to 31.6M (11.4x) on x^2-31333 and
-  from 34.3M to 9.73M (3.53x) on x^2-210.  Busy-machine wall time of the
-  ``zeta_bf.residue`` scope (median of 21 alternating runs, profile-release)
-  is 33.1 ms to 3.41 ms (9.7x) on x^2-31333, 3.85 ms to 1.31 ms (2.9x) on
-  x^2-210 and 2.10 ms to 1.04 ms (2.0x) on x^2-10.  See
+  from 34.3M to 9.73M (3.53x) on x^2-210.  See
   :doc:`../reference/algorithms_and_sources`.
 
 - The ``benchmarks`` and ``profile-release`` CMake presets now build with

@@ -325,9 +325,11 @@ namespace {
 // candidate hR / analytic hR contains 1 and its upper endpoint is below 2,
 // so it needs a relative radius well below 1/2, not 2^-precision.  At p
 // bits, FLINT's precision mapping (quadratic_l1_afe in src/zeta/zeta.cpp)
-// takes the tolerances 2^(mmax - 1.001 p - 2 bitlen(q)), with mmax below 1
-// for real characters, and per-sum precisions of at least that, and rounds
-// the value to p bits.  Since L(1, chi_D) = 2 h R / sqrt(D) with h >= 1 and
+// takes the tolerances 2^(mmax - 1.001 p - 2 bitlen(q)), with
+// mmax <= (1/2) log2(q/pi) + 1, which the 2 bitlen(q) term absorbs, and
+// per-sum precisions of at least that, and rounds the value to p bits (the
+// second tolerance enters L scaled by sqrt(pi/q)).  Since
+// L(1, chi_D) = 2 h R / sqrt(D) with h >= 1 and
 // R >= 0.2052 (Friedman 1989, Theorem B; see
 // regulator_lower_bound_friedman_minimum in src/unit/unit.cpp), the
 // tolerances lie below 2^-p L(1, chi_D), and the relative radius of the

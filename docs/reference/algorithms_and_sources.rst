@@ -2739,8 +2739,9 @@ of the default.  It is computed in up to three steps:
 Any failure of the first step moves on to the second, so the test
 succeeds wherever the default evaluation alone succeeds.  At ``p`` bits
 FLINT's mapping takes the tolerances ``2^(mmax - 1.001 p - 2 bits(q))``,
-with ``mmax`` below 1 for a real character, and rounds the value to ``p``
-bits.  Since ``L(1, chi_D) = 2 h R / sqrt(D)`` with ``h >= 1`` and
+with ``mmax <= (1/2) log2(q/pi) + 1``, which the ``2 bits(q)`` term
+absorbs, and rounds the value to ``p`` bits (the second tolerance enters
+``L`` scaled by ``sqrt(pi/q)``).  Since ``L(1, chi_D) = 2 h R / sqrt(D)`` with ``h >= 1`` and
 ``R >= 0.2052`` (Friedman 1989, Theorem B), the tolerances lie below
 ``2^-p L(1, chi_D)`` and the relative radius of ``hR`` is a small multiple
 of ``2^-p``, so at 16 bits the quotient ball for index one is about
