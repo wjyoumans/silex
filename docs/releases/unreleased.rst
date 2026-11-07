@@ -4800,6 +4800,13 @@ Changed
 Fixed
 -----
 
+- ``Order::p_radical`` and ``Order::maximal_order`` now succeed on the equation
+  order of a defining polynomial that is not monic integral (for example
+  ``2x^2 - 6``, whose root ``sqrt(3)`` is integral), where they used to
+  return ``false`` whenever the square of a prime divided the discriminant.
+  Such orders now use the Frobenius-kernel p-radical of orders with an explicit
+  basis; monic integral equation orders are unchanged.
+
 - Silex's own integer polynomial products no longer return a wrong
   coefficient with FLINT 3.6.0, whose ``fmpz_poly_mul`` and ``fmpz_poly_sqr``
   can misread the sign of a coefficient for rare near-maximal inputs (for

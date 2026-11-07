@@ -1758,6 +1758,19 @@ int test_non_monic_quadratic_maximal_orders() {
         silex::Order equation = silex::test::equation_order(field);
         assert(equation.has_basis());
 
+        // The p-radical of the equation order itself: Z[theta] mod p is
+        // F_p[x] / (x^2 - c) with a double root for the listed p, so the
+        // radical has index p.
+        {
+            silex::Ideal radical(equation);
+            sflint::Fmpz norm;
+            sflint::Fmpz prime;
+            fmpz_set_ui(prime.raw(), row.index == 3 ? 3 : 2);
+            assert(equation.p_radical(radical, sflint::FmpzConstRef(prime)));
+            assert(radical.norm(sflint::FmpzRef(norm)));
+            assert(sflint::fmpz_equal_si(norm, row.index == 3 ? 3 : 2));
+        }
+
         sflint::Fmpz disc;
         sflint::Fmpz idx;
         assert(equation.discriminant(sflint::FmpzRef(disc)));
@@ -1772,6 +1785,40 @@ int test_non_monic_quadratic_maximal_orders() {
         assert(maximal.maximality_known());
         assert(maximal.is_maximal());
     }
+    return 0;
+}
+
+int test_non_monic_cubic_maximal_order() {
+    // 2x^3 - 40: theta = cbrt(20), Z[theta] has discriminant -10800 and the
+    // field discriminant is -2700 (gp nfdisc(x^3 - 20)), so the index is 2.
+    // For n > 2 the multiplication table of a non-monic f is not computed
+    // from f, which exercises the fallback inside the p-radical route.
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, -40);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 3, 2);
+    silex::NumberField field = field_by_polynomial(polynomial);
+    silex::Order equation = silex::test::equation_order(field);
+    assert(equation.has_basis());
+
+    silex::Ideal radical(equation);
+    sflint::Fmpz norm;
+    sflint::Fmpz prime;
+    fmpz_set_ui(prime.raw(), 2);
+    assert(equation.p_radical(radical, sflint::FmpzConstRef(prime)));
+    assert(radical.norm(sflint::FmpzRef(norm)));
+    assert(sflint::fmpz_equal_si(norm, 2));
+
+    sflint::Fmpz disc;
+    sflint::Fmpz idx;
+    assert(equation.discriminant(sflint::FmpzRef(disc)));
+    assert(sflint::fmpz_equal_si(disc, -10800));
+    silex::Order maximal(field);
+    assert(maximal.maximal_order(equation));
+    assert(maximal.discriminant(sflint::FmpzRef(disc)));
+    assert(sflint::fmpz_equal_si(disc, -2700));
+    assert(order_index(sflint::FmpzRef(idx), equation, maximal));
+    assert(sflint::fmpz_equal_si(idx, 2));
+    assert(maximal.is_maximal());
     return 0;
 }
 
@@ -1852,5 +1899,6 @@ int main() {
            0);
     assert(test_non_integral_table_fails_on_every_route() == 0);
     assert(test_non_monic_quadratic_maximal_orders() == 0);
+    assert(test_non_monic_cubic_maximal_order() == 0);
     return 0;
 }
