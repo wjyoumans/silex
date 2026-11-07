@@ -73,6 +73,9 @@ Current targets:
 - `b-silex-lat_intersection`: exact lattice intersection.
 - `b-silex-nf_ord_maximal_order`: maximal-order construction.
 - `b-silex-nf_ord_pmaximal_overorder`: p-maximal overorder construction.
+- `b-silex-nf_cyclotomic_element_layer`: Q(zeta_41) Galois image matrices
+  (index-permutation and generic rows) and embedding-root
+  refinement.
 - `b-silex-nf_clgp`: class-group and paired class/unit rows.
 - `b-silex-nf_clgp_factor_base_honesty`: focused internal factor-base rows.
 - `b-silex-nf_clgp_sunit`: in-process `BM_sunit_*` rows timing
