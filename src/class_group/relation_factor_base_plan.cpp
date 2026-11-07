@@ -994,7 +994,8 @@ bool build_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& out,
         const Order& order,
         const DiagnosticsContext* diagnostics,
-        bool* declined) noexcept {
+        bool* declined,
+        const flint::Fmpz* grh_generation_bound) noexcept {
     if (declined != nullptr) {
         *declined = false;
     }
@@ -1050,7 +1051,8 @@ bool build_maximal_imaginary_quadratic_factor_base_plan(
     next.order = order;
     next.valid = true;
     if (!specialize_maximal_imaginary_quadratic_factor_base_plan(
-                next, order, diagnostics, declined) ||
+                next, order, diagnostics, declined,
+                grh_generation_bound) ||
         !flint::fmpz_fits_si(flint::FmpzConstRef(next.working_bound)) ||
         !extend_quadratic_prime_degree_cache(
                 prime_cache, flint::FmpzConstRef(discriminant),
@@ -1210,12 +1212,18 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& plan,
         const Order& order,
         const DiagnosticsContext* diagnostics,
-        bool* declined) noexcept {
+        bool* declined,
+        const flint::Fmpz* grh_generation_bound) noexcept {
     if (declined != nullptr) {
         *declined = false;
     }
     flint::Fmpz discriminant;
     plan.maximal_imaginary_quadratic_form_route = false;
+    plan.imaginary_quadratic_grh_generation = false;
+    if (grh_generation_bound != nullptr &&
+        flint::fmpz_sgn(flint::FmpzConstRef(*grh_generation_bound)) <= 0) {
+        return false;
+    }
     if (!plan.valid || !plan.order.has_same_data(order) ||
         !maximal_imaginary_quadratic_form_order(discriminant, order)) {
         return false;
@@ -1278,12 +1286,30 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
                 diagnostics, DiagnosticsModule::class_group,
                 "class_group.relation_factor_base_plan."
                 "quadratic_generation_bound");
+        plan.imaginary_quadratic_structure_certificate = false;
+        if (grh_generation_bound != nullptr) {
+            // A `grh` transaction: generation is assumed under GRH from
+            // the prime ideals of norm at most the GRH bound (Bach 1990,
+            // Thm 4; Belabas-Diaz y Diaz-Friedman 2008, Cor 2.2), so the
+            // base is lifted to that bound when it stops short.  The GRH
+            // bound is O(log^2 |D|), far below the unconditional
+            // generation bound, so the plan neither declines nor needs the
+            // structure certificate.
+            if (flint::fmpz_cmp(
+                        flint::FmpzConstRef(plan.working_bound),
+                        flint::FmpzConstRef(*grh_generation_bound)) < 0) {
+                flint::fmpz_set(flint::FmpzRef(plan.working_bound),
+                                flint::FmpzConstRef(*grh_generation_bound));
+            }
+            plan.imaginary_quadratic_grh_generation = true;
+            plan.maximal_imaginary_quadratic_form_route = true;
+            return true;
+        }
         flint::Fmpz generation_bound;
         if (!factor_base_class_group_bound(
                     flint::FmpzRef(generation_bound), order)) {
             return false;
         }
-        plan.imaginary_quadratic_structure_certificate = false;
         if (flint::fmpz_cmp(
                     flint::FmpzConstRef(plan.working_bound),
                     flint::FmpzConstRef(generation_bound)) < 0) {

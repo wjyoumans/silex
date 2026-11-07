@@ -6013,9 +6013,19 @@ bool OrderUnitGroup::compute_with_class_group(
     const bool expected_native_hnf =
             paired_transaction && rank > 0 &&
             policy->units == detail::NativeUnitStrategy::hnf;
+    // A grh request on a maximal imaginary quadratic order may take the
+    // form backend (relation_completion_table), with the rank-zero native
+    // continuation a `proven` request uses on these orders
+    // (select_grh_imaginary_quadratic_form_policy).
+    const bool grh_imaginary_quadratic_form_route =
+            paired_transaction &&
+            options.requested_certification == CertificationMode::grh &&
+            rank == 0 && order.degree() == 2 &&
+            policy->relations ==
+                    detail::NativeRelationStrategy::relation_completion_table;
     if (paired_transaction &&
         options.requested_certification == CertificationMode::grh &&
-        order.degree() != 1) {
+        order.degree() != 1 && !grh_imaginary_quadratic_form_route) {
         expected_native_units = rank == 0
                 ? detail::NativeUnitStrategy::rank_zero
                 : detail::NativeUnitStrategy::class_relation;
@@ -6494,6 +6504,19 @@ bool OrderUnitGroup::compute_with_class_group(
                                     candidate_class_group)) {
                     return true;
                 }
+                // A grh request on the imaginary quadratic form route has
+                // its base generation recorded under GRH
+                // (record_grh_factor_base_generation_by_proof_targets);
+                // validation accepts that record in place of the
+                // unconditional check, as on the grh LLL route
+                // (validation_integer_index_prerequisites).
+                if (grh_imaginary_quadratic_form_route &&
+                    refresh_options.accept_grh_generation &&
+                    detail::ClassGroupCertificationAccess::
+                            grh_factor_base_generation_covered(
+                                    candidate_class_group)) {
+                    return true;
+                }
                 flint::Fmpz required_bound;
                 if (candidate_class_group.factor_base_generation_bound(
                             flint::FmpzRef(required_bound)) &&
@@ -6669,6 +6692,16 @@ bool OrderUnitGroup::compute_with_class_group(
                 }
             }
 
+            // The grh imaginary quadratic form route publishes the grh
+            // labels after the index-one validation, as the grh LLL route
+            // does (compute_with_relation_class_group_, publish_grh_labels),
+            // failing closed without computed torsion.
+            if (certified && grh_imaginary_quadratic_form_route &&
+                !detail::ClassGroupCertificationAccess::publish_grh_labels(
+                        candidate_class_group, candidate_units,
+                        active_diagnostics)) {
+                certified = false;
+            }
             if (certified) {
                 class_group.swap(candidate_class_group);
                 class_group.set_diagnostics(active_diagnostics);

@@ -6,6 +6,21 @@
 
 namespace silex::detail {
 
+// Bit length of |D| from which a grh imaginary-quadratic request takes h
+// from the GRH relation lattice instead of the exact class number h(D):
+// bit length >= 35, i.e. |D| >= 2^34.  Below it h(D) is counted from the
+// reduced forms.  This is independent of the cutoff 2^54 of the proven
+// class number route (imaginary_quadratic_count_max_abs_discriminant_bits).
+// On the lattice route the index-one test of a grh request uses a
+// Belabas-Friedman hR, and the completeness basis is belabas_friedman for
+// every field on it.  Measured on an idle
+// machine, single process, 11 bins of |D| from about 2^30 to 2^44, 8 fields
+// per bin, 5 interleaved reps: the lattice route is faster on the per-bin
+// sums from |D| about 2^33 up (ratio 0.83 in the bin from 2^34, 0.26 near
+// 2^44) and faster on every field from about 2^35.  The cutoff 2^34 is
+// the conservative choice.  See docs/development/class_number_route_cutoff.rst.
+inline constexpr ulong grh_imaginary_quadratic_lattice_min_abs_discriminant_bits = 35;
+
 class ClassGroupCertificationAccess {
 public:
     static bool exact_imaginary_quadratic_class_order_for_run(
@@ -67,6 +82,25 @@ public:
     // factor_base_generation_basis() while generation is not also
     // unconditional.
     static bool record_grh_factor_base_generation(
+            ClassGroupContext& context,
+            flint::FmpzConstRef grh_bound,
+            ClassGroupGenerationBasis basis) noexcept;
+
+    // record_grh_factor_base_generation for a base that need not contain
+    // every prime ideal of norm at most `grh_bound`: the maximal imaginary
+    // quadratic form backend's base keeps one prime of each split pair and
+    // no inert prime (FactorBase::
+    // build_maximal_imaginary_quadratic_relation_base).  The record is
+    // written only after the base is checked to contain, for every
+    // rational prime p <= `grh_bound`, the proof targets of p
+    // (select_factor_base_proof_targets: every prime above p of norm at
+    // most the bound except one unramified prime, whose class the product
+    // of the primes above p, a principal ideal, determines), the test the
+    // unconditional generation check applies
+    // (check_factor_base_generation_bound).  Such a base generates the same
+    // group as the full base.  Returns false, recording nothing, when a
+    // target is missing or record_grh_factor_base_generation refuses.
+    static bool record_grh_factor_base_generation_by_proof_targets(
             ClassGroupContext& context,
             flint::FmpzConstRef grh_bound,
             ClassGroupGenerationBasis basis) noexcept;

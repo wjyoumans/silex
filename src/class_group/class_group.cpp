@@ -7427,6 +7427,29 @@ bool ClassGroupCertificationAccess::record_grh_factor_base_generation(
 }
 
 bool ClassGroupCertificationAccess::
+        record_grh_factor_base_generation_by_proof_targets(
+                ClassGroupContext& context,
+                flint::FmpzConstRef grh_bound,
+                ClassGroupGenerationBasis basis) noexcept {
+    SILEX_PROFILE_SCOPE(
+            context.diagnostics_, DiagnosticsModule::class_group,
+            "class_group.grh_factor_base_generation.proof_targets");
+    if (!context.has_factor_base() || flint::fmpz_sgn(grh_bound) <= 0) {
+        return false;
+    }
+    flint::Fmpz p;
+    flint::fmpz_set_si(flint::FmpzRef(p), 2);
+    while (flint::fmpz_cmp(flint::FmpzConstRef(p), grh_bound) <= 0) {
+        if (!factor_base_covers_prime_decomposition(
+                    context.base_, flint::FmpzConstRef(p), grh_bound)) {
+            return false;
+        }
+        flint::fmpz_nextprime(flint::FmpzRef(p), flint::FmpzConstRef(p));
+    }
+    return record_grh_factor_base_generation(context, grh_bound, basis);
+}
+
+bool ClassGroupCertificationAccess::
         factor_base_generation_checked_to_required_bound(
                 const ClassGroupContext& context) noexcept {
     return context.factor_base_generation_status_ == ProofState::verified &&
@@ -7469,24 +7492,6 @@ ClassGroupCertificationAccess::factor_base_generation_different_route(
             : GenerationDifferentRoute::none;
 }
 
-namespace {
-
-// Bit length of |D| from which a grh imaginary-quadratic request takes h
-// from the GRH relation lattice instead of the exact class number h(D):
-// bit length >= 35, i.e. |D| >= 2^34.  Below it h(D) is counted from the
-// reduced forms.  This is independent of the cutoff 2^54 of the proven
-// class number route (imaginary_quadratic_count_max_abs_discriminant_bits).
-// On the lattice route the index-one test of a grh request uses a
-// Belabas-Friedman hR, and the completeness basis is belabas_friedman for
-// every field on it.  Measured on an idle
-// machine, single process, 11 bins of |D| from about 2^30 to 2^44, 8 fields
-// per bin, 5 interleaved reps: the lattice route is faster on the per-bin
-// sums from |D| about 2^33 up (ratio 0.83 in the bin from 2^34, 0.26 near
-// 2^44) and faster on every field from about 2^35.  The cutoff 2^34 is
-// the conservative choice.  See docs/development/class_number_route_cutoff.rst.
-constexpr ulong grh_imaginary_quadratic_lattice_min_abs_discriminant_bits = 35;
-
-}  // namespace
 
 bool ClassGroupCertificationAccess::
         rank_zero_quadratic_class_index_bound(

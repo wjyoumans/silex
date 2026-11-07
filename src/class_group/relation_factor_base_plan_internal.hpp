@@ -30,6 +30,12 @@ struct RelationFactorBasePlan {
     // On a field whose backend kind is not quadratic the form backend runs
     // only under such a plan (maximal_imaginary_quadratic_form_order).
     bool maximal_imaginary_quadratic_form_route = false;
+    // Set with maximal_imaginary_quadratic_form_route when the plan was
+    // built for a `grh` class/unit transaction: its generation bound is the
+    // GRH bound min(BDF, Bach) of the transaction's policy
+    // (ClassUnitExecutionPolicy::grh_generation_bound), not
+    // factor_base_class_group_bound, and the working bound reaches it.
+    bool imaginary_quadratic_grh_generation = false;
 };
 
 // The order-based test of the maximal imaginary quadratic form backend, its
@@ -65,17 +71,25 @@ bool build_relation_factor_base_plan(
 // radicand field with |D| >= 2^kImaginaryQuadraticFormLiftMaxBits, where the
 // base up to the generation bound fits the relation module limit); in the
 // second case `*declined`, when given, is set to true.
+//
+// With `grh_generation_bound` (a `grh` transaction's GRH bound min(BDF,
+// Bach)) the plan takes that bound as its generation bound in place of
+// factor_base_class_group_bound: the working bound is lifted to it when
+// the compact base stops short, the plan never declines and never plans
+// the structure certificate, and imaginary_quadratic_grh_generation is set.
 bool build_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& out,
         const Order& order,
         const DiagnosticsContext* diagnostics = nullptr,
-        bool* declined = nullptr) noexcept;
+        bool* declined = nullptr,
+        const flint::Fmpz* grh_generation_bound = nullptr) noexcept;
 
 bool specialize_maximal_imaginary_quadratic_factor_base_plan(
         RelationFactorBasePlan& plan,
         const Order& order,
         const DiagnosticsContext* diagnostics = nullptr,
-        bool* declined = nullptr) noexcept;
+        bool* declined = nullptr,
+        const flint::Fmpz* grh_generation_bound = nullptr) noexcept;
 
 // A radicand field (quadratic backend kind) whose compact base stops short
 // of the generation bound has its proven form-route base lifted to that

@@ -220,6 +220,63 @@ double elapsed_milliseconds(
     return std::chrono::duration<double, std::milli>(elapsed).count();
 }
 
+// The grh policy of a maximal imaginary quadratic order: the form backend
+// (relation_completion_table, PARI quadclassunit's relation search as the
+// `proven` route ports it) on a base lifted to the GRH generation bound
+// min(BDF, Bach), with the index-one acceptance grh requests use on these
+// fields (exact class number below |D| = 2^34, Belabas-Friedman above;
+// docs/specs/field-families.md, C3).  Returns false, leaving `policy`'s
+// strategies unselected, when the order is not such an order, the test-only
+// override forces the generic route, or the plan cannot be built; the
+// caller then selects today's grh LLL policy.
+bool select_grh_imaginary_quadratic_form_policy(
+        ClassUnitExecutionPolicy& policy,
+        flint::Fmpz& selected_bound,
+        RelationFactorBasePlan& relation_factor_base_plan,
+        const Order& order,
+        const DiagnosticsContext* diagnostics) noexcept {
+    flint::Fmpz form_discriminant;
+    if (order.degree() != 2 || policy.unit_rank != 0 ||
+        ImaginaryQuadraticFormRouteTestSeams::force_generic() ||
+        !maximal_imaginary_quadratic_form_order(form_discriminant, order)) {
+        return false;
+    }
+    bool bach_selected = false;
+    flint::Fmpz generation_bound;
+    {
+        SILEX_PROFILE_SCOPE(diagnostics, DiagnosticsModule::class_group,
+                            "class_group.grh_factor_base_bound.bound");
+        if (!grh_factor_base_bound_with_diagnostics(
+                    flint::FmpzRef(generation_bound), order, diagnostics,
+                    &bach_selected)) {
+            return false;
+        }
+    }
+    RelationFactorBasePlan plan;
+    if (!relation_search::build_maximal_imaginary_quadratic_factor_base_plan(
+                plan, order, diagnostics, nullptr, &generation_bound) ||
+        !plan.imaginary_quadratic_grh_generation) {
+        return false;
+    }
+    relation_factor_base_plan = std::move(plan);
+    flint::fmpz_set(flint::FmpzRef(selected_bound),
+                    flint::FmpzConstRef(relation_factor_base_plan.working_bound));
+    policy.grh_generation_bound.swap(generation_bound);
+    policy.grh_generation_basis = bach_selected
+            ? ClassGroupGenerationBasis::bach
+            : ClassGroupGenerationBasis::bdf;
+    policy.factor_base_bound = NativeFactorBaseBoundStrategy::grh;
+    policy.factor_base = NativeFactorBaseStrategy::relation_completion;
+    policy.relations = NativeRelationStrategy::relation_completion_table;
+    policy.units = NativeUnitStrategy::rank_zero;
+    policy.continuation = NativeContinuationStrategy::native_target_growth;
+    policy.validation = NativeValidationStrategy::shared_exact;
+    flint::fmpz_set(flint::FmpzRef(policy.selected_factor_base_bound),
+                    flint::FmpzConstRef(selected_bound));
+    policy.selected = true;
+    return true;
+}
+
 bool select_policy(
         ClassUnitExecutionPolicy& policy,
         flint::Fmpz& selected_bound,
@@ -258,6 +315,11 @@ bool select_policy(
     // exact result is relabelled conservatively at the transaction boundary.
     if (options.requested_certification == CertificationMode::grh &&
         policy.degree != 1) {
+        if (select_grh_imaginary_quadratic_form_policy(
+                    policy, selected_bound, relation_factor_base_plan, order,
+                    options.diagnostics)) {
+            return true;
+        }
         if (!grh_factor_base_bound(
                     selected_bound, order, options.diagnostics,
                     &policy.grh_generation_bound,
@@ -932,8 +994,12 @@ bool compute_class_unit_transaction(
         grh_decompositions = PrimeDecompositionCache{};
     }
 
+    // A `grh` request runs on the plan only on the imaginary quadratic form
+    // route (select_grh_imaginary_quadratic_form_policy).
     RelationFactorBasePlan* const run_plan =
-            options.requested_certification == CertificationMode::proven
+            options.requested_certification == CertificationMode::proven ||
+                    relation_factor_base_plan
+                            .imaginary_quadratic_grh_generation
             ? &relation_factor_base_plan
             : nullptr;
     ClassUnitAttemptOutcome outcome = ClassUnitAttemptOutcome::published;

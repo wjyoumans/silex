@@ -1591,11 +1591,48 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
     }
 #endif
 
+    // A `grh` transaction's plan (C3 of docs/specs/field-families.md) takes
+    // the policy's GRH bound min(BDF, Bach) as its generation bound, and
+    // generation is the GRH-conditional record written at the checkpoint
+    // (record_grh_factor_base_generation_by_proof_targets).
+    const bool grh_generation_plan =
+            plan != nullptr && plan->valid &&
+            plan->maximal_imaginary_quadratic_form_route &&
+            plan->imaginary_quadratic_grh_generation &&
+            plan->order.has_same_data(order) &&
+            class_unit_transaction_context_->audit.policy.selected &&
+            class_unit_transaction_context_->audit.policy.factor_base_bound ==
+                    detail::NativeFactorBaseBoundStrategy::grh;
     flint::Fmpz required_generation_bound;
-    if (!factor_base_class_group_bound(
-                flint::FmpzRef(required_generation_bound), order)) {
+    if (grh_generation_plan) {
+        flint::fmpz_set(
+                flint::FmpzRef(required_generation_bound),
+                flint::FmpzConstRef(class_unit_transaction_context_->audit
+                                            .policy.grh_generation_bound));
+    } else if (!factor_base_class_group_bound(
+                       flint::FmpzRef(required_generation_bound), order)) {
         return SpecializedRelationBackendStatus::failed;
     }
+    flint::Fmpz grh_abs_discriminant;
+    flint::fmpz_abs(flint::FmpzRef(grh_abs_discriminant),
+                    flint::FmpzConstRef(discriminant));
+    const bool grh_lattice_class_number =
+            grh_generation_plan &&
+            ::fmpz_bits(grh_abs_discriminant.raw()) >=
+                    detail::
+                            grh_imaginary_quadratic_lattice_min_abs_discriminant_bits;
+    auto verify_generation = [&]() noexcept {
+        if (grh_generation_plan) {
+            return detail::ClassGroupCertificationAccess::
+                    record_grh_factor_base_generation_by_proof_targets(
+                            *this,
+                            flint::FmpzConstRef(required_generation_bound),
+                            class_unit_transaction_context_->audit.policy
+                                    .grh_generation_basis);
+        }
+        return check_factor_base_generation_bound(
+                flint::FmpzConstRef(required_generation_bound));
+    };
     const bool compact_base_needs_honesty =
             flint::fmpz_cmp(
                     factor_base_bound,
@@ -1667,8 +1704,7 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
                                   *this,
                                   flint::FmpzConstRef(
                                           required_generation_bound))
-                : check_factor_base_generation_bound(
-                          flint::FmpzConstRef(required_generation_bound));
+                : verify_generation();
         if (!generation_verified) {
             return SpecializedRelationBackendStatus::failed;
         }
@@ -1797,7 +1833,16 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
                             staged_relation_module.full_rank_index(
                                     flint::FmpzRef(candidate_order));
                 }
-                if (candidate_order_ready) {
+                if (candidate_order_ready && grh_lattice_class_number) {
+                    // A grh request at |D| >= 2^34 takes h from the GRH
+                    // relation lattice: the full-rank lattice is published
+                    // and the transaction's validation applies the analytic
+                    // index-one test against a Belabas-Friedman hR
+                    // (rank_zero_quadratic_class_index_bound declines there,
+                    // grh_imaginary_quadratic_lattice_min_abs_discriminant_
+                    // bits).  No reduced forms are counted.
+                    exact_relation_lattice = true;
+                } else if (candidate_order_ready) {
                     if (!exact_class_order_ready) {
                         SILEX_PROFILE_SCOPE(
                                 active_diagnostics,
@@ -1834,7 +1879,11 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
                 }
             }
             bool published = false;
-            if (exact_relation_lattice && structure_certificate_route) {
+            // The grh form route admits the staged rows as well: the HNF
+            // rows carry entries up to h, and a witness for each costs
+            // seconds at |D| = 1e10 against microseconds for a staged row.
+            if (exact_relation_lattice &&
+                (structure_certificate_route || grh_generation_plan)) {
                 // On the structure-certificate route the staged rows
                 // themselves are admitted, each with its exact witness.
                 // They span the same lattice as the HNF basis, so the
@@ -1926,9 +1975,7 @@ ClassGroupContext::run_maximal_imaginary_quadratic_relation_backend_(
                     // closed above).
                     generation_verified =
                             !structure_certificate_route &&
-                            check_factor_base_generation_bound(
-                                    flint::FmpzConstRef(
-                                            required_generation_bound));
+                            verify_generation();
                 }
                 bool exact_presentation = false;
                 if (structure_certificate_route) {
