@@ -1732,6 +1732,49 @@ int test_integer_table_falls_back_without_monic_integral_polynomial() {
     return 0;
 }
 
+int test_non_monic_quadratic_maximal_orders() {
+    // Non-monic f with an integral root theta: Z[theta] is an order whose
+    // discriminant has a square prime factor, so maximal_order must compute
+    // the p-radical of the equation order without Dedekind's criterion.
+    struct Case {
+        slong c0;
+        slong c1;
+        slong c2;
+        slong order_disc;
+        slong field_disc;
+        slong index;
+    };
+    const Case cases[] = {
+            {-6, 0, 2, 12, 12, 1},    // theta = sqrt(3), p = 2
+            {-10, 0, 2, 20, 5, 2},    // theta = sqrt(5), p = 2
+            {-22, -2, 2, 45, 5, 3},   // theta = (1 + 3 sqrt(5)) / 2, p = 3
+    };
+    for (const Case& row : cases) {
+        sflint::FmpqPoly polynomial;
+        sflint::fmpq_poly_set_coeff_si(polynomial, 0, row.c0);
+        sflint::fmpq_poly_set_coeff_si(polynomial, 1, row.c1);
+        sflint::fmpq_poly_set_coeff_si(polynomial, 2, row.c2);
+        silex::NumberField field = field_by_polynomial(polynomial);
+        silex::Order equation = silex::test::equation_order(field);
+        assert(equation.has_basis());
+
+        sflint::Fmpz disc;
+        sflint::Fmpz idx;
+        assert(equation.discriminant(sflint::FmpzRef(disc)));
+        assert(sflint::fmpz_equal_si(disc, row.order_disc));
+
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(equation));
+        assert(maximal.discriminant(sflint::FmpzRef(disc)));
+        assert(sflint::fmpz_equal_si(disc, row.field_disc));
+        assert(order_index(sflint::FmpzRef(idx), equation, maximal));
+        assert(sflint::fmpz_equal_si(idx, row.index));
+        assert(maximal.maximality_known());
+        assert(maximal.is_maximal());
+    }
+    return 0;
+}
+
 int test_non_integral_table_fails_on_every_route() {
     using Route = silex::detail::MultiplicationTableRoute;
     // Rows 1, theta / 2, theta^2 in Q(2^(1/3)) do not span a ring:
@@ -1808,5 +1851,6 @@ int main() {
     assert(test_integer_table_falls_back_without_monic_integral_polynomial() ==
            0);
     assert(test_non_integral_table_fails_on_every_route() == 0);
+    assert(test_non_monic_quadratic_maximal_orders() == 0);
     return 0;
 }

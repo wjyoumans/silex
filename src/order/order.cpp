@@ -1482,7 +1482,14 @@ bool Order::p_radical(Ideal& out, flint::FmpzConstRef prime) const noexcept {
 
     const slong n = data_->degree_;
 
-    if (!is_equation_order()) {
+    // The p-radical of O/pO is the kernel of x -> x^q for q = p^j >= n
+    // (Cohen, GTM 138, Lemma 6.1.6); this holds for any order.  The shortcut
+    // below, I_p = (p, g(theta)) with g the squarefree kernel of f mod p,
+    // needs Z[theta] with f monic integral, so the equation order of any
+    // other defining polynomial (f non-monic with theta integral) takes the
+    // kernel route as well.
+    if (!is_equation_order() ||
+        !fmpq_poly_is_monic_integral(data_->parent_.raw_flint_field()->pol)) {
         flint::FmpzModCtx ctx(prime.raw());
         flint::FmpzModMat phi(n, n, ctx);
         flint::FmpzModMat kernel(n, n, ctx);
@@ -1540,10 +1547,6 @@ bool Order::p_radical(Ideal& out, flint::FmpzConstRef prime) const noexcept {
 
         return candidate.set_rows(flint::FmpzMatConstRef(rows)) &&
                out.set(candidate);
-    }
-
-    if (!fmpq_poly_is_monic_integral(data_->parent_.raw_flint_field()->pol)) {
-        return false;
     }
 
     Ideal p_ideal(*this);
