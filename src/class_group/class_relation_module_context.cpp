@@ -242,15 +242,17 @@ bool hnf_add_rows(slong& rank, fmpz_mat_t matrix, slong hnf_rows) noexcept {
 
 bool class_relation_hnf_uses_classical(
         flint::FmpzMatConstRef rows) noexcept {
-    // Limits of the measured range: on every matrix this route met on the
-    // class/unit corpora (proven and grh; at most 198 x 57, 121 x 95 and
-    // 121 x 97, and 2 to 7 rows of up to 1297 columns; entries of at most
-    // 6 bits) classical elimination returned the same HNF as fmpz_mat_hnf
+    // Measured range (the limits below are conservative, inside it): on every
+    // matrix this route met on the class/unit corpora (proven and grh; at
+    // most 198 x 57, 121 x 95 and 121 x 97, and 2 to 7 rows of up to 1297
+    // columns; entries of at most 6 bits) classical elimination returned the same HNF as fmpz_mat_hnf
     // with 1.0x to 20.8x fewer instructions.  Real quadratic grh relation
     // matrices outside the corpora, from 97 x 83 to 317 x 309, gave the same
     // HNF with 17x to 28x fewer.  Random lattices of large determinant favour
-    // fmpz_mat_hnf more as the dimension grows, so matrices outside this
-    // range keep fmpz_mat_hnf.
+    // fmpz_mat_hnf more as the dimension grows.  max_cols = 128 admits only
+    // the measured matrices of 97 to 128 columns; wider measured matrices
+    // (the 2 x 1297 and 7 x 161 shapes, real quadratic up to 317 x 309) and
+    // everything outside the measured range keep fmpz_mat_hnf.
     constexpr slong max_rows = 200;
     constexpr slong max_cols = 128;
     constexpr slong max_entry_bits = 6;
