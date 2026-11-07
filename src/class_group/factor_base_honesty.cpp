@@ -467,12 +467,12 @@ namespace {
 // first, images sigma_k(P) of the first target P.  T2 is invariant under
 // every automorphism: T2(sigma(x)) = sum over the embeddings tau of
 // |tau(sigma(x))|^2, and tau o sigma runs over the embeddings as tau does
-// (the Minkowski rows weigh every place alike).  So when the rows of B are a
-// reduced basis of P in order coordinates, the rows of B * M_k are a basis
-// of sigma_k(P) with the same exact T2 Gram matrix, hence the same LLL
-// bounds and the same quadratic-form data, and the enumeration of the
-// stored data over B * M_k visits sigma_k of the candidates of P in the same
-// order.  A target Q = sigma_k(P) is enumerated from that image instead of
+// (the weighted Minkowski rows give T2 as the sum over all n embeddings).
+// So when the rows of B are a reduced basis of P in order coordinates, the
+// rows of B * M_k are a basis of sigma_k(P) with the same exact T2 Gram
+// matrix, hence the same LLL bounds and the same quadratic-form data, and
+// the enumeration of the stored data over B * M_k visits sigma_k of the
+// candidates of P in the same order.  A target Q = sigma_k(P) is enumerated from that image instead of
 // its own T2 setup (HNF embedding rows, rounding, certified LLL).
 //
 // Which k: a separator beta is a row of B lying in no other prime above p.
@@ -923,6 +923,10 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
         }
         if (image_result == RequiredPrimeWitnessSearchResult::found) {
             conjugate->reused = true;
+            if (exhaustion.element_step_cap_hits >
+                exhaustion_before.element_step_cap_hits) {
+                FactorBaseHonestyStepCapSeams::record_hit();
+            }
             return image_result;
         }
         SILEX_PROFILE_EVENT(

@@ -1996,6 +1996,69 @@ int test_scan_reuses_conjugate_t2_basis() {
     return 0;
 }
 
+// The fallback of the Galois-conjugate T2 basis reuse: with the stage-0
+// element-step cap of the honesty search set to one step, the image
+// enumeration of each conjugate target of Q(zeta_7) (bound 50) stops at the
+// cap without a witness, the search resets its counts and runs the target's
+// own setup, as with the reuse disabled.  The scan must give the same result,
+// audit, random state and number of recorded step-cap hits as with the reuse
+// disabled, and it must report a fallback on each of the 2 * 4 conjugate
+// targets and no reuse.
+int test_scan_conjugate_t2_fallback_matches_own_setup() {
+    namespace search = silex::detail::relation_search;
+    using Hook = silex::detail::TestHookAccess;
+    FieldSetup setup = maximal_order_setup({1, 1, 1, 1, 1, 1, 1});
+    sflint::Fmpz bound;
+    sflint::fmpz_set_ui(sflint::FmpzRef(bound), UWORD(50));
+    silex::FactorBase base(setup.maximal_order);
+    if (!base.is_defined() || base.length() != 0) {
+        return 1;
+    }
+    search::FactorBaseHonestyScanAudit audits[2];
+    bool honest[2] = {false, false};
+    slong hits[2] = {0, 0};
+    Hook::set_factor_base_honesty_element_step_cap(1);
+    for (int i = 0; i < 2; ++i) {
+        Hook::set_factor_base_honesty_conjugate_reuse_disabled(i == 0);
+        Hook::factor_base_honesty_element_step_cap_hits_reset();
+        const bool ok = search::factor_base_honesty_check(
+                honest[i], base, sflint::FmpzConstRef(bound),
+                sflint::FmpzConstRef(bound), nullptr, UWORD(7), true, 128,
+                search::FactorBaseWitnessEscalation::bounded, nullptr,
+                &audits[i]);
+        hits[i] = Hook::factor_base_honesty_element_step_cap_hits();
+        if (!ok) {
+            Hook::set_factor_base_honesty_conjugate_reuse_disabled(false);
+            Hook::set_factor_base_honesty_element_step_cap(0);
+            return 2;
+        }
+    }
+    Hook::set_factor_base_honesty_conjugate_reuse_disabled(false);
+    Hook::set_factor_base_honesty_element_step_cap(0);
+    const search::FactorBaseHonestyScanAudit& expected = audits[0];
+    const search::FactorBaseHonestyScanAudit& audit = audits[1];
+    if (expected.conjugate_t2_reuses != 0 ||
+        expected.conjugate_t2_fallbacks != 0 || hits[0] == 0) {
+        return 3;
+    }
+    if (honest[1] != honest[0] || hits[1] != hits[0] ||
+        audit.rational_prime_checks != expected.rational_prime_checks ||
+        audit.witness_targets != expected.witness_targets ||
+        audit.witnessed_targets != expected.witnessed_targets ||
+        audit.escalated_witnessed_targets !=
+                expected.escalated_witnessed_targets ||
+        audit.max_search_stage != expected.max_search_stage ||
+        audit.t2_norm_prefilter_rejections !=
+                expected.t2_norm_prefilter_rejections ||
+        audit.final_random_state != expected.final_random_state) {
+        return 4;
+    }
+    if (audit.conjugate_t2_reuses != 0 || audit.conjugate_t2_fallbacks != 8) {
+        return 5;
+    }
+    return 0;
+}
+
 // A maximal quadratic order never queries the residue-degree route: with
 // p <= bound, the route could accept p only when p is inert, and the
 // Kronecker test accepts every inert p first.  In Q(sqrt(5)) (x^2 - x - 1,
@@ -5058,6 +5121,7 @@ int main() {
     assert(test_scan_skips_primes_with_no_ideal_under_bound() == 0);
     assert(test_scan_skips_primes_by_cyclotomic_closed_form() == 0);
     assert(test_scan_reuses_conjugate_t2_basis() == 0);
+    assert(test_scan_conjugate_t2_fallback_matches_own_setup() == 0);
     assert(test_scan_quadratic_does_not_query_residue_degree_route() == 0);
     assert(test_element_step_cap_hits_observed() == 0);
     assert(test_forced_honesty_miss_takes_rank_one_retry_path() == 0);
