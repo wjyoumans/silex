@@ -17,8 +17,9 @@
 // and publish what the generic route publishes on the same field object
 // (the test-only route override), with an isomorphic class group
 // presentation.  A form route that fails at run time falls back to the
-// generic route within the request; a plan that would need the structure
-// certificate keeps the generic route.
+// generic route within the request; a plan whose compact base stops short
+// of the generation bound (it would lift the base or need the structure
+// certificate) keeps the generic route.
 
 #include <silex/class_group.hpp>
 #include <silex/diagnostics.hpp>
@@ -459,6 +460,45 @@ void test_radicand_backend_and_structure_certificate() {
     assert(fmpz_equal(structure_class_number.raw(), kept_class_number.raw()));
 }
 
+// A field of generic kind whose compact base stops short of the generation
+// bound keeps the generic route: the form plan would lift its base to the
+// generation bound (5773 against the generic 50 for D = -100000031) and
+// take seconds, or minutes for D = -10000000799, where the generic route
+// takes milliseconds.  The published presentation is the generic one: the
+// same factor base length and invariants as the forced generic route.
+void test_family_compact_base_keeps_generic_route() {
+    const slong family_c[] = {25000008, 2500000200};  // x^2 - x + c
+    for (const slong c : family_c) {
+        const NumberField field = field_of({c, -1, 0, false});
+        assert(field.backend_kind() == NumberFieldBackendKind::generic);
+        const Order order = maximal_order_of(field);
+        ClassUnitResult family;
+        compute_proven(family, order);
+        silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(
+                true, false);
+        ClassUnitResult generic;
+        compute_proven(generic, order);
+        silex::detail::TestHookAccess::set_imaginary_quadratic_form_route(
+                false, false);
+        assert(family.routes.form_setups == 0);
+        assert(family.routes.fallbacks == 0);
+        assert(family.class_group.generator_count() ==
+               generic.class_group.generator_count());
+        const slong count = family.class_group.invariant_count();
+        assert(count == generic.class_group.invariant_count());
+        for (slong i = 0; i < count; ++i) {
+            sflint::Fmpz family_invariant;
+            sflint::Fmpz generic_invariant;
+            assert(family.class_group.invariant(
+                    sflint::FmpzRef(family_invariant), i));
+            assert(generic.class_group.invariant(
+                    sflint::FmpzRef(generic_invariant), i));
+            assert(fmpz_equal(family_invariant.raw(),
+                              generic_invariant.raw()));
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -471,6 +511,7 @@ int main() {
         test_imaginary_form_route(row);
     }
     test_radicand_backend_and_structure_certificate();
+    test_family_compact_base_keeps_generic_route();
     std::printf("quadratic family routes: %zu fields\n",
                 sizeof(kCases) / sizeof(kCases[0]));
     return 0;

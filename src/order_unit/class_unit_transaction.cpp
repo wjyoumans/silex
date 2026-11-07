@@ -306,8 +306,8 @@ bool select_policy(
         // backend's plan as before, and its failure fails the policy.  Any
         // other imaginary quadratic field takes it when the order passes
         // the backend's order-based test, and otherwise, or when that plan
-        // declines (the structure-certificate case), keeps today's generic
-        // plan.
+        // declines (its compact base stops short of the generation bound),
+        // keeps today's generic plan.
         const bool radicand_backend =
                 order.parent()->backend_kind() ==
                 NumberFieldBackendKind::quadratic;

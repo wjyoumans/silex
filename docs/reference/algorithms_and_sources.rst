@@ -2607,10 +2607,16 @@ formula's cost, used from ``2^54``, grows like ``sqrt(|D|)``; ``fmpz_fits_si`` l
 structure certificate fails, or the relation index is below ``h``, the run
 fails closed with the generic reason ``class_unit_computation_failed``, with
 no fallback.  A field of generic kind (a monic quadratic other than
-``x^2 - d``) whose plan would need the structure certificate declines the
-form route at plan time and uses the generic relation-base plan, so the
-certificate is applied to radicand fields only.  A proven request on such a
-field that the form route attempts and does not complete is retried once on
+``x^2 - d``) whose compact base stops short of the generation bound declines
+the form route at plan time and uses the generic relation-base plan, as
+before the route followed the family: the form plan would either lift the
+base to the generation bound and witness every Hermite row (about 10 seconds
+for ``x^2 - x + 25000008``, ``D = -100000031``, against milliseconds on the
+generic route with its compact base) or need the structure certificate,
+which is applied to radicand fields only.  So these fields take the form
+route only for small ``|D|`` (``x^2 - x + 251``, ``D = -1003``, takes it;
+``x^2 - x + 1007``, ``D = -4027``, does not).  A proven request
+on such a field that the form route attempts and does not complete is retried once on
 the generic route (counter ``class_unit.imaginary_quadratic_family_fallback``),
 with the plan, bound and audit fields reset as in the GRH small-field retry;
 outputs are published only on success, and the proven label is unchanged.

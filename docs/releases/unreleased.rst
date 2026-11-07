@@ -183,7 +183,10 @@ Changed
   ``-t/2`` before, ``t/2`` now), and stored outputs on such fields change.
   See :doc:`../reference/quadratic_fields`.
 - Proven ``by_polynomial(x^2-x+c)`` imaginary quadratic requests now take
-  the form backend instead of the generic route.  Their published class group
+  the form backend instead of the generic route when the backend's compact
+  factor base already reaches the generation bound, which holds only for
+  small ``|D|`` (``D = -1003`` but not ``D = -4027``); the others keep the
+  generic route.  Their published class group
   generators and presentation can differ from before; the invariants stay
   equal.  Proof rules and labels are unchanged: proven results stay proven,
   and the class number, invariants, regulator and the unit group are

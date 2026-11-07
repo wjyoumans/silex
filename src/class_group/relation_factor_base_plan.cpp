@@ -1279,6 +1279,21 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
         if (flint::fmpz_cmp(
                     flint::FmpzConstRef(plan.working_bound),
                     flint::FmpzConstRef(generation_bound)) < 0) {
+            // A field of another backend kind than quadratic keeps the
+            // generic route whenever its compact base stops short of the
+            // generation bound, as it did before this route followed the
+            // family.  The generic plan keeps a compact base (bound 50 for
+            // D = -100000031), while this plan would lift the base to the
+            // generation bound (5773 there) and reconstruct a witness for
+            // every Hermite row of its relation lattice, seconds against
+            // milliseconds.  Nor can such a field take the structure
+            // certificate, which reads the quadratic backend's radicand
+            // and residue roots (class_group.cpp,
+            // QuadraticStructureCertificate).
+            if (order.parent()->backend_kind() !=
+                NumberFieldBackendKind::quadratic) {
+                return false;
+            }
             bool exceeds_limit = false;
             if (!quadratic_base_exceeds_relation_module_limit(
                         exceeds_limit, flint::FmpzConstRef(discriminant),
@@ -1286,14 +1301,6 @@ bool specialize_maximal_imaginary_quadratic_factor_base_plan(
                 return false;
             }
             if (exceeds_limit) {
-                // The structure certificate reads the quadratic backend's
-                // radicand and residue roots (class_group.cpp,
-                // QuadraticStructureCertificate), so a field of another
-                // backend kind keeps the generic route instead.
-                if (order.parent()->backend_kind() !=
-                    NumberFieldBackendKind::quadratic) {
-                    return false;
-                }
                 // The base up to the generation bound cannot be built, so
                 // keep the compact base and certify the class group by its
                 // structure (ClassGroupGenerationBasis::
