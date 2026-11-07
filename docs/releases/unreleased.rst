@@ -159,6 +159,20 @@ Added
 Changed
 -------
 
+- The proven real-quadratic class-group index test now evaluates L(1, chi)
+  at 16 bits first, with the default-precision evaluation (and the doubled
+  step when the quotient straddles 1) as the fallback, instead of always
+  evaluating at the default precision.  ``zeta_residue``,
+  ``zeta_log_residue`` and the analytic finish keep the default precision.
+  Outputs are identical on 17 rows (x^2-31333, x^2-210 and 15 small-D rows,
+  timing fields removed).  The callgrind instruction count of
+  ``quadratic_l1_afe`` drops from 359.6M to 31.6M (11.4x) on x^2-31333 and
+  from 34.3M to 9.73M (3.53x) on x^2-210.  Busy-machine wall time of the
+  ``zeta_bf.residue`` scope (median of 21 alternating runs, profile-release)
+  is 33.1 ms to 3.41 ms (9.7x) on x^2-31333, 3.85 ms to 1.31 ms (2.9x) on
+  x^2-210 and 2.10 ms to 1.04 ms (2.0x) on x^2-10.  See
+  :doc:`../reference/algorithms_and_sources`.
+
 - The ``benchmarks`` and ``profile-release`` CMake presets now build with
   link-time optimization (``CMAKE_INTERPROCEDURAL_OPTIMIZATION``); the
   ``default``, debug-based and ``docs`` presets leave it off.  Configure falls
