@@ -4203,9 +4203,12 @@ PARI 2.17.3 ``subcyclohminus`` does for ``H = {1}`` (``pclgp.c:4081``,
 ``rel_class_num`` line 3903, ``unit_index`` line 3888, and its
 documentation): ``h^- = Q w prod_K N(-B_{1,chi}/2)`` over the imaginary
 cyclic subfields ``K`` (Washington, *Introduction to Cyclotomic Fields*,
-GTM 83, Theorem 4.17), with ``f`` the conductor of ``Q(zeta_n)``,
+GTM 83, Theorem 4.17, 1st edition, 1982), with ``f`` the conductor of
+``Q(zeta_n)``,
 ``w = lcm(2, f)`` and ``Q = 1`` exactly when ``f`` is a prime power, else
-``Q = 2``.  Silex enumerates the odd Dirichlet characters modulo ``f`` with
+``Q = 2`` (Washington, Corollary 4.13, 1st edition, applied to the conductor ``f``
+because Washington's ``n`` is not ``2 mod 4``).  Silex enumerates the odd Dirichlet characters modulo ``f``
+with
 FLINT ``dirichlet``, one per Galois orbit, takes
 ``B_{1,chi} = (1/f_chi) sum_{a <= f_chi} a chi(a)`` of the primitive
 character, and evaluates the norm as the resultant with ``Phi_d``,

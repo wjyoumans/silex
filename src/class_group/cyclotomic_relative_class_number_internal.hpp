@@ -18,7 +18,8 @@ namespace silex::detail {
 // The value follows the reference subcyclohminus (pclgp.c:4081, rel_class_num
 // at :3903, unit_index at :3888; doc functions/number_fields/subcyclohminus)
 // on H = {1}, from the analytic class number formula stated in that doc and in
-// Washington, Introduction to Cyclotomic Fields, GTM 83, Theorem 4.17:
+// Washington, Introduction to Cyclotomic Fields, GTM 83, 1st ed.
+// (1982), Theorem 4.17:
 //
 //   h^- = Q w prod_{chi odd} (-B_{1,chi} / 2),
 //
@@ -26,8 +27,10 @@ namespace silex::detail {
 // B_{1,chi} = (1/f_chi) sum_{a=1}^{f_chi} a chi(a) for the conductor f_chi of
 // chi.  f is the conductor of Q(zeta_n) (n/2 when n = 2 mod 4, else n),
 // w = #mu(Q(zeta_f)) (2f for odd f, f for 4 | f), and the Hasse unit index Q
-// is 1 when f is a prime power and 2 otherwise (that doc, its case
-// "F = Q(zeta_f)").  The product is taken over Galois orbits
+// is 1 when f is a prime power and 2 otherwise (Washington, GTM 83,
+// Cor. 4.13, 1st ed., applied to the conductor f because Washington's n is
+// not 2 mod 4; and that doc, its case "F = Q(zeta_f)").  The product is taken
+// over Galois orbits
 // {chi^k : gcd(k, ord chi) = 1}, one per imaginary cyclic subfield, as the
 // norm N_{Q(zeta_d)/Q}(-B_{1,chi}/2) for d = ord chi, which is the form of the
 // doc's formula; the norm is the resultant of Phi_d with

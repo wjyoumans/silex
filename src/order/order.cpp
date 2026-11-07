@@ -119,8 +119,8 @@ namespace {
 // Z[zeta_n] (Washington, GTM 83, Thm. 2.6), so a maximal order whose basis is
 // the power basis of such a field records CyclotomicOrderData{n}.  An order
 // carrying QuadraticOrderData (Phi_4 = x^2 + 1 under the quadratic backend)
-// keeps it, so Order::quadratic_conductor is unchanged.  Nothing reads this
-// specialization yet.
+// keeps it, so Order::quadratic_conductor is unchanged.  The relative class
+// number diagnostic reads this specialization.
 void record_cyclotomic_specialization(detail::OrderData& data) noexcept {
     if (!data.basis_is_identity_ ||
         std::holds_alternative<QuadraticOrderData>(data.specialization_)) {
