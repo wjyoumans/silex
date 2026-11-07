@@ -14,7 +14,6 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
         "SILEX_BUILD_TESTS": "ON"
       }
     },
@@ -63,6 +62,7 @@
       "inherits": "default",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
         "SILEX_BUILD_BENCHMARK_ADAPTERS": "ON",
         "SILEX_BUILD_BENCHMARKS": "ON",
         "SILEX_BUILD_RELEASE_TESTS": "ON",
@@ -95,6 +95,7 @@
       "inherits": "default",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
         "SILEX_BUILD_BENCHMARK_ADAPTERS": "ON",
         "SILEX_BUILD_BENCHMARKS": "ON",
         "SILEX_ENABLE_PROFILING": "ON",

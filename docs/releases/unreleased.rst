@@ -159,11 +159,15 @@ Added
 Changed
 -------
 
-- The ``default``, ``benchmarks`` and ``profile-release`` CMake presets now
-  build with link-time optimization (``CMAKE_INTERPROCEDURAL_OPTIMIZATION``);
-  the debug-based presets and ``docs`` leave it off.  Configure falls back to
-  a normal build with a warning when the toolchain does not support it.  Class
-  and unit outputs are unchanged on the checked rows.
+- The ``benchmarks`` and ``profile-release`` CMake presets now build with
+  link-time optimization (``CMAKE_INTERPROCEDURAL_OPTIMIZATION``); the
+  ``default``, debug-based and ``docs`` presets leave it off.  Configure falls
+  back to a normal build with a warning when the toolchain does not support it.
+  On the 184-row corpus comparison the geometric-mean wall time with it was
+  0.957 of the time without it (0.969 over the 74 rows of at least 5 ms), with
+  identical outputs.  The presets compile with ``-fno-fat-lto-objects``, so a
+  static ``libsilex.a`` built from them holds LTO bytecode only and needs the
+  same compiler to link.
 
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI

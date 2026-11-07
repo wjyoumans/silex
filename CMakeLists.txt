@@ -14,7 +14,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Link-time optimization is requested through CMAKE_INTERPROCEDURAL_OPTIMIZATION
-# (on in the default, benchmarks and profile-release presets).  Fall back to a
+# (on in the benchmarks and profile-release presets).  Fall back to a
 # normal build, with a message, when the toolchain cannot do it.
 if(CMAKE_INTERPROCEDURAL_OPTIMIZATION)
     include(CheckIPOSupported)
