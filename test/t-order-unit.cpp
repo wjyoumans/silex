@@ -2689,7 +2689,7 @@ bool t2_unit_minimum_in(const silex::Order& order,
 //   x^2 - 94: none below 120.
 // The certified B is the lower endpoint of T2 of a unit that attains M*,
 // so it lies just below M*; for x^2 - 94 the search stops at its largest
-// radius, 2 (11/10)^k >= 120 (k = 43: 120.71...), with B at most that.
+// radius, 2 (11/10)^k >= 120 (k = 43: 120.48...), with B at most that.
 int test_t2_unit_minimum_bound() {
     const silex::Order sqrt2 = t2_minimum_maximal_order({-2, 0, 1});
     assert(t2_unit_minimum_in(sqrt2, "5.9999999999", "6"));
@@ -14003,6 +14003,21 @@ int test_prove_index_bound_prescan_stable_first() {
             assert(check_unit_proof_record(proved, 1, 3,
                                            silex::ProofState::unavailable, 10,
                                            2, false));
+            // With the T2-minimum bound on, the same guard stop lies above
+            // the index bound (2), so the scan ends after ell = 2 and the
+            // result is proven with the generator unchanged.
+            silex::OrderUnitGroup bounded(order);
+            silex::ProofState bounded_status = silex::ProofState::not_checked;
+            bool bounded_changed = true;
+            assert(bounded.prove_index_bound(
+                    bounded_status, bounded_changed, start, 1,
+                    sflint::FmpzConstRef(aux_bound), 2, embeddings, 256));
+            assert(!bounded_changed);
+            assert(bounded_status == silex::ProofState::verified);
+            assert(bounded.certification_status() ==
+                   silex::CertificationMode::proven);
+            assert(bounded.free_rank() == 1);
+            assert(bounded.unit_proof_record_count() == 1);
         }
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
         assert(events.verified == (limit_range ? 0 : 1));
@@ -14092,8 +14107,10 @@ int test_prove_index_bound_prescan_not_verified_then_adjoined_root() {
                     silex::DiagnosticsModule::unit_group),
             prescan_adjoin_callback, &events);
     const StableProofScanLimitsForTesting limits(0, 10);
-    // The T2-minimum bound would end the scan after ell = 2, before the
-    // ell = 3 pass this test is about, so the proof runs without it.
+    // With the T2-minimum bound on, the first index bound is 7, so the
+    // ell = 3 pass still runs and adjoins eps; only after the restart does
+    // the bound drop to 2 and skip the repeat.  This test is about the
+    // ell = 3 pass in full (events "nrnr"), so the proof runs without it.
     const T2MinimumIndexBoundOffForTesting t2_minimum_off;
     silex::OrderUnitGroup proved(order);
     proved.set_diagnostics(&diagnostics);

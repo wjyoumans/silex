@@ -3923,10 +3923,11 @@ only shortens the scan below: the root step, the residue characters and the
 ``proven`` rule are unchanged.
 
 Orders not known to be maximal keep the regulator index bound alone, so their
-scans and labels are as before.  On a maximal order whose scan used to stop at
-the resource guard below, at an ``ell`` above the new index bound, the proof
-is now complete and the result is ``proven``, backed by
-``REG-t2min-regulator-bound``, where it used to be ``unavailable``.
+scans and labels are as before.  On a maximal order whose scan used to end
+``unavailable`` at an ``ell`` above the new index bound (for example at the
+resource guard below, at the end of the prime range, or on a pass that did
+not verify), the proof is now complete and the result is ``proven``, backed by
+``REG-t2min-regulator-bound``.
 
 Termination needs only that the supplied subgroup ``U`` has full rank, so
 that ``[O^x : U]`` is finite; it does not depend on the index bound being

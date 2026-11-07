@@ -165,10 +165,11 @@ Changed
   (``REG-t2min-regulator-bound``), and takes the smaller index bound.  The
   scan therefore ends at a smaller prime ``ell`` and examines fewer
   auxiliary primes.  Results that were ``proven`` stay ``proven``.  One label
-  changes: on a maximal order where the earlier scan stopped at its resource
-  guard (at most ``2^16`` rational primes per scan, recorded as
-  ``unavailable``) at an ``ell`` above the new bound, the result is now
-  ``proven``, and the unit group may then be a larger one.  Non-maximal
+  changes: on a maximal order where the earlier scan ended ``unavailable``
+  at an ``ell`` above the new index bound (for example at its resource guard
+  of at most ``2^16`` rational primes per scan, at the end of the prime
+  range, or on a pass that did not verify), the result is now ``proven``.
+  Non-maximal
   orders are unchanged.  See :doc:`../reference/algorithms_and_sources`.
 
 - ``grh`` class and unit requests on imaginary quadratic fields (maximal
