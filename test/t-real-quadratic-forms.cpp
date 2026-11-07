@@ -1103,6 +1103,10 @@ void check_form_relations(const silex::NumberField& field, slong bound,
     check(second_phase > 0, "relations: second phase reached", label);
 
     const slong length = base.length();
+    // The driver's form: one Relation defined once and reused for every
+    // candidate, accepted and rejected ones interleaved.
+    silex::Relation reused(base);
+    check(reused.is_defined(), "relations: reused relation defined", label);
     for (std::size_t i = 0; i < relations.size(); ++i) {
         const detail::RealQuadraticFormRelation& relation = relations[i];
         const slong index = label * 1000 + static_cast<slong>(i);
@@ -1141,6 +1145,14 @@ void check_form_relations(const silex::NumberField& field, slong bound,
         check(!detail::real_quadratic_form_relation_checked(rejected, base,
                                                             corrupted),
               "relations: route check rejects a corrupted row", index);
+        check(detail::real_quadratic_form_relation_matches(reused, relation),
+              "relations: reused check accepts", index);
+        check(::fmpz_mat_equal(reused.exponents_ref().raw(),
+                               relation.row.raw()) != 0,
+              "relations: reused relation holds the row", index);
+        check(!detail::real_quadratic_form_relation_matches(reused,
+                                                            corrupted),
+              "relations: reused check rejects a corrupted row", index);
     }
 }
 

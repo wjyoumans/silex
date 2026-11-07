@@ -447,15 +447,22 @@ RealQuadraticFormSearchStatus real_quadratic_form_next_relation(
     }
 }
 
+bool real_quadratic_form_relation_matches(
+        Relation& scratch,
+        const RealQuadraticFormRelation& relation) noexcept {
+    if (!scratch.is_defined() || !scratch.set_generator(relation.generator)) {
+        return false;
+    }
+    const flint::FmpzMatConstRef row = scratch.exponents_ref();
+    return ::fmpz_mat_equal(row.raw(), relation.row.raw()) != 0;
+}
+
 bool real_quadratic_form_relation_checked(
         Relation& out,
         const FactorBase& base,
         const RealQuadraticFormRelation& relation) noexcept {
-    if (!out.define(base) || !out.set_generator(relation.generator)) {
-        return false;
-    }
-    const flint::FmpzMatConstRef row = out.exponents_ref();
-    return ::fmpz_mat_equal(row.raw(), relation.row.raw()) != 0;
+    return out.define(base) &&
+           real_quadratic_form_relation_matches(out, relation);
 }
 
 }  // namespace detail
@@ -478,15 +485,18 @@ ClassGroupContext::run_real_quadratic_form_relations_(
             initial ? SpecializedRelationBackendStatus::unavailable
                     : SpecializedRelationBackendStatus::failed;
 
+    // One Relation over the factor base, reused for every candidate: each
+    // check sets its generator again, and the append copies the generator
+    // and the row out of it.
+    Relation relation(base_);
+    if (!relation.is_defined()) {
+        return failure;
+    }
     auto append_checked =
             [&](const detail::RealQuadraticFormRelation& candidate,
                 bool& appended) noexcept {
         appended = false;
-        Relation relation(base_);
-        if (!relation.is_defined()) {
-            return false;
-        }
-        if (!detail::real_quadratic_form_relation_checked(relation, base_,
+        if (!detail::real_quadratic_form_relation_matches(relation,
                                                           candidate)) {
             SILEX_PROFILE_EVENT(
                     active_diagnostics, DiagnosticsModule::class_group,

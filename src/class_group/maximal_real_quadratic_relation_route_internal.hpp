@@ -99,8 +99,15 @@ RealQuadraticFormSearchStatus real_quadratic_form_next_relation(
         slong max_candidates) noexcept;
 
 // Checks `relation` exactly: Relation::set_generator factors the generator
-// over `base` itself, and the result must equal the form-derived row.  On
-// success `out` holds the checked relation.
+// over the factor base of `scratch` itself, and the result must equal the
+// form-derived row.  `scratch` must already be defined over the factor base
+// the row refers to; the driver defines one and reuses it for every
+// candidate.  On success `scratch` holds the checked relation.
+bool real_quadratic_form_relation_matches(
+        Relation& scratch,
+        const RealQuadraticFormRelation& relation) noexcept;
+
+// real_quadratic_form_relation_matches after defining `out` over `base`.
 bool real_quadratic_form_relation_checked(
         Relation& out,
         const FactorBase& base,
