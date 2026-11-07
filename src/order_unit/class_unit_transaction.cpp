@@ -338,6 +338,8 @@ bool select_policy(
         // and the continuation stay as on the LLL route.
         policy.relations =
                 options.max_candidates > 0 && options.max_relations > 0 &&
+                        !ComputeTestSeams::
+                                real_quadratic_form_route_disabled() &&
                         real_quadratic_form_route_eligible(order)
                 ? NativeRelationStrategy::real_quadratic_forms
                 : NativeRelationStrategy::lll;

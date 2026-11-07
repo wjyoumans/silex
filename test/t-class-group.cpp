@@ -8892,7 +8892,8 @@ void relation_saturation_test_kernel_basis(
 }
 
 // The saturation kernel basis from FLINT's certified first LLL phase.
-// Q(sqrt(100000001)), x^2 - x - 25000000, in GRH mode, with the extension
+// Q(sqrt(100000001)), x^2 - x - 25000000, in GRH mode on the LLL relation
+// route (the real quadratic form route disabled), with the extension
 // route skipped: the relation kernel has more than one row and entries of
 // at most 250 bits, so the basis the beta rows are size-reduced against
 // comes from fmpz_lll_d_with_removal_knapsack certified by the exact
@@ -8903,6 +8904,7 @@ void relation_saturation_test_kernel_basis(
 int test_relation_saturation_kernel_basis_first_phase() {
     using silex::detail::TestHookAccess;
     TestHookAccess::set_saturation_kernel_force_transform(true);
+    TestHookAccess::set_real_quadratic_form_route_disabled(true);
     silex::NumberField field = shifted_quadratic_field(-1, -25000000);
     silex::Order equation_order = silex::test::equation_order(field);
     silex::Order maximal_order(field);
@@ -9031,6 +9033,7 @@ int test_relation_saturation_kernel_basis_first_phase() {
             basis, lll_basis_built, context));
     assert(!lll_basis_built);
     TestHookAccess::set_saturation_kernel_force_transform(false);
+    TestHookAccess::set_real_quadratic_form_route_disabled(false);
     return 0;
 }
 

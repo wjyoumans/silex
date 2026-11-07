@@ -4,7 +4,7 @@
 // (docs/specs/real-quadratic-forms.md Section 5.2): rational relations and
 // random relations found by walking the cycle of reduced indefinite forms
 // equivalent to a random product of sub-factor-base prime forms, following
-// [PARI] src/basemath/buch1.c, real_relations (lines 724-880) and
+// reference buch1.c (2.17.3), real_relations (lines 724-880) and
 // Buchquad_i (lines 969-1170), with the exact multipliers of
 // maximal_real_quadratic_relation_backend_internal.hpp as the relation
 // generators ([C] Algorithm 5.9.2; [JW] Algorithm 13.3, steps 1-3).

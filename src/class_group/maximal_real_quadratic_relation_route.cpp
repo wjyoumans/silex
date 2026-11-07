@@ -20,8 +20,8 @@
 
 // The real quadratic form route of docs/specs/real-quadratic-forms.md
 // (Sections 5 and 8, implementation step 2): relation search and class
-// group with today's relation-kernel units.  Sources: [PARI]
-// src/basemath/buch1.c (PARI 2.17.3), real_relations (724-880), Buchquad_i
+// group with today's relation-kernel units.  Sources: reference
+// buch1.c (2.17.3), real_relations (724-880), Buchquad_i
 // (969-1170), subFBquad (475-500), random_form (155-166); [C] H. Cohen,
 // GTM 138, Algorithm 5.9.2.
 

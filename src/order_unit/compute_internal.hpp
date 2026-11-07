@@ -219,6 +219,14 @@ public:
     static bool grh_small_field_disabled() noexcept {
         return grh_small_field_disabled_.load(std::memory_order_relaxed);
     }
+    // select_policy (class_unit_transaction.cpp): true while a grh request
+    // on a maximal real quadratic order should keep the LLL relation route
+    // instead of the real quadratic form route, so a test written against
+    // the LLL route's relations keeps reaching them.  Read once per call.
+    static bool real_quadratic_form_route_disabled() noexcept {
+        return real_quadratic_form_route_disabled_.load(
+                std::memory_order_relaxed);
+    }
     // select_small_field_base (class_unit_transaction.cpp): true while the
     // grh small-field bound should be floored at the proven generation
     // requirement at every degree, as above kGrhSmallFieldUnflooredMaxDegree,
@@ -406,6 +414,8 @@ private:
     inline static std::atomic<bool> forget_validation_summary_{false};
     inline static std::atomic<bool> continuation_appends_nothing_{false};
     inline static std::atomic<bool> grh_small_field_disabled_{false};
+    inline static std::atomic<bool> real_quadratic_form_route_disabled_{
+            false};
     inline static std::atomic<bool> grh_small_field_floor_forced_{false};
     inline static std::atomic<bool> fail_word_quotient_log_table_{false};
     inline static std::atomic<bool>

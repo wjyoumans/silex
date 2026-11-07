@@ -340,6 +340,15 @@ public:
                 on, std::memory_order_relaxed);
     }
 
+    // While on, grh transactions on maximal real quadratic orders keep the
+    // LLL relation route instead of the real quadratic form route
+    // (docs/specs/real-quadratic-forms.md Section 8), so a test written
+    // against the LLL route's relations keeps reaching them.
+    static void set_real_quadratic_form_route_disabled(bool on) noexcept {
+        ComputeTestSeams::real_quadratic_form_route_disabled_.store(
+                on, std::memory_order_relaxed);
+    }
+
     // While on, the grh small-field bound is floored at the proven generation
     // requirement at every degree, as it is above degree eight, so a test
     // written against a floored base of degree two to eight keeps reaching
