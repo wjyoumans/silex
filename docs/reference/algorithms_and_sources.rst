@@ -2606,11 +2606,25 @@ runs at ``|D|`` of order ``1e14`` and about ``1.8e16`` are tested;
 formula's cost, used from ``2^54``, grows like ``sqrt(|D|)``; ``fmpz_fits_si`` limits ``D`` to ``|D| < 2^63``.  When the
 structure certificate fails, or the relation index is below ``h``, the run
 fails closed with the generic reason ``class_unit_computation_failed``, with
-no fallback.
+no fallback.  A field of generic kind (a monic quadratic other than
+``x^2 - d``) whose plan would need the structure certificate declines the
+form route at plan time and uses the generic relation-base plan, so the
+certificate is applied to radicand fields only.  A proven request on such a
+field that the form route attempts and does not complete is retried once on
+the generic route (counter ``class_unit.imaginary_quadratic_family_fallback``),
+with the plan, bound and audit fields reset as in the GRH small-field retry;
+outputs are published only on success, and the proven label is unchanged.
+Radicand fields have no such fallback.
 
 The proven imaginary quadratic witness step needs, for each factor-base row,
 the Hermite normal form of the row's ideal in the order basis ``(1, omega)``
-of the maximal quadratic order.  Silex builds it directly instead of
+of the maximal quadratic order.  On a field defined by ``x^2 + bx + c`` the
+stored order basis need not be that basis: Silex builds ``omega`` from the
+discriminant ``D`` and the field generator ``theta`` (``sqrt(D) = (2 theta -
+Tr(theta)) / s`` for the integer ``s`` with ``Tr(theta)^2 - 4 N(theta) = s^2
+D``), checks that it has trace ``t`` and norm ``(t - D) / 4``, and moves
+Hermite rows and witness coordinates between the two bases by the unimodular
+change of basis (determinant plus or minus one).  Silex builds it directly instead of
 multiplying ideals, following Cohen (GTM 138): a prime above ``p`` is
 ``p Z + (omega - r) Z`` with its conjugate (Prop. 5.1.4); the product of
 ideals of coprime norm is the primitive ideal ``A Z + (omega - s) Z`` (Lemma
@@ -2619,9 +2633,12 @@ ideal of norm ``A`` has norm ``m^2 A`` (Prop. 5.2.1).  The root ``s`` is the
 Chinese remainder combination of the roots of the individual prime powers,
 each obtained from the stored root modulo ``p`` by the quadratic Hensel lift
 (Thm. 3.5.3, Alg. 3.5.5 and 3.5.6).  The builder relies on one contract:
-the factor-base prime of each column is ``p Z + (omega - r) Z`` for its
-stored root ``r``, and the conjugate column is ``p Z + (omega - (t - r)) Z``.
-Once per prime the code checks this by comparing the prime's Hermite normal
+the factor-base prime of each column is ``p Z + (omega - r) Z`` for a root
+``r`` (the stored root on a radicand field), and the conjugate column is
+``p Z + (omega - (t - r)) Z``.  On fields of generic kind there is no cached
+root: each prime is identified by comparing its Hermite normal form with
+``p Z + (omega - r) Z`` for the two candidate roots, which determines it
+exactly.  Once per prime the code checks this by comparing the prime's Hermite normal
 form with that of ``p Z + (omega - r) Z``; a row that needs the root of a
 prime failing the check is built by the ideal route.  Before the result is
 used the code checks that ``A`` divides ``N(omega - s)`` and that ``s`` is

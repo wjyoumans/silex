@@ -211,6 +211,13 @@ void test_element_layer(const NumberField& field) {
                 silex::detail::pure_square_hensel_root(
                         generic_flag, generic_root, *input, nullptr)) {
                 assert(generic_flag == flag);
+                // Each route returns an exact root; they may return opposite
+                // roots (the family route is not sign-normalized).
+                if (flag) {
+                    Element negated(field);
+                    assert(negated.negate(generic_root));
+                    assert(root.equal(generic_root) || root.equal(negated));
+                }
             }
         }
     }

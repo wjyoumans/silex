@@ -10,6 +10,7 @@
 #include <silex/element.hpp>
 #include <silex/factor_base.hpp>
 #include <silex/flint/fmpz.hpp>
+#include <silex/flint/fmpz_poly.hpp>
 #include <silex/flint/fmpz_mat.hpp>
 #include <silex/flint/qfb.hpp>
 #include <silex/number_field.hpp>
@@ -63,6 +64,37 @@ bool make_fixture(Fixture& fixture, slong radicand, slong bound,
         !fixture.base.define(fixture.order)) {
         return false;
     }
+    sflint::fmpz_set_si(sflint::FmpzRef(value), bound);
+    return incomplete
+            ? detail::TestHookAccess::
+                      build_maximal_imaginary_quadratic(
+                              fixture.base, sflint::FmpzConstRef(value))
+            : detail::FactorBaseBlockAccess::build_prime_ideal_norm_bounded(
+                      fixture.base, sflint::FmpzConstRef(value), false, 0,
+                      false, nullptr, nullptr);
+}
+
+// The same, on the maximal order of the field defined by x^2 + b x + c, whose
+// order basis (1, omega) is not the power basis when the equation order has
+// index above one (generic-kind fields).
+bool make_family_fixture(Fixture& fixture, slong b, slong c, slong bound,
+                         bool incomplete) noexcept {
+    sflint::FmpzPoly polynomial;
+    fmpz_poly_set_coeff_si(polynomial.raw(), 0, c);
+    fmpz_poly_set_coeff_si(polynomial.raw(), 1, b);
+    fmpz_poly_set_coeff_si(polynomial.raw(), 2, 1);
+    fixture.field =
+            silex::NumberField::by_polynomial(sflint::FmpzPolyConstRef(polynomial));
+    if (!fixture.field.is_defined()) {
+        return false;
+    }
+    silex::Order equation = silex::Order::equation_order(fixture.field);
+    fixture.order = silex::Order(fixture.field);
+    if (!fixture.order.maximal_order(equation) ||
+        !fixture.base.define(fixture.order)) {
+        return false;
+    }
+    sflint::Fmpz value;
     sflint::fmpz_set_si(sflint::FmpzRef(value), bound);
     return incomplete
             ? detail::TestHookAccess::
@@ -478,6 +510,56 @@ void check_ambiguous_form_conjugate(slong radicand, slong prime,
     }
 }
 
+// Non-identity order basis: the form route and the ideal route agree, and
+// the witness generator of a principal row (an exponent multiple of the class
+// exponent) generates the row ideal and equals the builder-free one.
+void check_family_fixture(slong b, slong c, bool incomplete, slong class_exponent,
+                          ulong seed, slong index_base) noexcept {
+    Fixture fixture;
+    if (!make_family_fixture(fixture, b, c, 150, incomplete)) {
+        check(false, "family fixture construction failed", index_base);
+        return;
+    }
+    const slong length = fixture.base.length();
+    check(length > 2, "family base too small", index_base);
+    for (slong j = 0; j < length; ++j) {
+        for (const slong exponent : {1, -1, 2, -3, 17}) {
+            sflint::FmpzMat row(1, length);
+            fmpz_set_si(fmpz_mat_entry(row.raw(), 0, j), exponent);
+            routes_agree(fixture, row, index_base + 1 + j);
+        }
+    }
+    random_rows(fixture, seed, 30, 6, 4, index_base + 100);
+    ulong state = seed + 7;
+    for (slong trial = 0; trial < length + 10; ++trial) {
+        sflint::FmpzMat row(1, length);
+        if (trial < length) {
+            fmpz_set_si(fmpz_mat_entry(row.raw(), 0, trial), class_exponent);
+        } else {
+            for (slong j = 0; j < length; ++j) {
+                fmpz_set_si(fmpz_mat_entry(row.raw(), 0, j),
+                            class_exponent *
+                                    (static_cast<slong>(next_random(state) % 5) - 2));
+            }
+        }
+        silex::Element with_builder(*fixture.order.parent());
+        silex::Element without_builder(*fixture.order.parent());
+        const bool ok_builder = row_generator(with_builder, fixture, row, true);
+        const bool ok_ideal = row_generator(without_builder, fixture, row, false);
+        check(ok_builder, "family witness generator failed", index_base + 200 + trial);
+        check(ok_ideal, "family fallback generator failed", index_base + 200 + trial);
+        if (ok_builder && ok_ideal) {
+            // The two routes generate the same ideal; generators agree up to
+            // the units +-1 of an imaginary quadratic field.
+            silex::Element negated(*fixture.order.parent());
+            check(negated.negate(without_builder) &&
+                          (with_builder.equal(without_builder) ||
+                           with_builder.equal(negated)),
+                  "family witness generators differ", index_base + 200 + trial);
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -524,6 +606,12 @@ int main() {
     check_fallback_generator(-31, 150, false, 3, UWORD(0x710e), 18000);
     check_fallback_generator(-105, 150, false, 2, UWORD(0x710f), 19000);
     check_root_orientation_guard(20000);
+    // Non-identity order bases: x^2 + 4x + 51 (D = -47, index 2) and
+    // x^2 + x + 52 (D = -23, index 3); h(-47) = 5, h(-23) = 3.
+    check_family_fixture(4, 51, false, 5, UWORD(0x7110), 23000);
+    check_family_fixture(4, 51, true, 5, UWORD(0x7111), 24000);
+    check_family_fixture(1, 52, false, 3, UWORD(0x7112), 25000);
+    check_family_fixture(1, 52, true, 3, UWORD(0x7113), 26000);
     // Ambiguous prime forms of split primes: (11, 8, 11) for D = -420 and
     // (17, 1, 17) for D = -1155.
     check_ambiguous_form_conjugate(-105, 11, 21000);

@@ -174,13 +174,20 @@ Changed
   quadratic, through the exact change of basis to ``sqrt(d)`` given by
   ``QuadraticField::generator_in_radicand``.  ``Element::conjugate``, which
   returned ``false`` unless ``backend_kind()`` was ``quadratic``, now
-  succeeds on those fields.  Traces, norms and square roots are unchanged
-  (each is exact on both routes).  See :doc:`../reference/quadratic_fields`.
+  succeeds on those fields.  Traces and norms are unchanged.
+  ``Element::is_square`` still verifies its root exactly, but on these fields
+  it may return the other square root (the negative of the one the generic
+  route returned); the root is not sign-normalized.  Consequently the
+  generator of the roots of unity returned for a field defined by
+  ``x^2 + bx + c`` may become its conjugate (for example ``x^2 + 4``:
+  ``-t/2`` before, ``t/2`` now), and stored outputs on such fields change.
+  See :doc:`../reference/quadratic_fields`.
 - Proven ``by_polynomial(x^2-x+c)`` imaginary quadratic requests now take
   the form backend instead of the generic route.  Their published class group
   generators and presentation can differ from before; the invariants stay
   equal.  Proof rules and labels are unchanged: proven results stay proven,
-  and the class number, invariants, units and regulator are unchanged.
+  and the class number, invariants, regulator and the unit group are
+  unchanged (a root-of-unity generator may be its conjugate, see above).
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the
