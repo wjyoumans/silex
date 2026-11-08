@@ -2137,6 +2137,151 @@ bool bf_reduce_defining_polynomial_nmod(
     return nmod_poly_degree(out.raw()) > 0;
 }
 
+// Residue degrees of a monic quartic f, squarefree modulo a prime p below
+// word_frobenius_prime_limit(4), from word-size arithmetic: `f` holds its
+// five coefficients reduced modulo p, low to high.  Returns false, leaving
+// `out` alone, where it does not decide (p at or above the limit, f not
+// monic or a root count of 3, which a squarefree quartic cannot have);
+// bf_residue_degrees_from_distinct_deg_nmod (FLINT) then decides.
+//
+// Distinct-degree factorization (Cohen, GTM 138, Section 3.4.3): for a
+// squarefree f, gcd(f, x^p - x) is the product of the linear factors of f,
+// and f divides x^(p^2) - x exactly when every irreducible factor of f has
+// degree 1 or 2, since x^(p^d) - x is the product of the monic
+// irreducibles over F_p of degree dividing d (Lidl and Niederreiter,
+// Finite Fields, 2nd ed., 1997, Theorem 3.20).  For a quartic the root
+// count r = deg gcd(f, x^p - x) fixes the degrees except at r = 0:
+// r = 4 gives 1 1 1 1, r = 2 gives 1 1 2 and r = 1 gives 1 3; at r = 0
+// the degrees are 2 2 when f divides x^(p^2) - x and 4 otherwise.  With
+// g = x^p mod f, x^(p^2) = (x^p)^p = g(x)^p = g(x^p) = g(g) mod f, as
+// a(x)^p = a(x^p) in F_p[x]; one composition of g with itself (three
+// products mod f by Horner) replaces a second powering.
+//
+// The degrees are emitted in the order FLINT's nmod_poly_factor_distinct_deg
+// (nmod_poly_factor/factor_distinct_deg.c, FLINT 3) gives them for a
+// quartic, so callers see the same vector: its coarse step at n = 4
+// (l = 2, m = 1) removes the product of the factors of degree 1 and 2 and
+// inserts the irreducible remainder first, then its fine step inserts the
+// linear part before the quadratic part.  So 1 3 comes out as {3, 1}, and
+// 1 1 2 as {1, 1, 2}.
+bool bf_word_quartic_residue_degrees(std::vector<slong>& out,
+                                     const std::array<ulong, 5>& f,
+                                     ulong p) noexcept {
+    if (p < 2 || p >= word_frobenius_prime_limit(4) || f[4] != 1) {
+        return false;
+    }
+    const WordModulus modulus = word_modulus(p);
+    std::array<ulong, 4> g{};
+    word_x_power_mod<4, WordSquare::symmetric>(g, f.data(), p, modulus);
+    std::array<ulong, 4> frobenius = g;
+    const slong roots = bf_word_linear_factor_count_from_frobenius<4>(
+            frobenius, f.data(), modulus);
+    switch (roots) {
+    case 4:
+        out.assign({1, 1, 1, 1});
+        return true;
+    case 2:
+        out.assign({1, 1, 2});
+        return true;
+    case 1:
+        out.assign({3, 1});
+        return true;
+    case 0:
+        break;
+    default:
+        return false;
+    }
+
+    // a b mod f for a, b of degree below 4.  Each unreduced coefficient of
+    // a b is a sum of at most 4 products of residues, at most 4 (p - 1)^2
+    // < 2^62, and each folded value is at most (p - 1) + (p - 1)^2; both
+    // fit a word and word_reduce reduces them.  x^k = -(f0 + ... + f3 x^3)
+    // x^(k - 4) mod f folds the coefficients 6, 5, 4 from the top down.
+    std::array<ulong, 4> negated{};
+    for (std::size_t i = 0; i < 4; ++i) {
+        negated[i] = f[i] == 0 ? 0 : p - f[i];
+    }
+    const auto multiply = [&](const std::array<ulong, 4>& a,
+                              const std::array<ulong, 4>& b) noexcept {
+        std::array<ulong, 7> product{};
+        for (std::size_t i = 0; i < 4; ++i) {
+            for (std::size_t j = 0; j < 4; ++j) {
+                product[i + j] += a[i] * b[j];
+            }
+        }
+        for (ulong& coefficient : product) {
+            coefficient = word_reduce(coefficient, modulus);
+        }
+        for (std::size_t k = 6; k >= 4; --k) {
+            const ulong top = product[k];
+            for (std::size_t i = 0; i < 4; ++i) {
+                ulong& coefficient = product[k - 4 + i];
+                coefficient =
+                        word_reduce(coefficient + top * negated[i], modulus);
+            }
+        }
+        return std::array<ulong, 4>{product[0], product[1], product[2],
+                                    product[3]};
+    };
+    // g(g) = ((g3 g + g2) g + g1) g + g0 mod f.
+    std::array<ulong, 4> composed{g[3], 0, 0, 0};
+    for (std::size_t k = 3; k-- > 0;) {
+        composed = multiply(composed, g);
+        composed[0] = composed[0] + g[k] >= p ? composed[0] + g[k] - p
+                                              : composed[0] + g[k];
+    }
+    if (composed[0] == 0 && composed[1] == 1 && composed[2] == 0 &&
+        composed[3] == 0) {
+        out.assign({2, 2});
+    } else {
+        out.assign({4});
+    }
+    return true;
+}
+
+// The residue degrees of the squarefree `reduced` (degree at least 1) from
+// FLINT's distinct-degree factorization, each degree repeated for each
+// irreducible factor of that degree, in the order of FLINT's factors.
+// `degree_scratch` has at least deg(reduced) entries.
+bool bf_residue_degrees_from_distinct_deg_nmod(
+        std::vector<slong>& out,
+        const flint::NmodPoly& reduced,
+        std::vector<slong>& degree_scratch,
+        const DiagnosticsContext* diagnostics) noexcept {
+    flint::NmodPolyFactor factorization;
+    slong* degree_data = degree_scratch.data();
+    {
+        SILEX_PROFILE_SCOPE(
+                diagnostics, DiagnosticsModule::unit_group,
+                "unit_group.zeta_bf.term.prime_decomposition_type.nmod."
+                "factor_distinct_deg");
+        nmod_poly_factor_distinct_deg(factorization.raw(), reduced.raw(),
+                                      &degree_data);
+    }
+    if (factorization.raw()->num <= 0) {
+        return false;
+    }
+
+    out.clear();
+    out.reserve(static_cast<std::size_t>(nmod_poly_degree(reduced.raw())));
+    for (slong i = 0; i < factorization.raw()->num; ++i) {
+        const slong degree = degree_scratch[static_cast<std::size_t>(i)];
+        const slong product_degree =
+                nmod_poly_degree(factorization.raw()->p + i);
+        if (degree <= 0 || product_degree <= 0 ||
+            product_degree % degree != 0) {
+            out.clear();
+            return false;
+        }
+
+        const slong count = product_degree / degree;
+        for (slong j = 0; j < count; ++j) {
+            out.push_back(degree);
+        }
+    }
+    return !out.empty();
+}
+
 bool bf_residue_degrees_from_equation_order_nmod(
         std::vector<slong>& out,
         const Order& order,
@@ -2167,6 +2312,27 @@ bool bf_residue_degrees_from_equation_order_nmod(
         return true;
     }
 
+    // A quartic below the word kernel's prime limit takes the word-size
+    // degrees (bf_word_quartic_residue_degrees), stored like FLINT's.  The
+    // defining polynomial is monic integral (bf_init_residue_degree_context)
+    // and p divides neither the order discriminant nor the equation-order
+    // index, so it is squarefree modulo p (disc(f) = [O : Z[theta]]^2
+    // disc(O), Cohen, GTM 138, Proposition 4.4.4).
+    if (context.defining_degree == 4 &&
+        context.defining_coefficients.size() == 5 &&
+        modulus < word_frobenius_prime_limit(4)) {
+        std::array<ulong, 5> f{};
+        for (std::size_t i = 0; i < f.size(); ++i) {
+            f[i] = fmpz_fdiv_ui(context.defining_coefficients[i].raw(),
+                                modulus);
+        }
+        if (bf_word_quartic_residue_degrees(out, f, modulus)) {
+            detail::OrderAccess::store_defining_polynomial_residue_degrees(
+                    order, modulus, out);
+            return true;
+        }
+    }
+
     flint::NmodPoly reduced(modulus);
     if (!bf_reduce_defining_polynomial_nmod(reduced, context, modulus,
                                             diagnostics)) {
@@ -2177,40 +2343,9 @@ bool bf_residue_degrees_from_equation_order_nmod(
                                                       diagnostics)) {
         return true;
     }
-
-    flint::NmodPolyFactor factorization;
-    slong* degree_data = degree_scratch.data();
-    {
-        SILEX_PROFILE_SCOPE(
-                diagnostics, DiagnosticsModule::unit_group,
-                "unit_group.zeta_bf.term.prime_decomposition_type.nmod."
-                "factor_distinct_deg");
-        nmod_poly_factor_distinct_deg(factorization.raw(), reduced.raw(),
-                                      &degree_data);
-    }
-    if (factorization.raw()->num <= 0) {
-        return false;
-    }
-
-    out.clear();
-    out.reserve(static_cast<std::size_t>(order.degree()));
-    for (slong i = 0; i < factorization.raw()->num; ++i) {
-        const slong degree = degree_scratch[static_cast<std::size_t>(i)];
-        const slong product_degree =
-                nmod_poly_degree(factorization.raw()->p + i);
-        if (degree <= 0 || product_degree <= 0 ||
-            product_degree % degree != 0) {
-            out.clear();
-            return false;
-        }
-
-        const slong count = product_degree / degree;
-        for (slong j = 0; j < count; ++j) {
-            out.push_back(degree);
-        }
-    }
-
-    if (out.empty()) {
+    if (!bf_residue_degrees_from_distinct_deg_nmod(out, reduced,
+                                                   degree_scratch,
+                                                   diagnostics)) {
         return false;
     }
     detail::OrderAccess::store_defining_polynomial_residue_degrees(
@@ -5878,6 +6013,36 @@ bool ZetaBfTestEntry::word_frobenius(std::vector<ulong>& symmetric,
     full_count = -1;
     return bf_word_frobenius_for_test<2>(symmetric, full, symmetric_count,
                                          full_count, f, p);
+}
+
+bool ZetaBfTestEntry::quartic_residue_degrees(
+        std::vector<slong>& word,
+        std::vector<slong>& flint_degrees,
+        const std::vector<ulong>& f,
+        ulong p) noexcept {
+    word.clear();
+    flint_degrees.clear();
+    if (p < 2 || f.size() != 5 || f[4] != 1) {
+        return false;
+    }
+    std::array<ulong, 5> coefficients{};
+    flint::NmodPoly reduced(p);
+    for (std::size_t i = 0; i < coefficients.size(); ++i) {
+        if (f[i] >= p) {
+            return false;
+        }
+        coefficients[i] = f[i];
+        nmod_poly_set_coeff_ui(reduced.raw(), static_cast<slong>(i), f[i]);
+    }
+    if (!bf_word_quartic_residue_degrees(word, coefficients, p)) {
+        word.clear();
+    }
+    std::vector<slong> degree_scratch(4);
+    if (!bf_residue_degrees_from_distinct_deg_nmod(
+                flint_degrees, reduced, degree_scratch, nullptr)) {
+        flint_degrees.clear();
+    }
+    return true;
 }
 
 bool ZetaBfTestEntry::quadratic_linear_factor_count(slong& closed_form_count,

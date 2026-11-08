@@ -261,6 +261,16 @@ class ZetaBfTestEntry {
     static bool word_square(std::vector<ulong>& symmetric,
                             std::vector<ulong>& full,
                             const std::vector<ulong>& power) noexcept;
+    // The residue degrees of the monic quartic `f` (five coefficients, low
+    // to high, reduced modulo the prime `p`), squarefree modulo p, from the
+    // word-size path of the defining-polynomial route in `word` (empty
+    // where it declines) and from its FLINT distinct-degree path in
+    // `flint_degrees`, each in the order the route returns.  Returns false
+    // when f is not five reduced coefficients with f[4] = 1 or p is below 2.
+    static bool quartic_residue_degrees(std::vector<slong>& word,
+                                        std::vector<slong>& flint_degrees,
+                                        const std::vector<ulong>& f,
+                                        ulong p) noexcept;
     // x^p mod f and the number of roots of f modulo p from the word kernel,
     // with symmetric and with full squaring, for a monic `f` (low to high)
     // of degree 2 to 20 with coefficients reduced modulo the prime p below

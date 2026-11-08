@@ -1937,6 +1937,93 @@ bool check_word_kernel_squarings() noexcept {
     return true;
 }
 
+// The word-size residue degrees of a quartic against FLINT's
+// distinct-degree path, both as the defining-polynomial route returns them
+// (the same degrees in the same order), modulo every prime below 3000 not
+// dividing disc(f) and primes on both sides of the word kernel's prime
+// limit, where the word path must decline.  The quartics are x^4 - x - 1
+// (Galois group S4, so every type 1111, 112, 13, 22 and 4 occurs), x^4 + 1,
+// x^4 - 10x^2 + 1 (V4: 1111 and 22), Phi_5 (C4: 1111, 22 and 4), x^4 - 7
+// and x^4 + 2x^3 - 3x + 5, with sparse and dense low coefficients.  Every
+// root count r = 0, 1, 2, 4, and both outcomes of r = 0 (22 and 4), must
+// occur.
+bool check_quartic_residue_degrees() noexcept {
+    const slong quartics[][4] = {
+            {-1, -1, 0, 0}, {1, 0, 0, 0}, {1, 0, -10, 0},
+            {1, 1, 1, 1},   {-7, 0, 0, 0}, {5, -3, 0, 2},
+    };
+    const std::vector<slong> types[] = {
+            {1, 1, 1, 1}, {1, 1, 2}, {3, 1}, {2, 2}, {4},
+    };
+    std::size_t hits[5] = {};
+    const ulong limit = word_linear_factor_prime_limit(4);
+    std::vector<ulong> primes;
+    for (ulong p = 2; p < 3000; p = n_nextprime(p, 1)) {
+        primes.push_back(p);
+    }
+    for (ulong p = n_nextprime(limit - 200, 1); p < limit + 200;
+         p = n_nextprime(p, 1)) {
+        primes.push_back(p);
+    }
+    std::vector<slong> word;
+    std::vector<slong> flint_degrees;
+    std::vector<ulong> f(5, 0);
+    for (const auto& quartic : quartics) {
+        sflint::FmpzPoly poly;
+        for (slong i = 0; i < 4; ++i) {
+            fmpz_poly_set_coeff_si(poly.raw(), i, quartic[i]);
+        }
+        fmpz_poly_set_coeff_si(poly.raw(), 4, 1);
+        sflint::Fmpz discriminant;
+        fmpz_poly_discriminant(discriminant.raw(), poly.raw());
+        if (fmpz_is_zero(discriminant.raw())) {
+            return false;
+        }
+        for (const ulong p : primes) {
+            if (fmpz_fdiv_ui(discriminant.raw(), p) == 0) {
+                continue;
+            }
+            for (slong i = 0; i <= 4; ++i) {
+                sflint::Fmpz coefficient;
+                fmpz_poly_get_coeff_fmpz(coefficient.raw(), poly.raw(), i);
+                f[static_cast<std::size_t>(i)] =
+                        fmpz_fdiv_ui(coefficient.raw(), p);
+            }
+            if (!silex::detail::TestHookAccess::
+                        zeta_bf_quartic_residue_degrees(word, flint_degrees,
+                                                        f, p) ||
+                flint_degrees.empty()) {
+                return false;
+            }
+            if (p >= limit) {
+                if (!word.empty()) {
+                    return false;
+                }
+                continue;
+            }
+            if (word != flint_degrees) {
+                return false;
+            }
+            bool known = false;
+            for (std::size_t t = 0; t < 5; ++t) {
+                if (word == types[t]) {
+                    ++hits[t];
+                    known = true;
+                }
+            }
+            if (!known) {
+                return false;
+            }
+        }
+    }
+    for (const std::size_t hit : hits) {
+        if (hit == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // The number of distinct roots of lead x^2 + b x + c in F_p, by evaluation
 // at every element of F_p (p small).
 slong quadratic_root_count_by_evaluation(ulong c,
@@ -2805,7 +2892,8 @@ int main() {
                    !check_linear_factor_batches() ||
                    !check_cyclotomic_linear_factor_counts() ||
                    !check_cyclotomic_residue_degrees() ||
-                   !check_word_kernel_squarings()
+                   !check_word_kernel_squarings() ||
+                   !check_quartic_residue_degrees()
             ? 1
             : 0;
 }
