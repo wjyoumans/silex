@@ -159,6 +159,17 @@ Added
 Changed
 -------
 
+- The ``grh`` relation candidates of an order that is not the equation order
+  are screened by a coordinate norm prefilter before the exact norm, as
+  already done for equation orders.  Outputs are unchanged: the JSON of 44
+  benchmark rows is identical after removing timing keys.  The callgrind
+  ``Ir`` of the LLL relation route on ``simplest_cubic_a12`` falls from
+  7,595,334 to 6,366,050 per run (-1.229M, steady state; first run 7,683,431
+  to 6,447,733); whole-process ``Ir`` of the other rows with a non-equation
+  maximal order falls by 0.3% to 3.8%.  Equation-order rows change by about
+  +0.1% in the route (about 4k ``Ir`` per run).  ``Ir`` only; no wall-time
+  claim.
+
 - The ``proven`` HNF unit witnesses reuse the analytic finish's kernel rows
   when a finish kernel was taken at the same relation count, as at the end of
   the relation search, instead of a second reduction of ``[c*A | I_n]``.  Both
