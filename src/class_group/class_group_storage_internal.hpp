@@ -34,8 +34,10 @@ namespace silex::detail {
 // field defined by exactly Phi_n or psi_n adds the Galois images of its
 // relations (relation_candidate.cpp, the Galois-image step).  Below it the
 // search draws one ideal per pivot, and only a field defined by exactly
-// Phi_n or psi_n that passes capped_galois_images_selected adds images,
-// under the capped rule of that step.  The crossover is measured, not
+// Phi_n or psi_n that passes capped_galois_images_selected, or one of
+// degree at least kCappedFieldAutomorphismImageMinDegree with
+// automorphisms found by the finder (and the small-field retry), adds
+// images, under the capped rule of that step.  The crossover is measured, not
 // sourced (see docs/reference/algorithms_and_sources.rst).
 inline constexpr slong kLargeFieldRelationSearchMinDegree = 30;
 
@@ -63,6 +65,22 @@ inline constexpr slong kCappedGaloisImageMaxDegree = 20;
 inline constexpr slong kSmallFieldGaloisImageMinDegree = 4;
 inline constexpr slong kCappedRealCyclotomicGaloisImageMaxDegree = 18;
 inline constexpr ulong kCappedGaloisImageMinFactorBaseBound = 300;
+
+// Smallest field degree at which a grh search below
+// kLargeFieldRelationSearchMinDegree on a field not defined by Phi_n or
+// psi_n adds Galois images under the capped rule whenever the automorphism
+// finder (prepare_field_automorphism_images) finds an automorphism, on
+// every attempt and not only on the small-field retry above, within the
+// Phi_n limits of capped_galois_images_selected (relation_candidate.cpp,
+// capped_cyclotomic_image_field).  The reference adds the images of every
+// relation on a field with automorphisms (add_rel, buch2.c
+// 2.17.3:2380-2410).  The floor is Silex's own, not sourced: on degree 3
+// to 8 first attempts the images made rows that publish without them up to
+// 24% slower in callgrind instructions (see the small-field retry,
+// class_unit_transaction.cpp), and on the degree 10 corpus row
+// cyclotomic_real_q10_c11_deg10, cyclic but not given as psi_n, they save
+// work as on its psi_n neighbours.
+inline constexpr slong kCappedFieldAutomorphismImageMinDegree = 9;
 
 // `real_subfield`: the field is defined by exactly psi_n rather than Phi_n.
 inline bool capped_galois_images_selected(

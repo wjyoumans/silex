@@ -930,6 +930,78 @@ int test_field_automorphism_images() {
     return 0;
 }
 
+// Below the crossover the capped image gate admits a grh field of degree
+// at least kCappedFieldAutomorphismImageMinDegree defined by neither Phi_n
+// nor psi_n when its factor base is complete and the automorphism finder
+// finds an automorphism: after one grh candidate on the cyclic degree 10
+// field of corpus row cyclotomic_real_q10_c11_deg10, with the base of
+// prime-ideal norm at most 250 (complete: the field is normal, and the
+// primes 2, 3 and 11 give primes of norm 32, 243 and 121; GP 2.17
+// idealprimedec), the context holds the finder's nine non-identity
+// automorphisms.  At norm bound 30 its base has no prime ideal (none of
+// norm at most 30), so it is not complete and the field records no
+// images without running the finder.  A degree 9 field without automorphisms
+// (x^9 - 2: its only real root generates it, so Aut is trivial) records
+// none, and so does the degree 8 field Q(i, sqrt(-3), sqrt(5)), which has
+// eight automorphisms but is below the floor, without building any data.
+int test_finder_image_gate() {
+    static_assert(silex::detail::kCappedFieldAutomorphismImageMinDegree == 9);
+    using Access = silex::detail::ClassGroupRelationSearchAccess;
+    struct Row {
+        std::initializer_list<slong> coefficients;
+        ulong bound;
+        std::size_t images;
+    };
+    const Row rows[] = {
+            {{238831, -228566, -128567, 146666, -15113, -13352, 2746, 334,
+              -97, -2, 1},
+             250,
+             9},
+            {{238831, -228566, -128567, 146666, -15113, -13352, 2746, 334,
+              -97, -2, 1},
+             30,
+             0},
+            {{-2, 0, 0, 0, 0, 0, 0, 0, 0, 1}, 250, 0},
+            {{1, 0, -3, 0, 8, 0, -3, 0, 1}, 250, 0},
+    };
+    for (const Row& row : rows) {
+        silex::NumberField field = field_from(row.coefficients);
+        silex::Order order(field);
+        assert(order.maximal_order(silex::test::equation_order(field)));
+        silex::ClassGroupContext context{order};
+        sflint::Fmpz bound;
+        fmpz_set_ui(bound.raw(), row.bound);
+        silex::FactorBase base(order);
+        assert(base.build_prime_ideal_norm_bounded(
+                sflint::FmpzConstRef(bound)));
+        assert(context.set_factor_base(base));
+        silex::OrderElement candidate;
+        assert(candidate.define(order));
+        assert(candidate.set_element(element_from(field, {2, 1})));
+        sflint::FmpzMat coordinates(1, order.degree());
+        assert(candidate.get_coordinates(sflint::FmpzMatRef(coordinates)));
+        slong candidates_tried = 0;
+        slong accepted_relations = 0;
+        bool goal_reached = false;
+        bool partial_throttle_exit = false;
+        assert(silex::detail::relation_search::try_coordinate_candidate(
+                context, order, coordinates, nullptr,
+                silex::ClassGroupRelationSource::Search, 100, 100, 100,
+                candidates_tried, accepted_relations,
+                silex::CertificationMode::grh, goal_reached,
+                partial_throttle_exit));
+        const silex::detail::CyclotomicGaloisImages* images =
+                Access::cyclotomic_galois_images(context);
+        assert(images != nullptr);
+        assert(images->initialized);
+        assert(images->order.has_same_data(order));
+        assert(images->available == (row.images > 0));
+        assert(images->image_matrices.size() == row.images);
+        assert(!images->real_subfield && images->exponents.empty());
+    }
+    return 0;
+}
+
 // field_automorphism_order_bound_prefix over the first k primes the order
 // bound of prepare_field_automorphism_images tests (those after 101 not
 // dividing disc(f)): a multiple of the full 15-prime bound and of |Aut(K)|
@@ -997,6 +1069,7 @@ int main() {
         test_admission_cache_images_not_left_out_as_rank_neutral() != 0 ||
         test_class_unit_runs() != 0 ||
         test_field_automorphism_images() != 0 ||
+        test_finder_image_gate() != 0 ||
         test_field_automorphism_order_bound_prefix() != 0) {
         return 1;
     }

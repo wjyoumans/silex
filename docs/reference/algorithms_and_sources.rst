@@ -1163,10 +1163,23 @@ found by the Hensel lifting and lattice reconstruction of
 ``_hensel``, lines 313-640).  Differences are listed in the header: only a
 monic integral polynomial, a residue-degree-one prime, no non-normal
 correction of the bound, and a Silex lifting-precision budget in place of
-``_lifting_expo``.  These only decide which automorphisms are found; every
-kept map is checked exactly.  The images are tried only on the retry of the
-small-field ``grh`` attempt after it stalls on relation rank, and only when
-every rational prime of the small base has all its prime ideals in the base.
+``_lifting_expo``.  When none of the 15 primes of the order bound has a
+root of the defining polynomial, Silex keeps searching the next ``8n``
+unramified primes for one that has, where Hecke would lift at a prime of
+larger residue degree (``Hensel.jl`` lines 131-181).  This search is a Silex
+rule, not the reference's prime choice, and its primes do not enter the
+order bound.  These only decide which automorphisms are found; every
+kept map is checked exactly.  On a field of degree at least 9 (below the
+degree-30 crossover, within the ``Phi_m`` degree and bound gate above) the
+images are tried on every ``grh`` search, under the capped rule, as on
+``Phi_m`` and ``psi_n``.  The degree floor 9 is Silex's own: on smaller
+fields images on every first attempt made rows that publish without them up
+to 24% slower in callgrind instructions, while the cyclic degree 10 corpus
+row ``cyclotomic_real_q10_c11_deg10`` (not given as ``psi_n``) gains as its
+``psi_n`` neighbours do.  Below degree 9 the images are tried only on the
+retry of the small-field ``grh`` attempt after it stalls on relation rank.
+Either way they are tried only when every rational prime of the base has
+all its prime ideals in the base.
 Where the retry can run, a field with automorphisms that is not normal runs
 it at once in place of the attempt.  Silex tells such a field by the order
 bound over only the first three primes ``_order_bound`` tests, a Silex cost

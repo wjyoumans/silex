@@ -1936,9 +1936,20 @@ detail::CyclotomicGaloisImages* prepared_cyclotomic_galois_images(
 
 // True when `order` is a field defined by exactly Phi_n or psi_n with its
 // automorphism data available, and the field degree and factor-base bound
-// pass detail::capped_galois_images_selected for that field: the fields
-// that get the capped image rule below galois_image_min_degree.  The gate
-// is tested first, so a field it excludes builds no automorphism data.
+// pass detail::capped_galois_images_selected for that field, or a field of
+// degree at least detail::kCappedFieldAutomorphismImageMinDegree defined
+// by neither on which the automorphism finder
+// (detail::prepare_field_automorphism_images) finds an automorphism, with
+// the field degree and factor-base bound passing the Phi_n limits of
+// detail::capped_galois_images_selected and every rational-prime block of
+// the factor base complete: the fields that get the capped image rule
+// below galois_image_min_degree.  The gate is tested first, so a field it
+// excludes builds no automorphism data.  On a field the finder
+// handles, its order bound (the reference's _order_bound) stops at the
+// first prime that brings it to 1, so a field without automorphisms
+// usually pays for a discriminant and a few root counts modulo p, once per
+// factor base, and the finder's lifting runs only on a field whose bound
+// exceeds 1.
 bool capped_cyclotomic_image_field(ClassGroupContext& context,
                                    const Order& order) noexcept {
     const flint::FmpzConstRef bound =
@@ -1960,19 +1971,55 @@ bool capped_cyclotomic_image_field(ClassGroupContext& context,
     }
     if (!images->initialized ||
         !same_order_parent(&images->order, &order)) {
-        // Below the crossover a field not defined by exactly Phi_n or psi_n,
-        // and a psi_n field the gate excludes, is recorded as having no
-        // images, without building its automorphism data.  The record lasts
-        // as long as the factor base: build_factor_base starts a new
-        // context storage.
+        // Below the crossover a field not defined by exactly Phi_n or psi_n
+        // of degree below kCappedFieldAutomorphismImageMinDegree, and a
+        // psi_n field the gate excludes, is recorded as having no images,
+        // without building its automorphism data.  A field of at least
+        // that degree defined by neither gets the automorphism finder's
+        // data instead, recorded the same way when it finds none.  The
+        // record lasts as long as the factor base: build_factor_base
+        // starts a new context storage.
         ulong n = 0;
         const NumberField* field = order.parent();
-        const bool admitted = field != nullptr &&
-                detail::cyclotomic_field_index(n, *field) &&
-                (n != 0 ||
-                 (real_subfield_selected &&
-                  detail::real_cyclotomic_defining_polynomial_index(
-                          *field) != 0));
+        bool admitted = false;
+        bool finder_field = false;
+        if (field != nullptr && detail::cyclotomic_field_index(n, *field)) {
+            if (n != 0) {
+                admitted = true;
+            } else if (detail::real_cyclotomic_defining_polynomial_index(
+                               *field) != 0) {
+                admitted = real_subfield_selected;
+            } else {
+                finder_field = order.degree() >=
+                        detail::kCappedFieldAutomorphismImageMinDegree;
+            }
+        }
+        if (finder_field) {
+            // The image step adds no image on a base that is not complete
+            // (add_cyclotomic_galois_image_relations), so on such a base
+            // the field is recorded as having none without running the
+            // finder, as the small-field retry does not run there either.
+            const FactorBase* base = context.factor_base();
+            bool stable = false;
+            if (base == nullptr ||
+                !detail::factor_base_rational_prime_blocks_complete(stable,
+                                                                    *base) ||
+                !stable) {
+                images->clear();
+                images->order = order;
+                images->initialized = true;
+                return false;
+            }
+            if (!detail::prepare_field_automorphism_images(*images, order)) {
+                SILEX_LOG(context.diagnostics(),
+                          DiagnosticsModule::class_group, LogLevel::detail,
+                          "field automorphism image setup failed");
+                images->clear();
+                images->order = order;
+                images->initialized = true;
+            }
+            return images->available;
+        }
         if (!admitted) {
             images->clear();
             images->order = order;
@@ -2009,8 +2056,10 @@ bool capped_cyclotomic_image_field(ClassGroupContext& context,
 // these counters; other readers of the plain counts include images).
 //
 // Below galois_image_min_degree the step runs only when `capped` is set: a
-// field defined by exactly Phi_n or psi_n (or, with small_field_images, a
-// field with automorphisms on the grh small-field retry) that passes
+// field defined by exactly Phi_n or psi_n, or one of degree at least
+// detail::kCappedFieldAutomorphismImageMinDegree with automorphisms found
+// by the finder (or, with small_field_images, a field with automorphisms on
+// the grh small-field retry), that passes
 // detail::capped_galois_images_selected.  There a kernel image does count
 // toward the kernel-unit target (it is counted in
 // galois_image_capped_kernel_relations instead), and within one relation
@@ -2027,9 +2076,11 @@ bool capped_cyclotomic_image_field(ClassGroupContext& context,
 // later cap and kernel-unit target treat them as on the generator path.
 //
 // Does nothing unless the field is exactly Phi_n or psi_n (degree at least
-// 4), or small_field_images is set (the grh small-field retry on a field with
-// automorphisms found by the internal finder), and every rational-prime block of the factor base is complete, which
-// makes the base Galois-stable.
+// 4), or has automorphisms found by the internal finder (the
+// capped_cyclotomic_image_field data at degree at least
+// detail::kCappedFieldAutomorphismImageMinDegree, or small_field_images on
+// the grh small-field retry), and every rational-prime block of the factor
+// base is complete, which makes the base Galois-stable.
 bool add_cyclotomic_galois_image_relations(
         ClassGroupContext& context,
         const Order& order,
@@ -2366,7 +2417,9 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
     bool relation_appended = false;
     // Galois images (the step below) run only on grh requests: from the
     // large-field crossover on, and below it only under the capped rule on
-    // a field defined by exactly Phi_n or psi_n that passes
+    // a field defined by exactly Phi_n or psi_n, or of degree at least
+    // detail::kCappedFieldAutomorphismImageMinDegree with automorphisms
+    // found by the finder, that passes
     // detail::capped_galois_images_selected.  Elsewhere a grh candidate
     // costs a degree test, the gate test and, on fields the gate admits, a
     // lookup of the cached automorphism data more than without the step.
