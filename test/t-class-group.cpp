@@ -1328,6 +1328,66 @@ int test_small_lll_order_basis_norm_keeps_relations() {
     return 0;
 }
 
+// build_norm_prefilter turns the order-basis coordinate norm on only for an
+// order that is neither the equation order nor on the Arb coordinate route.
+int test_build_norm_prefilter_order_basis_flag() {
+    namespace rs = silex::detail::relation_search;
+    sflint::Fmpz bound;
+    assert(set_fmpz_si(bound, 30));
+    auto field_of = [](const slong* coefficients, slong length) {
+        sflint::FmpqPoly polynomial;
+        sflint::fmpq_poly_zero(polynomial);
+        for (slong i = 0; i < length; ++i) {
+            sflint::fmpq_poly_set_coeff_si(polynomial, i, coefficients[i]);
+        }
+        return silex::test::field_by_polynomial(
+                sflint::FmpqPolyConstRef(polynomial));
+    };
+    auto build = [&](const silex::Order& order, rs::NormPrefilter& prefilter) {
+        silex::ClassGroupContext context(order);
+        assert(context.build_factor_base(sflint::FmpzConstRef(bound)));
+        assert(rs::build_norm_prefilter(prefilter, *context.factor_base(),
+                                        sflint::FmpzConstRef(bound), false));
+    };
+    constexpr slong cubic[] = {-1, -15, -12, 1};
+    const silex::NumberField cubic_field = field_of(cubic, 4);
+    {
+        // The equation order uses the field polynomial instead.
+        constexpr slong pure[] = {-2, 0, 0, 1};
+        const silex::NumberField pure_field = field_of(pure, 4);
+        const silex::Order order = silex::test::verified_maximal_order(
+                silex::test::equation_order(pure_field));
+        assert(order.is_equation_order());
+        rs::NormPrefilter prefilter;
+        build(order, prefilter);
+        assert(prefilter.has_equation_order_norm_polynomial);
+        assert(!prefilter.has_order_basis_norm_polynomial);
+    }
+    {
+        silex::Order order(cubic_field);
+        assert(order.maximal_order(silex::test::equation_order(cubic_field)));
+        rs::NormPrefilter prefilter;
+        build(order, prefilter);
+        assert(!prefilter.use_arb_coordinate_norm);
+        assert(prefilter.has_order_basis_norm_polynomial);
+    }
+    {
+        // x^8 - 1280 (degree 8, 11-bit coefficient, root 2 * 5^(1/8)): the
+        // maximal order is not the equation order and the Arb route is
+        // preferred, so the order-basis norm stays off.
+        constexpr slong arb[] = {-1280, 0, 0, 0, 0, 0, 0, 0, 1};
+        const silex::NumberField field = field_of(arb, 9);
+        silex::Order order(field);
+        assert(order.maximal_order(silex::test::equation_order(field)));
+        assert(!order.is_equation_order());
+        rs::NormPrefilter prefilter;
+        build(order, prefilter);
+        assert(prefilter.use_arb_coordinate_norm);
+        assert(!prefilter.has_order_basis_norm_polynomial);
+    }
+    return 0;
+}
+
 // Counts failed debug checks and runs of the publish_presentation
 // relation-lattice check (an expensive check logs its label before it runs).
 struct PublishLatticeCheckCounts {
@@ -10457,6 +10517,7 @@ int main() {
     test_generator_associate_precheck_off_above_degree_cap();
     test_small_lll_torsion_orbit_skip_keeps_counters();
     test_small_lll_order_basis_norm_keeps_relations();
+    test_build_norm_prefilter_order_basis_flag();
     test_publish_matches_relation_lattice_after_mixed_appends();
     test_republish_with_unchanged_basis_matches_fresh_presentation();
     test_append_keeps_index_refining_dependent_rows();

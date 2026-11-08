@@ -787,6 +787,37 @@ int test_order_basis_norm_matches_exact_norm() noexcept {
     return failures == before ? 0 : 1;
 }
 
+// A defining polynomial that is not monic makes the enable step fail: the
+// flag stays false and the norm is not handled (the exact norm runs).
+int test_order_basis_norm_non_monic_field_not_handled() noexcept {
+    const int before = failures;
+    constexpr slong non_monic[] = {-5, 0, 2};
+    const silex::NumberField field = field_from_coefficients(non_monic, 3);
+    // Z[2 theta] = Z[sqrt 10] is an order of the field (theta^2 = 5/2).
+    sflint::FmpqMat basis(2, 2);
+    fmpq_one(fmpq_mat_entry(basis.raw(), 0, 0));
+    fmpq_set_si(fmpq_mat_entry(basis.raw(), 1, 1), 2, 1);
+    silex::Order order(field);
+    check(order.set_basis(sflint::FmpqMatConstRef(basis)), "order basis");
+    relation_search::NormPrefilter prefilter;
+    prefilter.valid = true;
+    check(!relation_search::norm_prefilter_enable_order_basis_norm(prefilter,
+                                                                   order),
+          "enable fails for a non-monic defining polynomial");
+    check(!prefilter.has_order_basis_norm_polynomial, "flag stays false");
+    sflint::FmpzMat coordinates(1, order.degree());
+    fmpz_set_si(fmpz_mat_entry(coordinates.raw(), 0, 0), 3);
+    fmpz_set_si(fmpz_mat_entry(coordinates.raw(), 0, 1), 1);
+    sflint::Fmpz one;
+    fmpz_one(one.raw());
+    bool handled = true;
+    relation_search::norm_prefilter_order_basis_norm(
+            handled, prefilter, sflint::FmpzMatConstRef(coordinates),
+            sflint::FmpzConstRef(one), nullptr);
+    check(!handled, "non-monic field is not handled");
+    return failures == before ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
@@ -799,10 +830,11 @@ int main() {
     const int arb_refresh = test_copy_refreshes_after_row_rebuild();
     const int arb_threshold = test_below_threshold_takes_exact_norm();
     const int order_basis = test_order_basis_norm_matches_exact_norm();
+    const int non_monic = test_order_basis_norm_non_monic_field_not_handled();
     return screen != 0 || strip != 0 || powers != 0 || random_powers != 0 ||
                            arb_exact != 0 || arb_ambiguous != 0 ||
                            arb_refresh != 0 || arb_threshold != 0 ||
-                           order_basis != 0
+                           order_basis != 0 || non_monic != 0
                    ? 1
                    : 0;
 }
