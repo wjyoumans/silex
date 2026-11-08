@@ -890,6 +890,27 @@ Changed
   fewer); in ``grh`` mode the same rows are 1.52%, 0.83% and 1.32% fewer.
   Outputs are identical, with timing keys removed, on the 184-row ``grh``
   and ``proven`` corpus rows that finish on both builds.
+- For a quartic defining polynomial and a prime ``p`` below ``2^30``, the
+  residue degrees that the defining-polynomial route of the zeta and
+  factor-base code reads modulo ``p`` now come from word-size arithmetic
+  instead of FLINT's ``nmod_poly_factor_distinct_deg``: the number of roots,
+  ``deg gcd(f, x^p - x)``, fixes the degrees except when there is no root,
+  and then one composition ``g(g) = x^(p^2) mod f`` with ``g = x^p mod f``
+  separates ``2 2`` from ``4`` (Cohen, GTM 138, Section 3.4.3).  The
+  degrees come out in the order FLINT's factorization gives them and are
+  kept with the maximal order as before; other degrees, larger primes and
+  any case the word path does not decide keep the FLINT path.  A new test
+  compares both paths on six quartics modulo every prime below 3000 not
+  dividing the discriminant and primes around ``2^30``, and every
+  splitting type occurs.  Outputs are identical, with timing keys removed,
+  on the 34 degree-4 corpus rows in ``grh`` and ``proven`` mode and on the
+  degree-4 native benchmark rows.  Callgrind ``Ir`` of the warm class and
+  unit transaction over the 34 rows falls from 381.11M to 347.58M (-8.80%)
+  in ``grh`` mode and from 1055.20M to 920.81M (-12.74%) in ``proven``
+  mode; the 30 rows that take the path fall by 3.3% to 25.1%, the four
+  that do not (cyclotomic and real-cyclotomic closed forms) change by at
+  most +0.01%, and cubic, quintic and sextic controls by -0.05% to +0.06%.
+  ``Ir`` only; no wall-time claim.
 - On the ``grh`` small-field path (degree 2 to 20) the factor-base size
   probes after the first only count the prime ideals of their base instead
   of building it, and the minimum-size base is built only when the
