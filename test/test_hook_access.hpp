@@ -923,9 +923,10 @@ public:
             ulong q,
             ulong n,
             double target,
-            slong prec) noexcept {
+            slong prec,
+            flint::ArbVec* coefficients = nullptr) noexcept {
         return ZetaTestEntry::quadratic_afe_gamma_step_block(
-                block, truncation, shift, q, n, target, prec);
+                block, truncation, shift, q, n, target, prec, coefficients);
     }
 
     // Class-group test entries.

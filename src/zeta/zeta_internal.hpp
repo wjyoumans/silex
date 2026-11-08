@@ -682,8 +682,9 @@ class ZetaTestEntry {
     // anchored at n with anchor tolerance 2^target and coefficients at `prec`,
     // the anchor evaluated directly at `prec`, and writes its length B, its
     // number of Taylor terms M, the exponent r of its Cauchy radius R = 2^r and
-    // its truncation bound (Johansson 2021, Lemma 5, eq. 27) to `truncation`.
-    // Returns false on invalid arguments (shift > 2, q or n zero, `prec` not
+    // its truncation bound (Johansson 2021, Lemma 5, eq. 27) to `truncation`,
+    // and, when `coefficients` is not null, its Taylor coefficients
+    // K p_m / (m + 1), m < M, to `coefficients`.  Returns false on invalid arguments (shift > 2, q or n zero, `prec` not
     // positive) or when no block starts at n.
     static bool quadratic_afe_gamma_step_block(QuadraticAfeGammaStepBlock& block,
                                                mag_struct* truncation,
@@ -691,7 +692,9 @@ class ZetaTestEntry {
                                                ulong q,
                                                ulong n,
                                                double target,
-                                               slong prec) noexcept;
+                                               slong prec,
+                                               flint::ArbVec* coefficients =
+                                                       nullptr) noexcept;
 };
 
 }  // namespace silex::detail

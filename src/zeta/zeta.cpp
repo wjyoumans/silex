@@ -533,6 +533,29 @@ void quadratic_afe_gamma_direct(flint::Arb& out,
 //   Gamma(a, z + v) = Gamma(a, z) - int_z^{z+v} u^{a-1} e^{-u} du
 //                   = Gamma(a, z) + K sum_{m >= 0} p_m (-v)^{m+1} / (m + 1).
 //
+// Coefficients by recurrence.  `start` computes p_0, ..., p_{M-1} in O(M)
+// ball operations from recurrences in which every operand is positive, so
+// they involve no cancellation.  The p_m are the coefficients of
+// f(w) = e^w (1 - w / z)^{a-1} = sum_{m >= 0} p_m w^m (the identity above
+// with w replaced by -w).  For a = 1, p_m = 1 / m!.  For a = 0, splitting
+// off j = 0 in the sum defining p_m gives
+//   p_0 = 1,  p_m = 1 / m! + p_{m-1} / z.
+// For a = 1/2, f'(w) = f(w) (1 + (1 - a) / (z - w)), and comparing the
+// coefficients of w^m on both sides gives
+//   (m + 1) p_{m+1} = p_m + (1 - a) S_m / z,
+//   S_m = sum_{k=0}^{m} p_k z^{k-m} = p_m + S_{m-1} / z,  S_{-1} = 0,
+// where S_m is the coefficient of w^m in f(w) / (1 - w / z).  Eliminating
+// S_m gives z (m + 1) p_{m+1} = (z + m + 1 - a) p_m - p_{m-1}, which is
+// Johansson 2021 (cited below), section 3.2.2, eq. (22),
+//   u (n + 1) (n + 2) c_{n+2} + (n + 1) (n + 1 + u - a) c_{n+1} + n c_n = 0,
+// for the Taylor coefficients c_{m+1} = (-1)^{m+1} K p_m / (m + 1) of
+// Gamma(a, u + v) at u = z, from the differential equation
+// u y'' + (u + 1 - a) y' = 0 of y = Gamma(a, u); FLINT uses the same
+// recurrence in matrix form in `gamma_upper_taylor_bsplit`
+// (`arb_hypgeom/gamma_upper_fmpq_step_bsplit.c`).  The form above is that
+// recurrence split into two sums of positive terms, which avoids the
+// cancellation of its subtraction in ball arithmetic.
+//
 // Truncation bound (Johansson 2021, Lemma 5).  The series above is the
 // Taylor series sum_{k >= 0} c_k(z) v^k of Gamma(a, z + v) at z, with
 // c_0(z) = Gamma(a, z) and c_{m+1}(z) = (-1)^{m+1} K p_m / (m + 1): both are
@@ -584,8 +607,9 @@ void quadratic_afe_gamma_direct(flint::Arb& out,
 //
 // Error analysis.  Every quantity is an arb ball: z_{n0} and v from
 // pi / q and exact integers, K from `arb_exp`, `arb_rsqrt` and `arb_inv`,
-// p_m from exact rational constants (1 / i! and binom(2j, j) / 4^j) with
-// `arb_dot`, the coefficients K p_m / (m + 1), and the Horner evaluation.
+// p_m from the exact rational constants 1 / i! and 1 / z by the
+// recurrences above, the coefficients K p_m / (m + 1), and the Horner
+// evaluation.
 // Each ball contains the exact value of the quantity it stands for, at any
 // precision, by the inclusion property of ball arithmetic.  The truncation
 // bound is computed in upward-rounded `mag` arithmetic from an upper bound
@@ -610,7 +634,10 @@ void quadratic_afe_gamma_direct(flint::Arb& out,
 // of one Horner step (an `arb_mul` and an `arb_add`, about 35-70 ns from 64
 // to 512 bits).  A block costs `quadratic_afe_step_setup_cost` plus
 // M (M + 1) / 2 for its coefficients, and each of its values M plus
-// `quadratic_afe_step_value_cost`.  `plan` uses a block only when that cost
+// `quadratic_afe_step_value_cost`.  (The M (M + 1) / 2 is the cost of the
+// dot-product coefficient setup that the plan was tuned with; the
+// recurrences above take about 2 M steps, and the plan has not been retuned
+// for them, so it overestimates the setup cost.)  `plan` uses a block only when that cost
 // per value is below the estimated cost of a direct evaluation, a lower
 // envelope of FLINT timings at 64 to 512 bits: about 8 for e^-z (a = 1),
 // 50 + 4 z for sqrt(pi) erfc(sqrt z) (a = 1/2) and 100 + 30 z for E_1(z)
@@ -642,8 +669,6 @@ public:
         : shift_(shift),
           q_(q),
           inverse_factorial_(quadratic_afe_step_max_terms),
-          binomial_(quadratic_afe_step_max_terms),
-          weight_(quadratic_afe_step_max_terms),
           coefficient_(quadratic_afe_step_max_terms) {
         for (std::size_t k = 1; k <= log2_count_.size(); ++k) {
             log2_count_[k - 1] = std::log2(static_cast<double>(k));
@@ -714,6 +739,12 @@ public:
 
     const mag_struct* truncation() const noexcept {
         return truncation_.raw();
+    }
+
+    // The coefficients K p_m / (m + 1), m < M, of the last block started
+    // (for tests).
+    arb_srcptr coefficients() const noexcept {
+        return coefficient_.data();
     }
 
     // The check that rejected the last block `start` refused (for tests).
@@ -990,30 +1021,38 @@ public:
             ::arb_mul(k_.raw(), k_.raw(), inv_z.raw(), cprec);
         }
 
-        // Coefficients K p_m / (m + 1), and their magnitudes for `evaluate`.
-        arb_ptr weight = weight_.data();
+        // Coefficients K p_m / (m + 1), and their magnitudes for `evaluate`,
+        // with p_m from the recurrences of "Coefficients by recurrence"
+        // above: `t` holds p_m and, for a = 1/2, `sum` holds S_m.
         arb_srcptr inverse_factorial = inverse_factorial_.data();
         arb_ptr coefficient = coefficient_.data();
-        ::arb_one(power.raw());
+        flint::Arb sum;
+        if (shift_ == 1) {
+            // (1 - a) / z = 1 / (2 z), exact from 1 / z.
+            ::arb_mul_2exp_si(inv_z.raw(), inv_z.raw(), -1);
+        }
         for (slong m = 0; m < terms_; ++m) {
-            if (shift_ == 2) {
+            if (shift_ == 2 || m == 0) {
+                // p_m = 1 / m! for a = 1, and p_0 = 1.
                 ::arb_set(t.raw(), inverse_factorial + m);
+            } else if (shift_ == 0) {
+                // p_m = 1 / m! + p_{m-1} / z.
+                ::arb_mul(t.raw(), t.raw(), inv_z.raw(), cprec);
+                ::arb_add(t.raw(), t.raw(), inverse_factorial + m, cprec);
             } else {
-                if (m > 0) {
-                    ::arb_mul(power.raw(), power.raw(), inv_z.raw(), cprec);
-                }
-                if (shift_ == 1) {
-                    ::arb_mul(weight + m, power.raw(), binomial_.data() + m,
-                              cprec);
-                } else {
-                    ::arb_set(weight + m, power.raw());
-                }
-                ::arb_dot(t.raw(), nullptr, 0, weight, 1,
-                          inverse_factorial + m, -1, m + 1, cprec);
+                // p_m = (p_{m-1} + S_{m-1} / (2 z)) / m, and
+                // S_m = p_m + S_{m-1} / z below.
+                ::arb_mul(sum.raw(), sum.raw(), inv_z.raw(), cprec);
+                ::arb_add(t.raw(), t.raw(), sum.raw(), cprec);
+                ::arb_div_ui(t.raw(), t.raw(), static_cast<ulong>(m), cprec);
+                ::arb_mul_2exp_si(sum.raw(), sum.raw(), 1);
             }
-            ::arb_mul(t.raw(), t.raw(), k_.raw(), cprec);
-            ::arb_div_ui(coefficient + m, t.raw(), static_cast<ulong>(m + 1),
-                         cprec);
+            if (shift_ == 1) {
+                ::arb_add(sum.raw(), sum.raw(), t.raw(), cprec);
+            }
+            ::arb_mul(coefficient + m, t.raw(), k_.raw(), cprec);
+            ::arb_div_ui(coefficient + m, coefficient + m,
+                         static_cast<ulong>(m + 1), cprec);
             ::arb_get_mag(u.raw(), coefficient + m);
             log2_coefficient_[static_cast<std::size_t>(m)] =
                     mag_get_d_log2_approx(u.raw());
@@ -1081,7 +1120,7 @@ public:
     }
 
 private:
-    // pi / q, 1 / i! and binom(2j, j) / 4^j at precision at least `prec`.
+    // pi / q and 1 / i! at precision at least `prec`.
     void ensure_tables(slong prec) noexcept {
         if (prec <= table_prec_) {
             return;
@@ -1090,24 +1129,17 @@ private:
         ::arb_const_pi(c2_.raw(), table_prec_);
         ::arb_div_ui(c2_.raw(), c2_.raw(), q_, table_prec_);
         arb_ptr inverse_factorial = inverse_factorial_.data();
-        arb_ptr binomial = binomial_.data();
         ::arb_one(inverse_factorial);
-        ::arb_one(binomial);
         for (slong j = 1; j < quadratic_afe_step_max_terms; ++j) {
             const ulong uj = static_cast<ulong>(j);
             ::arb_div_ui(inverse_factorial + j, inverse_factorial + j - 1, uj,
                          table_prec_);
-            ::arb_mul_ui(binomial + j, binomial + j - 1, 2 * uj - 1,
-                         table_prec_);
-            ::arb_div_ui(binomial + j, binomial + j, 2 * uj, table_prec_);
         }
     }
 
     ulong shift_;
     ulong q_;
     flint::ArbVec inverse_factorial_;
-    flint::ArbVec binomial_;
-    flint::ArbVec weight_;
     flint::ArbVec coefficient_;
     flint::Arb c2_;
     flint::Arb k_;
@@ -6270,7 +6302,8 @@ bool ZetaTestEntry::quadratic_afe_gamma_step_block(QuadraticAfeGammaStepBlock& b
                                     ulong q,
                                     ulong n,
                                     double target,
-                                    slong prec) noexcept {
+                                    slong prec,
+                                    flint::ArbVec* coefficients) noexcept {
     block = QuadraticAfeGammaStepBlock{};
     if (shift > 2 || q < 1 || n < 1 || prec <= 0) {
         return false;
@@ -6290,6 +6323,13 @@ bool ZetaTestEntry::quadratic_afe_gamma_step_block(QuadraticAfeGammaStepBlock& b
     block.terms = stepper.terms();
     block.radius_exponent = stepper.radius_exponent();
     mag_set(truncation, stepper.truncation());
+    if (coefficients != nullptr) {
+        flint::ArbVec copy(stepper.terms());
+        for (slong m = 0; m < stepper.terms(); ++m) {
+            ::arb_set(copy.data() + m, stepper.coefficients() + m);
+        }
+        *coefficients = std::move(copy);
+    }
     return true;
 }
 

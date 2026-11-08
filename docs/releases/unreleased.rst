@@ -2942,7 +2942,11 @@ Changed
   terms (up to 48) and the choice between a block and a direct evaluation come
   from a measured cost model.  Every value remains a rigorous enclosure;
   published outputs and certification are unchanged on the tested ``proven``
-  corpus rows, and the radii of the intermediate balls differ.  See "Number fields, orders, and ideals" in
+  corpus rows, and the radii of the intermediate balls differ.  Each block's
+  Taylor coefficients now come from recurrences in ``O(M)`` ball operations
+  (Johansson's eq. (22), rewritten without subtraction) instead of ``O(M^2)``
+  dot products; published outputs, including the regulator radius, are
+  unchanged on the ``proven`` corpus rows.  See "Number fields, orders, and ideals" in
   :doc:`../reference/algorithms_and_sources`.
 
 - When the relation search factors an integral relation generator ``g`` through

@@ -1015,6 +1015,11 @@ void check_gamma_stepping_against_hypgeom() {
 // coefficients c_0, ..., c_M at z (FLINT `arb_hypgeom_gamma_upper_series`)
 // times v_max^n, all at 1024 bits.  The bound must contain that tail and
 // meet the anchor tolerance 2^target.
+//
+// The block's coefficients K p_m / (m + 1), computed by recurrence, must
+// each contain (-1)^(m+1) c_(m+1) at 1024 bits, both FLINT's and the one
+// from the direct sum p_m = sum_(j <= m) |binom(a - 1, j)| z^-j / (m - j)!,
+// and keep a relative radius within 2^(16 - prec).
 struct StepBoundCase {
     ulong shift;
     ulong q;
@@ -1022,6 +1027,70 @@ struct StepBoundCase {
     double target;
     slong prec;
 };
+
+void check_step_coefficients(const sflint::ArbVec& coefficients,
+                             const arb_poly_t series,
+                             ulong shift,
+                             const sflint::Arb& z,
+                             slong prec,
+                             slong hp) {
+    // K = e^-z z^(a-1), |binom(a - 1, j)| and 1 / i! at hp bits.
+    sflint::Arb k;
+    sflint::Arb inv_z;
+    sflint::Arb t;
+    ::arb_neg(t.raw(), z.raw());
+    ::arb_exp(k.raw(), t.raw(), hp);
+    ::arb_inv(inv_z.raw(), z.raw(), hp);
+    if (shift == 1) {
+        ::arb_rsqrt(t.raw(), z.raw(), hp);
+        ::arb_mul(k.raw(), k.raw(), t.raw(), hp);
+    } else if (shift == 0) {
+        ::arb_mul(k.raw(), k.raw(), inv_z.raw(), hp);
+    }
+    const slong terms = coefficients.length();
+    sflint::ArbVec weight(terms);
+    sflint::ArbVec inverse_factorial(terms);
+    ::arb_one(weight.data());
+    ::arb_one(inverse_factorial.data());
+    for (slong j = 1; j < terms; ++j) {
+        const ulong uj = static_cast<ulong>(j);
+        ::arb_div_ui(inverse_factorial.data() + j,
+                     inverse_factorial.data() + j - 1, uj, hp);
+        // |binom(a - 1, j)| z^-j: z^-j for a = 0, binom(2j, j) / 4^j z^-j
+        // for a = 1/2, 0 for a = 1.
+        ::arb_mul(weight.data() + j, weight.data() + j - 1, inv_z.raw(), hp);
+        if (shift == 1) {
+            ::arb_mul_ui(weight.data() + j, weight.data() + j, 2 * uj - 1, hp);
+            ::arb_div_ui(weight.data() + j, weight.data() + j, 2 * uj, hp);
+        } else if (shift == 2) {
+            ::arb_zero(weight.data() + j);
+        }
+    }
+
+    sflint::Arb direct;
+    sflint::Arb flint_coefficient;
+    MagGuard relative;
+    for (slong m = 0; m < terms; ++m) {
+        const arb_srcptr stepped = coefficients.data() + m;
+        ::arb_dot(direct.raw(), nullptr, 0, weight.data(), 1,
+                  inverse_factorial.data() + m, -1, m + 1, hp);
+        ::arb_mul(direct.raw(), direct.raw(), k.raw(), hp);
+        ::arb_div_ui(direct.raw(), direct.raw(), static_cast<ulong>(m + 1), hp);
+        assert(radius_lt_2exp_si(direct, -400));
+        assert(::arb_contains(stepped, direct.raw()) != 0);
+
+        arb_poly_get_coeff_arb(flint_coefficient.raw(), series, m + 1);
+        if (m % 2 == 0) {
+            ::arb_neg(flint_coefficient.raw(), flint_coefficient.raw());
+        }
+        assert(::arb_contains(stepped, flint_coefficient.raw()) != 0);
+
+        // Relative radius at most 2^(16 - prec).
+        ::arb_get_mag_lower(relative.value, direct.raw());
+        mag_mul_2exp_si(relative.value, relative.value, 16 - prec);
+        assert(mag_cmp(arb_radref(stepped), relative.value) <= 0);
+    }
+}
 
 void check_step_truncation_bound(const StepBoundCase& c) {
     const slong hp = 1024;
@@ -1032,6 +1101,15 @@ void check_step_truncation_bound(const StepBoundCase& c) {
     assert(block.block >= 4);
     assert(block.terms >= 1);
     assert(mag_cmp_2exp_si(bound.value, static_cast<slong>(c.target)) <= 0);
+
+    sflint::ArbVec coefficients(0);
+    MagGuard ignored;
+    silex::detail::QuadraticAfeGammaStepBlock same;
+    assert(silex::detail::TestHookAccess::quadratic_afe_gamma_step_block(
+            same, ignored.value, c.shift, c.q, c.n, c.target, c.prec,
+            &coefficients));
+    assert(same.terms == block.terms && same.block == block.block);
+    assert(coefficients.length() == block.terms);
 
     sflint::Arb a;
     sflint::Arb z;
@@ -1056,6 +1134,7 @@ void check_step_truncation_bound(const StepBoundCase& c) {
     arb_poly_set_coeff_si(h, 1, 1);
     arb_hypgeom_gamma_upper_series(g, a.raw(), h, 0, block.terms + 1, hp);
     arb_poly_evaluate(value.raw(), g, v.raw(), hp);
+    check_step_coefficients(coefficients, g, c.shift, z, c.prec, hp);
     arb_poly_clear(h);
     arb_poly_clear(g);
 

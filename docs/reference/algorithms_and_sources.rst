@@ -2907,6 +2907,24 @@ uses ``R >= z_{n0}``).  The first anchor is a direct evaluation and each
 later anchor is the stepped value at the end of the previous block, so by
 induction every value is a ball containing the exact ``Gamma(a, z_n)``.
 
+The coefficients ``p_0, ..., p_{M-1}`` of a block are computed in ``O(M)``
+ball operations by recurrences whose operands are all positive, so they
+involve no cancellation.  The ``p_m`` are the coefficients of
+``f(w) = exp(w) (1 - w / z)^(a-1)``.  For ``a = 1``, ``p_m = 1 / m!``.  For
+``a = 0``, splitting off ``j = 0`` in the sum above gives ``p_m = 1 / m! +
+p_{m-1} / z`` with ``p_0 = 1``.  For ``a = 1/2``, comparing coefficients in
+``f'(w) = f(w) (1 + (1 - a) / (z - w))`` gives ``(m + 1) p_{m+1} = p_m +
+(1 - a) S_m / z`` with ``S_m = p_m + S_{m-1} / z`` and ``S_{-1} = 0``.
+Eliminating ``S_m`` gives ``z (m + 1) p_{m+1} = (z + m + 1 - a) p_m -
+p_{m-1}``, which is Johansson's recurrence (section 3.2.2, eq. (22))
+``u (n + 1) (n + 2) c_{n+2} + (n + 1) (n + 1 + u - a) c_{n+1} + n c_n = 0``
+for the Taylor coefficients ``c_{m+1} = (-1)^(m+1) K p_m / (m + 1)``,
+derived from the differential equation ``u y'' + (u + 1 - a) y' = 0`` of
+``y = Gamma(a, u)``.  FLINT uses that recurrence in matrix form in
+``gamma_upper_taylor_bsplit``.  The rounding errors of the recurrences are
+carried in the balls, so the coefficients are enclosures of the exact
+``K p_m / (m + 1)`` at any precision.
+
 The block plan is chosen in floating point and affects only the width and the
 cost, not the validity, of the enclosure.  ``R`` is a power of two below
 ``z``, as in FLINT ``arb_hypgeom_gamma_upper_taylor_choose``.  For each
@@ -2920,7 +2938,9 @@ carry extra bits for the cancellation in the Horner sum, which also affect
 only the width.  Costs are in units of one Horner step (an ``arb_mul`` and
 an ``arb_add``, about 35 to 70 ns from 64 to 512 bits).  A block costs 64
 (setup) plus ``M (M + 1) / 2`` for its coefficients, and each value in it
-``M + 4``.  A block is used only when that cost per value is below the
+``M + 4``.  The ``M (M + 1) / 2`` is the cost of the earlier dot-product
+coefficient setup, which the plan was tuned with; the recurrences take
+about ``2 M`` steps, and the plan has not been retuned for them.  A block is used only when that cost per value is below the
 estimated cost of a direct evaluation, a lower envelope of FLINT timings at
 64 to 512 bits: about 8 for ``exp(-z)`` (``a = 1``), ``50 + 4 z`` for
 ``sqrt(pi) erfc(sqrt(z))`` (``a = 1/2``) and ``100 + 30 z`` for ``E_1(z)``
