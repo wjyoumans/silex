@@ -1195,6 +1195,7 @@ bool build_norm_prefilter(NormPrefilter& out,
     out.allow_large_prime = allow_large_prime;
     out.rejected_count = 0;
     out.has_equation_order_norm_polynomial = false;
+    out.has_order_basis_norm_polynomial = false;
     out.use_arb_coordinate_norm = false;
     out.arb_norm.source = nullptr;
     out.arb_norm.source_precision = 0;
@@ -1240,6 +1241,10 @@ bool build_norm_prefilter(NormPrefilter& out,
                     ? out.field_polynomial.raw()
                     : nullptr);
     out.use_arb_coordinate_norm = norm_prefilter_prefers_arb_norm(*order);
+    out.has_order_basis_norm_polynomial = false;
+    if (!order->is_equation_order() && !out.use_arb_coordinate_norm) {
+        static_cast<void>(norm_prefilter_enable_order_basis_norm(out, *order));
+    }
 
     out.valid = true;
     return true;
@@ -1580,6 +1585,111 @@ bool norm_prefilter_accepts_integral_equation_coordinates(
     handled = true;
     return norm_prefilter_accepts_current_norm(accepts, *prefilter,
                                                diagnostics);
+}
+
+bool norm_prefilter_enable_order_basis_norm(NormPrefilter& prefilter,
+                                            const Order& order) noexcept {
+    prefilter.has_order_basis_norm_polynomial = false;
+    const slong n = order.degree();
+    const NumberField* field = order.parent();
+    const nf_struct* raw_field =
+            field == nullptr ? nullptr : field->raw_flint_field();
+    const flint::FmpqMat* basis = OrderAccess::basis(order);
+    if (n <= 0 || raw_field == nullptr || basis == nullptr ||
+        fmpq_mat_nrows(basis->raw()) != n ||
+        fmpq_mat_ncols(basis->raw()) != n ||
+        !fmpq_poly_to_monic_integral_fmpz_poly(prefilter.field_polynomial,
+                                               raw_field->pol) ||
+        fmpz_poly_degree(prefilter.field_polynomial.raw()) != n) {
+        return false;
+    }
+    // D = the least common denominator of the basis entries, and
+    // numerators = D * basis exactly.
+    prefilter.order_basis_numerators = flint::FmpzMat(n, n);
+    fmpq_mat_get_fmpz_mat_matwise(prefilter.order_basis_numerators.raw(),
+                                  prefilter.order_basis_denominator.raw(),
+                                  basis->raw());
+    fmpz_pow_ui(prefilter.order_basis_norm_denominator.raw(),
+                prefilter.order_basis_denominator.raw(),
+                static_cast<ulong>(n));
+    prefilter.has_order_basis_norm_polynomial = true;
+    return true;
+}
+
+void norm_prefilter_order_basis_norm(
+        bool& handled,
+        NormPrefilter& prefilter,
+        flint::FmpzMatConstRef coordinates,
+        flint::FmpzConstRef den,
+        const DiagnosticsContext* diagnostics) noexcept {
+    handled = false;
+    const fmpz_mat_struct* numerators =
+            prefilter.order_basis_numerators.raw();
+    const slong n = fmpz_mat_nrows(numerators);
+    if (!prefilter.valid || !prefilter.has_order_basis_norm_polynomial ||
+        fmpz_is_one(den.raw()) == 0 ||
+        flint::fmpz_mat_nrows(coordinates) != 1 ||
+        flint::fmpz_mat_ncols(coordinates) != n) {
+        return;
+    }
+    SILEX_PROFILE_SCOPE(
+            diagnostics, DiagnosticsModule::class_group,
+            "class_group.coordinate_candidate_prefilter.order_basis_norm");
+    // Why this is the norm Element::norm gives.  The order's basis element
+    // w_i is row i of the basis matrix in the power basis 1, theta, ...,
+    // theta^(n-1) (the multiply OrderElement::set_coordinates does), and
+    // that matrix is numerators / D.  So the candidate alpha = sum_i c_i w_i
+    // is a(theta) / D with a = sum_j (sum_i c_i numerators[i][j]) x^j, an
+    // integral polynomial of degree < n.  For the monic defining
+    // polynomial f, N(a(theta)) = prod_k a(theta_k) = Res(f, a) over the
+    // roots theta_k of f (Cohen, GTM 138, Proposition 4.3.4), and the norm
+    // is multiplicative with N(D) = D^n, so N(alpha) = Res(f, a) / D^n,
+    // the same rational number nf_elem_norm returns for alpha.  The
+    // smoothness screen then sees the same norm and accepts or rejects
+    // exactly as it does after Element::norm.
+    fmpz_poly_struct* a = prefilter.coordinate_polynomial.raw();
+    fmpz_poly_fit_length(a, n);
+    for (slong j = 0; j < n; ++j) {
+        fmpz_zero(a->coeffs + j);
+        for (slong i = 0; i < n; ++i) {
+            fmpz_addmul(a->coeffs + j,
+                        flint::fmpz_mat_entry(coordinates, 0, i).raw(),
+                        fmpz_mat_entry(numerators, i, j));
+        }
+    }
+    _fmpz_poly_set_length(a, n);
+    _fmpz_poly_normalise(a);
+    // Quadratic fields: the closed-form Sylvester determinant.
+    bool resultant_handled = false;
+    degree_two_resultant(resultant_handled,
+                         prefilter.norm_resultant_scratch.raw(),
+                         prefilter.field_polynomial.raw(), a);
+    if (!resultant_handled) {
+        fmpz_poly_resultant(prefilter.norm_resultant_scratch.raw(),
+                            prefilter.field_polynomial.raw(), a);
+    }
+    fmpq_set_fmpz_frac(prefilter.norm_scratch.raw(),
+                       prefilter.norm_resultant_scratch.raw(),
+                       prefilter.order_basis_norm_denominator.raw());
+    handled = true;
+}
+
+bool element_from_order_basis_polynomial(Element& out,
+                                         NormPrefilter& prefilter) noexcept {
+    if (!out.is_defined() || !prefilter.has_order_basis_norm_polynomial) {
+        return false;
+    }
+    // a(theta) / D with the a and D of norm_prefilter_order_basis_norm:
+    // the rational coefficients coordinates * basis that
+    // element_from_order_coordinates_den sets, in canonical form.
+    fmpq_poly_struct* polynomial =
+            prefilter.order_basis_element_polynomial.raw();
+    fmpq_poly_set_fmpz_poly(polynomial,
+                            prefilter.coordinate_polynomial.raw());
+    fmpq_poly_scalar_div_fmpz(polynomial, polynomial,
+                              prefilter.order_basis_denominator.raw());
+    return out.set_fmpq_poly(flint::FmpqPolyConstRef(
+            prefilter.order_basis_element_polynomial));
 }
 
 namespace {
@@ -2103,6 +2213,10 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
 
     Element alpha(*order.parent());
     bool alpha_ready = false;
+    // Set once the order-basis coordinate norm has left this candidate's
+    // a(theta) / D in the prefilter (norm_prefilter_order_basis_norm); the
+    // element is then read from it instead of converting the coordinates.
+    bool order_basis_polynomial_ready = false;
     auto ensure_alpha = [&]() noexcept -> bool {
         if (alpha_ready) {
             return true;
@@ -2111,7 +2225,10 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                             "class_group.coordinate_candidate_element");
         const bool converted =
                 alpha.is_defined() &&
-                (coordinate_conversion == nullptr
+                (order_basis_polynomial_ready
+                         ? element_from_order_basis_polynomial(
+                                   alpha, *norm_prefilter)
+                         : coordinate_conversion == nullptr
                          ? element_from_order_coordinates_den(
                                    alpha, order,
                                    flint::FmpzMatConstRef(coordinates), den)
@@ -2173,8 +2290,26 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                       "coordinate candidate coordinate norm prefilter failed");
             return false;
         }
-        bool arb_norm_handled = false;
+        bool order_basis_norm_handled = false;
         if (!norm_prefilter_handled && norm_prefilter != nullptr) {
+            norm_prefilter_order_basis_norm(
+                    order_basis_norm_handled, *norm_prefilter,
+                    flint::FmpzMatConstRef(coordinates), den, diagnostics);
+            if (order_basis_norm_handled) {
+                order_basis_polynomial_ready = true;
+                if (!norm_prefilter_accepts_current_norm(
+                            prefilter_accepts, *norm_prefilter,
+                            diagnostics)) {
+                    SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                              LogLevel::detail,
+                              "coordinate candidate norm prefilter failed");
+                    return false;
+                }
+            }
+        }
+        bool arb_norm_handled = false;
+        if (!norm_prefilter_handled && !order_basis_norm_handled &&
+            norm_prefilter != nullptr) {
             norm_prefilter_arb_coordinate_norm(
                     arb_norm_handled, *norm_prefilter, order,
                     flint::FmpzMatConstRef(coordinates), den, diagnostics);
@@ -2187,7 +2322,8 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
                 return false;
             }
         }
-        if (!norm_prefilter_handled && !arb_norm_handled &&
+        if (!norm_prefilter_handled && !order_basis_norm_handled &&
+            !arb_norm_handled &&
             (!ensure_alpha() ||
              !norm_prefilter_accepts(prefilter_accepts, norm_prefilter,
                                      alpha, diagnostics))) {

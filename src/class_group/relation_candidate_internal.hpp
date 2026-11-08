@@ -252,6 +252,17 @@ struct NormPrefilter {
     bool valid = false;
     bool allow_large_prime = false;
     bool has_equation_order_norm_polynomial = false;
+    // Order-basis coordinate norm (norm_prefilter_order_basis_norm), set by
+    // norm_prefilter_enable_order_basis_norm: row i of
+    // order_basis_numerators / order_basis_denominator is basis element i
+    // of the order in the power basis, order_basis_norm_denominator is
+    // order_basis_denominator^n, and order_basis_element_polynomial is the
+    // scratch of element_from_order_basis_polynomial.
+    flint::FmpzMat order_basis_numerators{0, 0};
+    flint::Fmpz order_basis_denominator;
+    flint::Fmpz order_basis_norm_denominator;
+    flint::FmpqPoly order_basis_element_polynomial;
+    bool has_order_basis_norm_polynomial = false;
     // Set by build_norm_prefilter from the order alone
     // (norm_prefilter_prefers_arb_norm), so it is fixed before the search.
     bool use_arb_coordinate_norm = false;
@@ -313,6 +324,37 @@ void norm_prefilter_arb_coordinate_norm(
         flint::FmpzMatConstRef coordinates,
         flint::FmpzConstRef den,
         const DiagnosticsContext* diagnostics) noexcept;
+
+// Turns the order-basis coordinate norm on for `order` (not the equation
+// order) when its field has a monic integral defining polynomial f: sets
+// prefilter.field_polynomial = f, the order_basis_* data, and
+// has_order_basis_norm_polynomial = true; returns that flag.  Otherwise
+// the flag is false and the caller computes the norm another way.
+// build_norm_prefilter calls it for orders that are not the equation order
+// and do not take the Arb route.
+bool norm_prefilter_enable_order_basis_norm(NormPrefilter& prefilter,
+                                            const Order& order) noexcept;
+
+// Exact norm of the candidate with integral order coordinates
+// `coordinates` (den = 1) when prefilter.has_order_basis_norm_polynomial:
+// sets prefilter.coordinate_polynomial to a = coordinates *
+// order_basis_numerators, so the candidate is a(theta) / D with D =
+// order_basis_denominator, prefilter.norm_scratch to Res(f, a) / D^n (the
+// value Element::norm gives), and handled = true.  Otherwise handled =
+// false and nothing is changed.
+void norm_prefilter_order_basis_norm(
+        bool& handled,
+        NormPrefilter& prefilter,
+        flint::FmpzMatConstRef coordinates,
+        flint::FmpzConstRef den,
+        const DiagnosticsContext* diagnostics) noexcept;
+
+// Sets out to a(theta) / D, a = prefilter.coordinate_polynomial and D =
+// order_basis_denominator as left by a handled
+// norm_prefilter_order_basis_norm: the element with those order
+// coordinates, as element_from_order_coordinates_den gives it.
+bool element_from_order_basis_polynomial(Element& out,
+                                         NormPrefilter& prefilter) noexcept;
 
 void coordinates_from_lattice_combination(
         flint::FmpzMat& out,

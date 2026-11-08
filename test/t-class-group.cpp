@@ -1234,6 +1234,100 @@ int test_small_lll_torsion_orbit_skip_keeps_counters() {
     return 0;
 }
 
+// The order-basis coordinate norm on an order that is not the equation
+// order (the maximal order of x^3 - 12 x^2 - 15 x - 1, index 27) gives the
+// small-LLL loop the norms and elements the Element::norm path gives: the
+// same candidates are tried, screened and stored, with equal rows and
+// generators.
+int test_small_lll_order_basis_norm_keeps_relations() {
+    namespace rs = silex::detail::relation_search;
+    using Access = silex::detail::ClassGroupRelationSearchAccess;
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_zero(polynomial);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 3, 1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 2, -12);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 1, -15);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, -1);
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    silex::Order order(field);
+    assert(order.maximal_order(silex::test::equation_order(field)));
+    assert(!order.is_equation_order());
+    // The unit ideal gives smooth candidates and duplicates, the principal
+    // ideal (2 + w_1) candidates whose norms leave the factor base.
+    silex::OrderElement generator(order);
+    sflint::FmpzMat generator_coordinates(1, 3);
+    fmpz_set_si(fmpz_mat_entry(generator_coordinates.raw(), 0, 0), 2);
+    fmpz_set_si(fmpz_mat_entry(generator_coordinates.raw(), 0, 1), 1);
+    assert(generator.set_coordinates(
+            sflint::FmpzMatConstRef(generator_coordinates)));
+    silex::Ideal principal_ideal(order);
+    assert(principal_ideal.is_defined() &&
+           principal_ideal.set_principal(generator));
+    silex::Ideal unit_ideal(order);
+    assert(unit_ideal.is_defined() && unit_ideal.one());
+    sflint::Fmpz bound;
+    assert(set_fmpz_si(bound, 30));
+    silex::detail::ClassGroupRelationOptions options;
+
+    struct Outcome {
+        slong tried = 0;
+        slong accepted = 0;
+        bool goal = false;
+        bool throttle = false;
+        slong rejected = 0;
+    };
+    auto run = [&](silex::ClassGroupContext& context, bool order_basis_norm) {
+        Outcome out;
+        assert(context.build_factor_base(sflint::FmpzConstRef(bound)));
+        Access::use_route_generator_relation_policy(context);
+        rs::NormPrefilter prefilter;
+        assert(rs::build_norm_prefilter(prefilter, *context.factor_base(),
+                                        sflint::FmpzConstRef(bound), false));
+        assert(!prefilter.has_equation_order_norm_polynomial);
+        assert(prefilter.has_order_basis_norm_polynomial);
+        prefilter.has_order_basis_norm_polynomial = order_basis_norm;
+        out.accepted = context.relation_count();
+        for (const silex::Ideal* ideal : {&unit_ideal, &principal_ideal}) {
+            assert(rs::collect_order_small_lll_relations(
+                    context, order, *ideal, &prefilter, WORD_MAX, options,
+                    out.tried, out.accepted, out.goal, out.throttle,
+                    silex::ClassGroupRelationSource::Search, WORD(-1),
+                    nullptr, nullptr));
+        }
+        out.rejected = prefilter.rejected_count;
+        return out;
+    };
+
+    silex::ClassGroupContext element_norm(order);
+    silex::ClassGroupContext order_basis_norm(order);
+    const Outcome a = run(element_norm, false);
+    const Outcome b = run(order_basis_norm, true);
+    assert(a.tried > 0 && a.rejected > 0);
+    assert(a.tried == b.tried);
+    assert(a.accepted == b.accepted);
+    assert(a.goal == b.goal);
+    assert(a.throttle == b.throttle);
+    assert(a.rejected == b.rejected);
+    assert(element_norm.skipped_dependent_relation_count() ==
+           order_basis_norm.skipped_dependent_relation_count());
+    assert(element_norm.relation_count() > 0);
+    assert(element_norm.skipped_dependent_relation_count() > 0);
+    assert(element_norm.relation_count() == order_basis_norm.relation_count());
+    const silex::RelationMatrix& left_rows = Access::relations(element_norm);
+    const silex::RelationMatrix& right_rows =
+            Access::relations(order_basis_norm);
+    sflint::FmpzMat row(1, element_norm.generator_count());
+    for (slong i = 0; i < element_norm.relation_count(); ++i) {
+        assert(left_rows.row(sflint::FmpzMatRef(row), i));
+        assert(right_rows.row_equal(sflint::FmpzMatConstRef(row), i));
+        const silex::Element* left = left_rows.generator_at(i);
+        const silex::Element* right = right_rows.generator_at(i);
+        assert(left != nullptr && right != nullptr && left->equal(*right));
+    }
+    return 0;
+}
+
 // Counts failed debug checks and runs of the publish_presentation
 // relation-lattice check (an expensive check logs its label before it runs).
 struct PublishLatticeCheckCounts {
@@ -10362,6 +10456,7 @@ int main() {
     test_generator_associate_precheck_skips_associates();
     test_generator_associate_precheck_off_above_degree_cap();
     test_small_lll_torsion_orbit_skip_keeps_counters();
+    test_small_lll_order_basis_norm_keeps_relations();
     test_publish_matches_relation_lattice_after_mixed_appends();
     test_republish_with_unchanged_basis_matches_fresh_presentation();
     test_append_keeps_index_refining_dependent_rows();

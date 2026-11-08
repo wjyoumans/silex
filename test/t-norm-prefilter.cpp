@@ -709,6 +709,84 @@ int test_below_threshold_takes_exact_norm() noexcept {
     return failures == before ? 0 : 1;
 }
 
+// The order-basis coordinate norm on orders that are not the equation
+// order: maximal orders of Q(sqrt 5) (basis denominator 2), of
+// x^3 - 12 x^2 - 15 x - 1 (index 27) and of x^4 - 5 (index 4), and the
+// shifted equation order of the degree-8 field.  The norm equals
+// Element::norm and the element equals the converted coordinates.
+int test_order_basis_norm_matches_exact_norm() noexcept {
+    const int before = failures;
+    constexpr slong quadratic[] = {-5, 0, 1};
+    constexpr slong cubic[] = {-1, -15, -12, 1};
+    constexpr slong quartic[] = {-5, 0, 0, 0, 1};
+    const slong* polynomials[] = {quadratic, cubic, quartic,
+                                  kArbFieldCoefficients};
+    const slong lengths[] = {3, 4, 5, 9};
+    sflint::Fmpz one;
+    fmpz_one(one.raw());
+    for (int k = 0; k < 4; ++k) {
+        const silex::NumberField field =
+                field_from_coefficients(polynomials[k], lengths[k]);
+        silex::Order order(field);
+        if (k < 3) {
+            check(order.maximal_order(silex::test::equation_order(field)),
+                  "maximal order");
+        } else {
+            order = shifted_equation_order(field);
+        }
+        check(order.is_defined() && !order.is_equation_order(),
+              "order is not the equation order");
+        relation_search::NormPrefilter prefilter;
+        prefilter.valid = true;
+        check(relation_search::norm_prefilter_enable_order_basis_norm(
+                      prefilter, order),
+              "order-basis norm enabled");
+        check(k == 3 || fmpz_cmp_ui(prefilter.order_basis_denominator.raw(),
+                                    1) > 0,
+              "maximal order basis has a denominator");
+        sflint::FmpzMat coordinates(1, order.degree());
+        sflint::Fmpq expected;
+        silex::Element alpha(field);
+        silex::Element converted(field);
+        ulong state = 0x0b5e + static_cast<ulong>(k);
+        for (int trial = 0; trial < 201; ++trial) {
+            if (trial == 200) {
+                fmpz_mat_zero(coordinates.raw());
+            } else {
+                random_coordinates(coordinates, state,
+                                   trial < 100 ? 20 : 2000);
+            }
+            bool handled = false;
+            relation_search::norm_prefilter_order_basis_norm(
+                    handled, prefilter, sflint::FmpzMatConstRef(coordinates),
+                    sflint::FmpzConstRef(one), nullptr);
+            check(handled, "order-basis norm handled");
+            check(exact_norm(expected, order, coordinates), "exact norm");
+            check(fmpq_equal(prefilter.norm_scratch.raw(), expected.raw()) !=
+                          0,
+                  "order-basis norm equals the exact norm");
+            silex::OrderElement element(order);
+            check(element.set_coordinates(
+                          sflint::FmpzMatConstRef(coordinates)) &&
+                          element.get_element(converted),
+                  "coordinates converted");
+            check(relation_search::element_from_order_basis_polynomial(
+                          alpha, prefilter) &&
+                          alpha.equal(converted),
+                  "order-basis element equals the converted coordinates");
+        }
+        // A denominator other than one takes the exact path.
+        sflint::Fmpz two;
+        fmpz_set_ui(two.raw(), 2);
+        bool handled = true;
+        relation_search::norm_prefilter_order_basis_norm(
+                handled, prefilter, sflint::FmpzMatConstRef(coordinates),
+                sflint::FmpzConstRef(two), nullptr);
+        check(!handled, "den != 1 falls back to the exact norm");
+    }
+    return failures == before ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
@@ -720,9 +798,11 @@ int main() {
     const int arb_ambiguous = test_ambiguous_enclosure_falls_back();
     const int arb_refresh = test_copy_refreshes_after_row_rebuild();
     const int arb_threshold = test_below_threshold_takes_exact_norm();
+    const int order_basis = test_order_basis_norm_matches_exact_norm();
     return screen != 0 || strip != 0 || powers != 0 || random_powers != 0 ||
                            arb_exact != 0 || arb_ambiguous != 0 ||
-                           arb_refresh != 0 || arb_threshold != 0
+                           arb_refresh != 0 || arb_threshold != 0 ||
+                           order_basis != 0
                    ? 1
                    : 0;
 }
