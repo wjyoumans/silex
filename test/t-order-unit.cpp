@@ -14259,6 +14259,162 @@ int test_prove_index_bound_prescan_not_verified_then_adjoined_root() {
     return 0;
 }
 
+// Counts the T2-minimum events of prove_index_bound: the bound evaluated,
+// its evaluation deferred, and a deferred evaluation that proved the scan.
+struct DeferredT2MinimumEvents {
+    slong bound = 0;
+    slong deferred = 0;
+    slong deferred_proven = 0;
+};
+
+void deferred_t2_minimum_callback(void* user,
+                                  silex::DiagnosticsModule,
+                                  silex::ProfileEvent event,
+                                  const char*,
+                                  const char* label) noexcept {
+    DeferredT2MinimumEvents* events =
+            static_cast<DeferredT2MinimumEvents*>(user);
+    if (label == nullptr || event != silex::ProfileEvent::event) {
+        return;
+    }
+    if (std::strcmp(label, "unit_group.prove_index_bound.t2_minimum_bound") ==
+        0) {
+        ++events->bound;
+    } else if (std::strcmp(label, "unit_group.prove_index_bound."
+                                  "t2_minimum_deferred") == 0) {
+        ++events->deferred;
+    } else if (std::strcmp(label, "unit_group.prove_index_bound."
+                                  "t2_minimum_deferred_proven") == 0) {
+        ++events->deferred_proven;
+    }
+}
+
+// A deferred T2-minimum evaluation proves the scan only when the failing
+// pass lies above the T2-minimum index bound.  In Q(sqrt 22) (maximal
+// order) with G = <-1, eps>, eps = 197 + 42 sqrt(22) (the fundamental unit
+// up to sign, as in test_prove_index_bound_prescan_stable_first), that
+// index bound is 2, and the regulator index bound (above 2, below both
+// auxiliary bounds used here) is small enough for the evaluation to be
+// deferred.  With aux_bound = 5 and the q range ended at 4 the ell = 2 pass
+// sees only the primes above q = 3, where -eps is a square, and fails
+// closed: ell = 2 equals the T2-minimum index bound, so the scan stays
+// unavailable.  With aux_bound = 10 and the q range ended at 10 the ell = 2
+// pass verifies and the ell = 3 pass fails closed above that bound, so the
+// result is proven.  Each result is that of the evaluation before the scan,
+// records included.
+int test_prove_index_bound_deferred_t2_minimum_at_bound() {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_set_coeff_si(polynomial, 2, 1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, -22);
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    silex::Order order = silex::test::verified_maximal_order(
+            silex::test::equation_order(field));
+    silex::EmbeddingContext embeddings(field);
+    silex::OrderUnitGroup start(order);
+    {
+        sflint::FmpqPoly unit_poly;
+        sflint::fmpq_poly_set_coeff_si(unit_poly, 0, 197);
+        sflint::fmpq_poly_set_coeff_si(unit_poly, 1, 42);
+        silex::Element unit(field);
+        silex::FactoredElement generator(field);
+        assert(unit.set_fmpq_poly(sflint::FmpqPolyConstRef(unit_poly)));
+        assert(generator.set_element(unit));
+        assert(start.set_units(order,
+                               silex::FactoredElementSpan(&generator, 1),
+                               embeddings, 256));
+        assert(start.free_rank() == 1);
+    }
+
+    // The two index bounds of G.
+    sflint::Fmpz regulator_index_bound;
+    assert(start.regulator_index_bound(sflint::FmpzRef(regulator_index_bound),
+                                       256));
+    assert(::fmpz_cmp_si(regulator_index_bound.raw(), 2) > 0 &&
+           ::fmpz_cmp_si(regulator_index_bound.raw(), 5) < 0);
+    {
+        sflint::Fmpz torsion;
+        sflint::Arb lower;
+        sflint::Arb regulator;
+        sflint::Fmpz t2_index_bound;
+        assert(start.torsion_order(sflint::FmpzRef(torsion)));
+        assert(silex::detail::order_t2_minimum_regulator_lower_bound(
+                sflint::ArbRef(lower), order, sflint::FmpzConstRef(torsion),
+                256));
+        assert(start.regulator(sflint::ArbRef(regulator)));
+        assert(silex::detail::unit_index_bound_from_regulator_quotient(
+                sflint::FmpzRef(t2_index_bound),
+                sflint::ArbConstRef(regulator), sflint::ArbConstRef(lower),
+                256));
+        assert(sflint::fmpz_equal_si(sflint::FmpzConstRef(t2_index_bound),
+                                     2));
+    }
+
+    for (const bool at_bound : {true, false}) {
+        sflint::Fmpz aux_bound;
+        assert(set_fmpz_si(aux_bound, at_bound ? 5 : 10));
+        const StableProofScanLimitsForTesting limits(0, at_bound ? 4 : 10);
+        silex::OrderUnitGroup immediate(order);
+        silex::OrderUnitGroup deferred(order);
+        for (const bool deferral : {false, true}) {
+            silex::DiagnosticsContext diagnostics;
+            silex::diagnostics_context_init(diagnostics);
+            DeferredT2MinimumEvents events;
+            silex::diagnostics_set_profiling(
+                    diagnostics, true,
+                    silex::diagnostics_module_bit(
+                            silex::DiagnosticsModule::unit_group),
+                    deferred_t2_minimum_callback, &events);
+            silex::OrderUnitGroup& proved = deferral ? deferred : immediate;
+            proved.set_diagnostics(&diagnostics);
+            silex::ProofState status = silex::ProofState::not_checked;
+            bool changed = true;
+            silex::detail::TestHookAccess::
+                    set_t2_minimum_index_bound_deferral_disabled(!deferral);
+            assert(proved.prove_index_bound(status, changed, start, 1,
+                                            sflint::FmpzConstRef(aux_bound),
+                                            2, embeddings, 256));
+            silex::detail::TestHookAccess::
+                    set_t2_minimum_index_bound_deferral_disabled(false);
+            proved.set_diagnostics(nullptr);
+            assert(!changed);
+            assert(same_factor_lists(free_generator_list(field, proved),
+                                     free_generator_list(field, start)));
+            if (at_bound) {
+                // The ell = 2 pass fails closed, with or without the bound.
+                assert(status == silex::ProofState::unavailable);
+                assert(proved.certification_status() !=
+                       silex::CertificationMode::proven);
+                assert(proved.unit_proof_record_count() == 1);
+                assert(check_unit_proof_record(
+                        proved, 0, 2, silex::ProofState::unavailable, 5, 2,
+                        false));
+            } else {
+                // ell = 2 verified; the ell = 3 pass lies above the bound.
+                assert(status == silex::ProofState::verified);
+                assert(proved.certification_status() ==
+                       silex::CertificationMode::proven);
+                assert(proved.unit_proof_record_count() == 1);
+                assert(check_unit_proof_record(
+                        proved, 0, 2, silex::ProofState::verified, 10, 3,
+                        false));
+            }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+            assert(events.bound == 1);
+            assert(events.deferred == (deferral ? 1 : 0));
+            assert(events.deferred_proven == (deferral && !at_bound ? 1 : 0));
+#endif
+        }
+        assert(deferred.certification_status() ==
+               immediate.certification_status());
+        assert(deferred.unit_proof_record_count() ==
+               immediate.unit_proof_record_count());
+        assert(same_unit_proof_record_prefix(
+                deferred, immediate, immediate.unit_proof_record_count()));
+    }
+    return 0;
+}
+
 // On the stable scan a kernel row whose free part is divisible by ell but
 // whose torsion exponent is not is a candidate like any other (the reference
 // `saturate!` forms prod R[j]^e[j] * zeta^e[end]); it is not skipped.  When
@@ -19654,6 +19810,7 @@ int main() {
     test_prove_index_bound_non_power_range_exhausted();
     test_prove_index_bound_prescan_stable_first();
     test_prove_index_bound_prescan_not_verified_then_adjoined_root();
+    test_prove_index_bound_deferred_t2_minimum_at_bound();
     test_stable_scan_twisted_row_is_non_power_not_unavailable();
     test_prove_index_bound_roots_power_after_deferred_rescan();
     test_prove_index_bound_range_exhausted_tests_rows_at_once();

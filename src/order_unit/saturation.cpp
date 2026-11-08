@@ -3661,15 +3661,20 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
     // kT2MinimumDeferIndexBound (and below aux_bound), the evaluation is
     // deferred: the scan runs to the regulator index bound, and the bound
     // is evaluated only when a pass would end the scan unavailable.  The
-    // result is the one of the immediate evaluation.  A pass that adjoins a
-    // root at ell shows that ell divides [O^x : G] <= the T2-minimum index
-    // bound, so both scans make the same passes, restarts and changes up to
-    // that bound; above it every pass that verifies changes nothing but its
-    // record.  A scan that ends verified is therefore published with the
-    // same group, and a pass that fails at an ell above the T2-minimum
-    // index bound of the current group is one the immediate scan never ran:
-    // the scan publishes the group before that pass as proven.  Only the
-    // records of the primes the immediate scan skips differ.
+    // result is the one of the immediate evaluation, with one exception: the
+    // immediate scan ends unavailable when the quotient R_G / bound fails
+    // (an upper endpoint below one, which contradicts the bound), and a
+    // deferred scan that ends verified never forms that quotient, so it is
+    // published as proven on the regulator index bound alone.  A pass that
+    // adjoins a root at ell shows that ell divides [O^x : G] <= the
+    // T2-minimum index bound, so both scans make the same passes, restarts
+    // and changes up to that bound; above it every pass that verifies
+    // changes nothing but its record.  A scan that ends verified is
+    // therefore published with the same group, and a pass that fails at an
+    // ell above the T2-minimum index bound of the current group is one the
+    // immediate scan never ran: the scan publishes the group before that
+    // pass as proven.  Only the records of the primes the immediate scan
+    // skips differ.
     bool t2_minimum_tried = false;
     bool have_t2_minimum = false;
     bool t2_minimum_deferred = false;

@@ -209,8 +209,9 @@ Changed
   orders are unchanged.  When the regulator index bound is at most ``256``,
   the new bound is evaluated only if the scan to that index bound would end
   ``unavailable``, with the same status, certification and group as above;
-  such scans list proof records for every prime up to the regulator index
-  bound, as they did before the new bound was added, so
+  such scans list proof records for every prime checked, up to the
+  regulator index bound or to the guard stop, as they did before the new
+  bound was added, so
   ``unit_proof_record_count`` on these rows is larger than with the new bound
   evaluated unconditionally (for example 33 instead of 3 for
   ``quartic_disc223479_proven``).  Callgrind instruction counts per warm
