@@ -3684,8 +3684,11 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
     // smaller than the one of the full schedule, so the scan may run past
     // the full schedule's index bound.  The rest of the schedule is then
     // deferred as above: a pass that would end the scan unavailable
-    // evaluates the full schedule, and the result is the one of the full
-    // evaluation by the same argument, with the same exception.
+    // evaluates the full schedule.  The computed index bound is not claimed
+    // monotone in B (REG-t2min-regulator-bound, Monotonicity), so when the
+    // cut's index bound is below the full one, a scan that ends verified may
+    // publish proven where the full evaluation would have ended
+    // unavailable; it is certified by the B of the cut.
     bool t2_minimum_tried = false;
     bool have_t2_minimum = false;
     bool t2_minimum_deferred = false;

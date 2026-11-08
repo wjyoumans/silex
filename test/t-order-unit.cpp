@@ -14565,6 +14565,69 @@ int test_t2_minimum_schedule_cut() {
     assert(events.cut >= 1);
     assert(events.bound >= 1);
 #endif
+    // A pass that fails with the cut schedule in hand evaluates the full
+    // schedule (deferred_t2_minimum_skips_ell).  Here the ell = 2 pass (q
+    // range ending at 20) and the ell = 3 pass (q range ending at 100) fail,
+    // and both ell lie at or below the index bound 4 of the full schedule, so
+    // the scan ends unavailable as the full evaluation before the scan does,
+    // with the same records.
+    sflint::Fmpz full_index;
+    sflint::Arb full_lower;
+    assert(silex::detail::order_t2_minimum_regulator_lower_bound(
+            sflint::ArbRef(full_lower), order, sflint::FmpzConstRef(torsion),
+            128));
+    assert(silex::detail::unit_index_bound_from_regulator_quotient(
+            sflint::FmpzRef(full_index), sflint::ArbConstRef(regulator),
+            sflint::ArbConstRef(full_lower), 128));
+    assert(::fmpz_cmp_si(full_index.raw(), 3) >= 0);
+    assert(::fmpz_cmp(cut_index.raw(), full_index.raw()) > 0);
+    sflint::Fmpz small_aux_bound;
+    assert(set_fmpz_si(small_aux_bound, 39));
+    for (const ulong max_q : {20ul, 100ul}) {
+        const StableProofScanLimitsForTesting limits(0, max_q);
+        silex::OrderUnitGroup immediate(order);
+        silex::OrderUnitGroup cut_group(order);
+        for (const bool use_cut : {false, true}) {
+            silex::DiagnosticsContext fallback_diagnostics;
+            silex::diagnostics_context_init(fallback_diagnostics);
+            T2MinimumCutEvents fallback_events;
+            silex::diagnostics_set_profiling(
+                    fallback_diagnostics, true,
+                    silex::diagnostics_module_bit(
+                            silex::DiagnosticsModule::unit_group),
+                    t2_minimum_cut_callback, &fallback_events);
+            silex::OrderUnitGroup& proved = use_cut ? cut_group : immediate;
+            proved.set_diagnostics(&fallback_diagnostics);
+            silex::ProofState status = silex::ProofState::not_checked;
+            bool changed = true;
+            silex::detail::TestHookAccess::
+                    set_t2_minimum_index_bound_deferral_disabled(!use_cut);
+            assert(proved.prove_index_bound(
+                    status, changed, start, 1,
+                    sflint::FmpzConstRef(small_aux_bound), 2, embeddings,
+                    128));
+            silex::detail::TestHookAccess::
+                    set_t2_minimum_index_bound_deferral_disabled(false);
+            proved.set_diagnostics(nullptr);
+            assert(status == silex::ProofState::unavailable);
+            assert(!changed);
+            assert(proved.certification_status() !=
+                   silex::CertificationMode::proven);
+            assert(proved.unit_proof_record_count() ==
+                   (max_q == 20 ? 1 : 2));
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+            assert(fallback_events.cut == (use_cut ? 1 : 0));
+            // The cut evaluation, then the full schedule of the fallback.
+            assert(fallback_events.bound == (use_cut ? 2 : 1));
+#endif
+        }
+        assert(cut_group.certification_status() ==
+               immediate.certification_status());
+        assert(cut_group.unit_proof_record_count() ==
+               immediate.unit_proof_record_count());
+        assert(same_unit_proof_record_prefix(
+                cut_group, immediate, immediate.unit_proof_record_count()));
+    }
     return 0;
 }
 

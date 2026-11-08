@@ -241,13 +241,19 @@ Changed
   repeat: ``quartic_disc223479_proven`` and ``pure_x4_minus_7`` return to
   their counts before the new bound.  Otherwise, when the index bound at the
   largest radius of the ``T2`` enumeration is at most ``256``, the
-  enumeration stops at the first radius whose own index bound is at most
-  ``256`` once its pass has reached at least ``32`` lattice points and
-  enumeration steps per prime up to that index bound; the scan runs to that
-  index bound, and the full enumeration runs only when a pass would end the
-  scan ``unavailable``, with the same status, certification and group as
-  above, and more proof records.  Callgrind instruction counts per proven
-  run: ``pure_x6_plus_5`` 430M to 84M and ``random_d6_h8_s64_proven`` 370M
+  enumeration is cut at one of two evaluation points: the index bound is
+  evaluated at the first radius whose pass has reached ``32`` lattice points
+  and enumeration steps per prime up to the index bound at the largest
+  radius, and once more at the first pass that reaches that multiple for the
+  index bound just evaluated; the cut is given up when an evaluated index
+  bound is above ``256``.  The scan runs to the index bound of the cut, and
+  the full enumeration runs only when a pass would end the scan
+  ``unavailable``, with more proof records.  The computed index bound is not
+  claimed monotone in the enumeration radius, so when the index bound of the
+  cut is below the one of the full enumeration, a scan that ends verified may
+  report ``proven`` where the full evaluation would have ended
+  ``unavailable``; the result is certified by the radius of the cut.  Callgrind instruction counts per
+  proven run: ``pure_x6_plus_5`` 430M to 84M and ``random_d6_h8_s64_proven`` 370M
   to 158M (89M and 203M before the new bound).  See
   :doc:`../reference/algorithms_and_sources`.
 

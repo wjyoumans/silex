@@ -3995,22 +3995,33 @@ primes it skips at regulator index bounds of ``138`` and below and less at
 Otherwise, when the index bound at the largest radius (from the ceiling
 above) is at most ``256`` and below the auxiliary-prime bound, the radius
 schedule may stop early.  After a complete pass at radius ``R_k`` that finds
-no unit, ``B = R_k`` is certified (Evaluation procedure, step 2, and the
-Monotonicity section), as for the stop at the work caps.  The schedule stops
-at the first pass whose work, the lattice points and enumeration steps it
-reached, is at least ``32`` times the number of primes up to that pass's own
-index bound ``floor(R_G / R_low)``, with that index bound at most ``256`` and
-below the auxiliary-prime bound: a later pass does at least as much work and
-can only remove primes up to that index bound from the scan.  The index
-bound is evaluated at the first pass whose work reaches ``32`` times the
-number of primes up to the index bound at the largest radius, and, if that
-pass does not stop the schedule, at the first pass whose work reaches ``32``
-times the number of primes up to the index bound just evaluated, so at most
-two evaluations are added.  The scan then runs to that index bound, which is
-at least the one of the full schedule, and a pass that would end it
-``unavailable`` evaluates the full schedule as in the deferral above; the
-result is the one of the full evaluation by the same argument.  The
-constant ``32`` is a cost choice: on the class/unit benchmark rows
+no unit, the dyadic point at or below ``R_k`` that the stop at the work caps
+also uses is a certified ``B`` (Evaluation procedure, step 2, and the
+Monotonicity section).  The index bound ``floor(R_G / R_low)`` is evaluated
+at two points of the schedule, not at every pass.  It is evaluated at the
+first pass whose work, the lattice points and enumeration steps it reached,
+is at least ``32`` times the number of primes up to the index bound at the
+largest radius; if that index bound is above ``256`` or the
+auxiliary-prime bound, the cut is given up.  Otherwise the schedule stops
+there when that work is also at least ``32`` times the number of primes up
+to that index bound.  If it does not stop, the index bound is evaluated once
+more at the first pass whose work reaches ``32`` times the number of primes
+up to the index bound just evaluated; the cut is given up there too when
+that index bound is above ``256`` or the auxiliary-prime bound, and
+otherwise the schedule stops when the work is at least ``32`` times the
+number of primes up to that index bound.  So typically at most two
+evaluations are added.  For the exact values
+the index bound of the cut is at least the one of the full schedule, since
+the cut ``B`` is at most the full ``B`` and a later pass can only remove
+primes up to the index bound from the scan.  The computed values are not
+claimed monotone in ``B`` at fixed working precision (Monotonicity section),
+so neither is the index bound.  The scan runs to the index bound of the cut,
+and a pass that would end it ``unavailable`` evaluates the full schedule as
+in the deferral above.  When the computed index bound of the cut is below
+the one of the full schedule, a scan that ends verified may publish
+``proven`` where the full evaluation would have ended ``unavailable`` at a
+prime between the two; the result is still certified by the ``B`` of the
+cut.  The constant ``32`` is a cost choice: on the class/unit benchmark rows
 ``pure_x6_plus_5`` and ``random_d6_h8_s64_proven`` a prime of the scan costs
 about 40 to 45 times as many instructions as a point or step of the
 enumeration.

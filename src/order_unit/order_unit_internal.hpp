@@ -336,10 +336,15 @@ bool order_unit_torsion_is_computed(const OrderUnitGroup& units) noexcept;
 // many lattice points and enumeration steps as there are primes up to the
 // index bound floor(R_G / bound(R_k)), and that index bound is at most
 // `max_index_bound`: a later pass reaches at least as many, and it can only
-// remove primes up to that index bound from the scan.  The index bound is
-// evaluated at the first pass that reaches kT2MinimumCutWorkPerPrime times
-// `ceiling_primes`, and then at the first pass that reaches that multiple
-// of its prime count.  A cost choice only: any B the search returns is
+// remove primes up to that index bound from the scan (for the exact values;
+// the computed index bound is not claimed monotone in B, see Monotonicity,
+// so the cut's may be below the full schedule's, and the scan then may be
+// proven where the full evaluation would be unavailable, certified by the B
+// of the cut).  The index bound is evaluated at the first pass that reaches
+// kT2MinimumCutWorkPerPrime times `ceiling_primes`, and then at the first
+// pass that reaches that multiple of its prime count, so typically at most
+// two evaluations; the cut is given up when an evaluated index bound is
+// above `max_index_bound`.  A cost choice only: any B the search returns is
 // certified.
 struct T2MinimumScheduleCut {
     // R_G of the index bound (borrowed, positive and finite).
