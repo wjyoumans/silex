@@ -77,6 +77,20 @@ class IdealLatticePrecisionSchedule {
     slong last_shortfall_bits_ = 0;
 };
 
+slong ideal_lattice_initial_embedding_precision(slong precision,
+                                                slong degree) noexcept {
+    if (precision <= 0 || degree <= 0 ||
+        degree > kIdealLatticeLllMaxPrecision / 4) {
+        return 0;
+    }
+    const slong active_precision = std::max(precision, 4 * degree);
+    if (active_precision > kIdealLatticeLllMaxPrecision) {
+        return 0;
+    }
+    return IdealLatticePrecisionSchedule(active_precision)
+            .embedding_precision();
+}
+
 static bool ideal_lattice_round_scaled_arb_to_fmpz(
         flint::FmpzRef out,
         flint::ArbConstRef value,

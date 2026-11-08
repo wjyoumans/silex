@@ -1,5 +1,7 @@
 #include <silex/class_group.hpp>
 #include <silex/embedding.hpp>
+#include <silex/flint/arb.hpp>
+#include <silex/flint/arb_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz_lll.hpp>
 #include <silex/ideal_factorization.hpp>
@@ -20,6 +22,7 @@
 #include "factor_base/factor_base_internal.hpp"
 #include "ideal_factorization/ideal_factorization_internal.hpp"
 #include "ideal/ideal_access_internal.hpp"
+#include "order/order_internal.hpp"
 #include "order_unit/class_unit_transaction_internal.hpp"
 #include "order_unit/compute_internal.hpp"
 #include "relation/relation_internal.hpp"
@@ -4944,6 +4947,123 @@ int test_pivot_search_draws_ideal_per_pivot_cubic() {
     assert(counter.draws == counter.pivot_searches);
     assert(counter.class_order == 2);
     assert(counter.invariants == std::vector<long>{2});
+    return 0;
+}
+
+struct PreparedTransactionResult {
+    std::vector<long> invariants;
+    sflint::Arb regulator;
+    silex::CertificationMode class_certification =
+            silex::CertificationMode::unknown;
+    silex::CertificationMode unit_certification =
+            silex::CertificationMode::unknown;
+    slong relation_count = 0;
+    slong rows_precision = 0;
+    sflint::ArbMat rows{0, 0};
+};
+
+// One grh class/unit transaction on a fresh maximal order of `field`, after
+// building that order's Minkowski rows at
+// small_lll_initial_embedding_precision when `prepare` holds.  Records the
+// rows the order holds before and after the transaction.
+PreparedTransactionResult prepared_transaction(const silex::NumberField& field,
+                                               bool prepare,
+                                               sflint::ArbMat& rows_before,
+                                               slong& precision_before) {
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order maximal(field);
+    assert(maximal.maximal_order(equation));
+    const slong degree = maximal.degree();
+    precision_before = 0;
+    if (prepare) {
+        const slong precision = silex::detail::relation_search::
+                small_lll_initial_embedding_precision(degree);
+        assert(precision > 0);
+        sflint::ArbMat prepared(degree, degree);
+        assert(silex::detail::order_minkowski_embedding_rows(
+                sflint::ArbMatRef(prepared), maximal, precision));
+        const sflint::ArbMat* held =
+                silex::detail::OrderAccess::cached_minkowski_embedding_rows(
+                        precision_before, maximal);
+        assert(held != nullptr && precision_before == precision);
+        rows_before = sflint::ArbMat(degree, degree);
+        sflint::arb_mat_set(sflint::ArbMatRef(rows_before),
+                            sflint::ArbMatConstRef(*held));
+    }
+
+    sflint::Fmpz bound;
+    assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                               maximal));
+    silex::ClassGroupComputeOptions options;
+    options.max_candidates = 5000;
+    options.max_relations = 1000;
+    options.requested_certification = silex::CertificationMode::grh;
+    silex::ClassGroupContext computed;
+    silex::OrderUnitGroup units;
+    silex::detail::ClassUnitTransactionReport audit;
+    assert(silex::detail::compute_class_unit_transaction(
+            units, computed, maximal, sflint::FmpzConstRef(bound), options,
+            128, audit));
+
+    PreparedTransactionResult result;
+    assert(computed.has_presentation());
+    for (slong i = 0; i < computed.invariant_count(); ++i) {
+        const std::optional<sflint::Fmpz> invariant = computed.invariant(i);
+        assert(invariant.has_value() && sflint::fmpz_fits_si(*invariant));
+        result.invariants.push_back(sflint::fmpz_get_si(*invariant));
+    }
+    assert(units.regulator(sflint::ArbRef(result.regulator)));
+    result.class_certification = audit.class_group_certification;
+    result.unit_certification = audit.unit_group_certification;
+    result.relation_count = computed.relation_count();
+    const sflint::ArbMat* held =
+            silex::detail::OrderAccess::cached_minkowski_embedding_rows(
+                    result.rows_precision, maximal);
+    assert(held != nullptr);
+    result.rows = sflint::ArbMat(degree, degree);
+    sflint::arb_mat_set(sflint::ArbMatRef(result.rows),
+                        sflint::ArbMatConstRef(*held));
+    return result;
+}
+
+// The warm-repeat preparation of tools/class_unit_instance.cpp: Minkowski
+// rows built on the maximal order at small_lll_initial_embedding_precision
+// before the transaction are the rows the transaction's first request
+// reads.  The transaction keeps them (no rebuild at another precision) and
+// publishes the same class group, regulator ball and certifications as on
+// an unprepared order, whose first request builds rows at that same
+// precision.  x^3 - 2x - 5 has class group Z/2 (LMFDB 3.1.643.1).
+int test_prepared_order_rows_reused_by_transaction() {
+    const silex::NumberField field = cubic_field(-2, -5);
+    assert(silex::detail::relation_search::
+                   small_lll_initial_embedding_precision(3) == 200 + 64);
+    assert(silex::detail::relation_search::
+                   small_lll_initial_embedding_precision(100) == 400 + 64);
+    assert(silex::detail::relation_search::
+                   small_lll_initial_embedding_precision(0) == 0);
+
+    sflint::ArbMat unused(0, 0);
+    slong unused_precision = 0;
+    const PreparedTransactionResult cold =
+            prepared_transaction(field, false, unused, unused_precision);
+    sflint::ArbMat rows_before(0, 0);
+    slong precision_before = 0;
+    const PreparedTransactionResult warm =
+            prepared_transaction(field, true, rows_before, precision_before);
+
+    assert(cold.rows_precision ==
+           silex::detail::relation_search::
+                   small_lll_initial_embedding_precision(3));
+    assert(warm.rows_precision == precision_before);
+    assert(::arb_mat_equal(warm.rows.raw(), rows_before.raw()) != 0);
+    assert(::arb_mat_equal(warm.rows.raw(), cold.rows.raw()) != 0);
+
+    assert(cold.invariants == std::vector<long>{2});
+    assert(warm.invariants == cold.invariants);
+    assert(::arb_equal(warm.regulator.raw(), cold.regulator.raw()) != 0);
+    assert(warm.class_certification == cold.class_certification);
+    assert(warm.unit_certification == cold.unit_certification);
+    assert(warm.relation_count == cold.relation_count);
     return 0;
 }
 
@@ -10557,6 +10677,7 @@ int main() {
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
     test_relation_saturation_scan_skips_settled_rows();
     test_pivot_search_draws_ideal_per_pivot_cubic();
+    test_prepared_order_rows_reused_by_transaction();
     test_pivot_search_draws_one_ideal_per_pass_degree_32();
     test_grh_partial_relations_take_smooth_norm_route();
 #endif

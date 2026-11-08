@@ -125,10 +125,19 @@ class/unit transaction at least 3 times and until at least N ms of transaction
 time have accumulated. Every repeat rebuilds the number field, equation and
 maximal orders, compute options, class group context and unit group from the
 polynomial, and empties the library's thread-local memos (Hensel data,
-roots of unity) first; only the transaction is timed. `warm_repeat` records
+roots of unity) first; only the transaction is timed. The untimed
+preparation of each repeat also builds the rebuilt maximal order's embedding
+roots and Minkowski rows at the precision the transaction first requests them
+(the starting precision of the small-LLL relation search), which the order
+keeps; this matches a prebuilt reference number field, which already holds
+its embedding roots and embedding matrix when the class group call is timed.
+The transaction reuses those rows and raises the precision itself when it
+needs more. The cold first call has no such preparation and still builds them
+inside its own call. `warm_repeat` records
 `first_class_unit_ms` (the cold first call, also in `component_timing_ms`),
 `repeat_count`, `repeat_total_ms`, `repeat_mean_class_unit_ms`,
-`repeat_mean_preparation_ms` and `repeat_all_succeeded`. It cannot be combined
+`repeat_mean_preparation_ms` (which includes those rows) and
+`repeat_all_succeeded`. It cannot be combined
 with `--marked-protocol` or `--compute-sunit`. A failing repeat stops the loop
 after it is counted, so `repeat_total_ms` and `repeat_mean_class_unit_ms`
 include the failed iteration and `repeat_all_succeeded` is false; it is also

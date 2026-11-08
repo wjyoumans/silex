@@ -148,6 +148,15 @@ lat::detail::CertifiedLllRoute ideal_lattice_rounded_embedding_integer_lll(
         flint::FmpzMat& embedded,
         flint::FmpzMat& transform) noexcept;
 
+// The embedding precision of the first attempt of
+// build_ideal_lattice_rounded_embedding_lll_data at `precision` for an order
+// of degree `degree`: the precision at which that attempt requests the
+// order's Minkowski rows (detail::order_minkowski_embedding_rows), which is
+// max(precision, 4 * degree) plus the rounding guard bits.  0 when that
+// builder rejects `precision` or `degree`.
+slong ideal_lattice_initial_embedding_precision(slong precision,
+                                                slong degree) noexcept;
+
 // One integer LLL per ideal on the ideal basis times the cached rounded
 // order embedding (reference buch2.c:Fincke_Pohst_ideal), with the same output contract
 // as build_ideal_lattice_lll_data.  Falls back to build_ideal_lattice_lll_data

@@ -454,6 +454,11 @@ void build_small_lll_torsion_orbit(SmallLllTorsionOrbit& out,
     out.active = true;
 }
 
+slong small_lll_initial_embedding_precision(slong degree) noexcept {
+    return ideal_lattice_initial_embedding_precision(kSmallLllInitialPrecision,
+                                                     degree);
+}
+
 bool collect_order_small_lll_relations(
         ClassGroupContext& context,
         const Order& order,

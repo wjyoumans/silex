@@ -106,6 +106,14 @@ bool collect_integral_ideal_lattice_relations(
         detail::ReducedIdealLatticeCache* reduced_lattice_cache = nullptr)
         noexcept;
 
+// The precision at which collect_order_small_lll_relations first requests
+// the Minkowski rows of a degree-`degree` order
+// (ideal_lattice_initial_embedding_precision at the small-LLL starting
+// precision), or 0 when that degree is out of range.  Building the order's
+// rows at this precision beforehand (detail::order_minkowski_embedding_rows)
+// leaves that request a cache hit with the same rows.
+slong small_lll_initial_embedding_precision(slong degree) noexcept;
+
 bool collect_order_small_lll_relations(
         ClassGroupContext& context,
         const Order& order,
