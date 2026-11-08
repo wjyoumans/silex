@@ -1114,18 +1114,20 @@ Changed
   routes.  An input whose first attempt would have published after six
   or more such extractions now runs the retry and then the
   minimum-size fallback, and if both fail it reports the failure of a
-  transaction without the small-field attempt.  With
-  the limit at six, only ``pure_x4_minus_7`` reaches the stop (the
-  ``simplest_quartic_t10`` figures of 0.434 for its transaction and 0.503
-  for the whole process, measured when the limit was eight, no longer
-  apply: it publishes on its first attempt after five such extractions).
-  Its output is unchanged (``Ir`` only; busy machine, no wall-time
-  claim).  No other of the 80 rows moves by more than 0.001%, and
+  transaction without the small-field attempt.  At this limit no
+  measured row reaches the stop on its first attempt:
+  ``pure_x4_minus_7`` takes the direct retry above without that attempt,
+  and ``simplest_quartic_t10`` publishes on its first attempt after five
+  such extractions (the figures of 0.434 for its transaction and 0.503 for
+  the whole process were measured when the limit was eight and no longer
+  apply).  The stop still guards a field that the three-prime check does
+  not send straight to the retry, because its bound does not rule out
+  normality.  At limit eight, no other of the 80 rows moved by
+  more than 0.001% (``Ir`` only; busy machine, no wall-time claim), and
   the 184 ``grh`` corpus and fixture rows publish identical outputs.
-  On a field where the automorphism check declines, the unit-rank
-  precheck may now skip the sixth-round extraction; that route is valid,
-  but its extraction schedule and the representatives may differ.  No
-  measured row takes it.
+  The unit-rank precheck is not suppressed in the sixth round, so the
+  extraction schedule and the representatives may differ on a field that
+  reaches it; no measured row does.
 
 - A ``grh`` class/unit transaction on a maximal order of degree two to
   twenty first runs on a smaller factor base: the GRH bound raised to PARI's
