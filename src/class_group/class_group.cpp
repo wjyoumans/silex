@@ -7365,6 +7365,39 @@ bool ClassGroupCertificationAccess::try_certify_class_unit_with_units(
                             context.parent_));
 }
 
+bool ClassGroupCertificationAccess::try_certify_class_unit_with_zeta(
+        ClassGroupContext& context,
+        OrderUnitGroup& units,
+        slong precision,
+        ZetaCertifyProduct* product) noexcept {
+    SILEX_PROFILE_SCOPE(context.diagnostics_, DiagnosticsModule::class_group,
+                        "class_group.try_certify_class_unit_with_zeta");
+    if (product != nullptr) {
+        product->evaluated = false;
+    }
+    if (!context.has_presentation() || precision <= 0) {
+        return false;
+    }
+
+    flint::Arb analytic_hR;
+    bool hr_unconditional = false;
+    if (!detail::zeta_class_regulator_product_with_diagnostics(
+                flint::ArbRef(analytic_hR), context.parent_, precision,
+                context.diagnostics_, nullptr, nullptr, &hr_unconditional,
+                product != nullptr ? &product->bf_audit : nullptr)) {
+        return false;
+    }
+    if (product != nullptr) {
+        flint::arb_set(flint::ArbRef(product->value),
+                       flint::ArbConstRef(analytic_hR));
+        product->unconditional = hr_unconditional;
+        product->evaluated = true;
+    }
+    return context.try_certify_analytic_class_unit_regulator_(
+            units, flint::ArbConstRef(analytic_hR), precision,
+            hr_unconditional);
+}
+
 bool ClassGroupCertificationAccess::try_analytic_index_bound_with_units(
         ClassGroupContext& context,
         const OrderUnitGroup& units,
@@ -15224,22 +15257,9 @@ bool ClassGroupContext::try_certify_class_unit_with_units_(
 bool ClassGroupContext::try_certify_class_unit_with_zeta(
         OrderUnitGroup& units,
         slong precision) noexcept {
-    SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::class_group,
-                        "class_group.try_certify_class_unit_with_zeta");
-    if (!has_presentation() || precision <= 0) {
-        return false;
-    }
-
-    flint::Arb analytic_hR;
-    bool hr_unconditional = false;
-    if (!detail::zeta_class_regulator_product_with_diagnostics(
-                flint::ArbRef(analytic_hR), parent_, precision, diagnostics_,
-                nullptr, nullptr, &hr_unconditional)) {
-        return false;
-    }
-    return try_certify_analytic_class_unit_regulator_(
-            units, flint::ArbConstRef(analytic_hR), precision,
-            hr_unconditional);
+    return detail::ClassGroupCertificationAccess::
+            try_certify_class_unit_with_zeta(*this, units, precision,
+                                             nullptr);
 }
 
 bool ClassGroupContext::try_certify_class_unit_with_zeta_bf(

@@ -1268,7 +1268,23 @@ bool try_certify_candidate_with_zeta(ClassGroupContext& class_group,
                         options.zeta_bf_max_cutoff, precision,
                         analytic_cache.bf_work_precision());
     }
-    return class_group.try_certify_class_unit_with_zeta(units, precision);
+    // The certify call below evaluates hR as try_certify_class_unit_with_zeta
+    // does and checks that value.  On a failure the refine loop asks the
+    // analytic cache for the same hR next (analytic_index_bound_for_
+    // validation), so the value is offered to the cache, which takes it only
+    // where it would compute exactly that value (offer_default_value).
+    ZetaCertifyProduct product;
+    const bool certified =
+            ClassGroupCertificationAccess::try_certify_class_unit_with_zeta(
+                    class_group, units, precision, &product);
+    const Order* class_order = class_group.parent();
+    if (product.evaluated && order.degree() == 2 && class_order != nullptr &&
+        class_order->has_same_data(order)) {
+        analytic_cache.offer_default_value(
+                order, flint::ArbConstRef(product.value),
+                product.unconditional, product.bf_audit, precision);
+    }
+    return certified;
 }
 
 bool try_validate_candidate_pair(ClassGroupContext& class_group,

@@ -3,6 +3,7 @@
 #include <silex/class_group.hpp>
 
 #include "../factor_base/generation_different_route_internal.hpp"
+#include "../zeta/zeta_internal.hpp"
 
 namespace silex::detail {
 
@@ -20,6 +21,20 @@ namespace silex::detail {
 // 2^44) and faster on every field from about 2^35.  The cutoff 2^34 is
 // the conservative choice.  See docs/development/class_number_route_cutoff.rst.
 inline constexpr ulong grh_imaginary_quadratic_lattice_min_abs_discriminant_bits = 35;
+
+// The class-regulator product hR that
+// ClassGroupCertificationAccess::try_certify_class_unit_with_zeta evaluated:
+// the value, its route flag and, on the Belabas-Friedman route, its audit
+// data, as zeta_class_regulator_product_with_diagnostics returned them.
+// `evaluated` is false when no value was computed (no presentation, a
+// nonpositive precision, or a failed evaluation); the other fields are
+// meaningful only when it is true.
+struct ZetaCertifyProduct {
+    flint::Arb value;
+    bool unconditional = false;
+    ZetaBfRouteAudit bf_audit;
+    bool evaluated = false;
+};
 
 class ClassGroupCertificationAccess {
 public:
@@ -211,6 +226,22 @@ public:
             flint::ArbConstRef analytic_class_regulator_product,
             slong precision,
             bool hr_unconditional) noexcept;
+
+    // ClassGroupContext::try_certify_class_unit_with_zeta(units, precision),
+    // which it implements, returning in `product` (when not null) the hR it
+    // evaluated, so that a caller can reuse that value instead of
+    // evaluating it again (AnalyticClassRegulatorCache::offer_default_value).
+    // The evaluation and the check are the public call's: the value is
+    // zeta_class_regulator_product_with_diagnostics on the context's order
+    // at `precision` with no residue-degree base, cache or
+    // accept_grh_residue, and it goes to the same gate with the route flag
+    // of that evaluation.  The audit pointer passed with `product` only
+    // receives output data and does not change the value.
+    static bool try_certify_class_unit_with_zeta(
+            ClassGroupContext& context,
+            OrderUnitGroup& units,
+            slong precision,
+            ZetaCertifyProduct* product) noexcept;
 
     // Records the analytic index-one check that accepted a `grh`-requested
     // class/unit pair.  The record is informational: it sets

@@ -609,6 +609,33 @@ public:
             return true;
         }
 
+        // The value offered by the proven certify step at this precision
+        // (offer_default_value) is the one the call below would compute:
+        // the same function on the same order data at the same precision,
+        // without accept_grh_residue and without the residue-degree cache,
+        // in degree two, where the residue-degree base does not change the
+        // value.  It is taken instead, with its route flag and audit.
+        if (offered_valid_ && offered_precision_ == precision &&
+            !accept_grh_residue && !cache_bf_residue_degrees &&
+            order.degree() == 2) {
+            value_.swap(offered_value_);
+            value_unconditional_ = offered_unconditional_;
+            value_bf_audit_valid_ = !offered_unconditional_;
+            if (value_bf_audit_valid_) {
+                copy_bf_audit_(value_bf_audit_, offered_bf_audit_);
+            }
+            value_reuses_index_one_ = false;
+            value_accept_grh_residue_ = false;
+            precision_ = precision;
+            valid_ = 1;
+            offered_valid_ = false;
+            SILEX_PROFILE_EVENT(
+                    diagnostics, DiagnosticsModule::unit_group,
+                    "unit_group.analytic_class_regulator_cache."
+                    "offered_certify_value_taken");
+            return true;
+        }
+
         value_unconditional_ = false;
         value_bf_audit_valid_ = false;
         value_reuses_index_one_ = false;
@@ -633,6 +660,43 @@ public:
                                 order.degree() > 1;
         precision_ = precision;
         return valid_ > 0;
+    }
+
+    // Offers the hR that the proven certify step evaluated for `order` at
+    // `precision` (ClassGroupCertificationAccess::
+    // try_certify_class_unit_with_zeta): `value`, its route flag
+    // `unconditional` and, when that is false, its audit `bf_audit`.  The
+    // caller must pass the result of
+    // zeta_class_regulator_product_with_diagnostics on an order with the
+    // same data as `order` at `precision`, with no residue-degree base or
+    // cache and without accept_grh_residue.  The next ensure() that would
+    // compute that same value takes it instead of evaluating it again: one
+    // at `precision`, without accept_grh_residue and without the
+    // residue-degree cache, in degree two, that no cached value or cached
+    // failure serves.  The residue-degree base that ensure() passes does not
+    // change the value there: bf_prime_residue_degrees_ui reads it only
+    // where the defining polynomial does not give the residue degrees of a
+    // prime, and gives the same degrees, whose list has a single order in
+    // degree two ([1, 1], [2] or [1]).  Nothing else reads the offer; it is
+    // dropped when ensure() takes it or the order changes, and replaced by
+    // the next offer.  Other degrees are not kept.
+    void offer_default_value(const Order& order,
+                             flint::ArbConstRef value,
+                             bool unconditional,
+                             const ZetaBfRouteAudit& bf_audit,
+                             slong precision) noexcept {
+        reset_for_order_if_needed_(order);
+        offered_valid_ = false;
+        if (precision <= 0 || order.degree() != 2) {
+            return;
+        }
+        flint::arb_set(flint::ArbRef(offered_value_), value);
+        offered_unconditional_ = unconditional;
+        if (!unconditional) {
+            copy_bf_audit_(offered_bf_audit_, bf_audit);
+        }
+        offered_precision_ = precision;
+        offered_valid_ = true;
     }
 
     void seed(const Order& order,
@@ -1051,6 +1115,12 @@ private:
     ZetaBfResidueDegreeCache bf_residue_degree_cache_;
     Order bf_residue_degree_cache_order_;
     bool bf_residue_degree_cache_has_order_ = false;
+    // The offer_default_value slot.
+    flint::Arb offered_value_;
+    ZetaBfRouteAudit offered_bf_audit_;
+    slong offered_precision_ = 0;
+    bool offered_unconditional_ = false;
+    bool offered_valid_ = false;
 
     // Whether the ensure_index_one_refined slot serves a call at
     // `precision` and `log_radius_denominator`: a value at a denominator at
@@ -1108,6 +1178,7 @@ private:
         bf_residue_degree_cache_order_ = order;
         bf_residue_degree_cache_has_order_ = true;
         index_one_reuse_declined_ = false;
+        offered_valid_ = false;
         bf_valid_ = 0;
         validation_valid_ = 0;
         validation_active_ = false;

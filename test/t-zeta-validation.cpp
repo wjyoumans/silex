@@ -1,3 +1,4 @@
+#include "class_group/class_group_certification_internal.hpp"
 #include "order_unit/class_unit_transaction_internal.hpp"
 #include "order_unit/compute_internal.hpp"
 #include "test_hook_access.hpp"
@@ -1447,6 +1448,177 @@ bool check_grh_transaction_records_reused_coarse_audit(
                        coarse_error_bound.raw()) != 0;
 }
 
+// Counts the begin events of the zeta class-regulator product and the
+// events of the analytic cache taking the value offered by the proven
+// certify step (AnalyticClassRegulatorCache::offer_default_value).
+struct CertifyProductCounts {
+    slong products = 0;
+    slong offered_taken = 0;
+};
+
+void count_certify_product_events(void* user,
+                                  silex::DiagnosticsModule,
+                                  silex::ProfileEvent event,
+                                  const char*,
+                                  const char* label) noexcept {
+    CertifyProductCounts* counts = static_cast<CertifyProductCounts*>(user);
+    if (label == nullptr) {
+        return;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label, "unit_group.zeta_bf.class_regulator_product") ==
+                0) {
+        ++counts->products;
+    } else if (event == silex::ProfileEvent::event &&
+               std::strcmp(label,
+                           "unit_group.analytic_class_regulator_cache."
+                           "offered_certify_value_taken") == 0) {
+        ++counts->offered_taken;
+    }
+}
+
+bool same_bf_audit(const silex::detail::ZetaBfRouteAudit& a,
+                   const silex::detail::ZetaBfRouteAudit& b) noexcept {
+    return a.cutoff == b.cutoff && a.max_cutoff == b.max_cutoff &&
+           a.requested_precision == b.requested_precision &&
+           a.work_precision == b.work_precision &&
+           ::arb_equal(a.error_bound.raw(), b.error_bound.raw()) != 0;
+}
+
+// The hR that the proven certify step evaluates on a real quadratic field
+// is offered to the analytic cache, which takes it instead of evaluating it
+// again only where it would compute exactly that value.
+//
+// Cache level, with a marker value that no evaluation returns: ensure()
+// takes the offer at its precision without accept_grh_residue and without
+// the residue-degree cache, with its route flag and audit, once; it
+// evaluates instead at another precision, with either flag, for an order
+// with other data, and in degree three (`cubic`), where nothing is kept.
+//
+// Transaction level: a proven transaction on `setup` (x^2 - x - 2500000001,
+// D = 10000000005, whose pair reaches the certify step and then the analytic
+// index bound) evaluates the product once instead of twice under profiling.
+// The certify step's value, route flag and audit after the transaction are
+// identical to what ensure() computes with the class group's factor base,
+// the call the refine loop makes.
+bool check_proven_certify_value_shared(const FieldSetup& setup,
+                                       const FieldSetup& other_quadratic,
+                                       const FieldSetup& cubic) noexcept {
+    const silex::Order& order = setup.maximal_order;
+    sflint::Arb marker;
+    sflint::arb_set_si(marker, 42);
+    silex::detail::ZetaBfRouteAudit marker_audit;
+    marker_audit.cutoff = 7;
+    marker_audit.max_cutoff = 11;
+    marker_audit.requested_precision = 128;
+    marker_audit.work_precision = 192;
+    sflint::arb_set_si(marker_audit.error_bound, 3);
+    const auto is_marker = [&](const silex::detail::
+                                       AnalyticClassRegulatorCache& cache) {
+        return ::arb_equal(cache.value().raw(), marker.raw()) != 0;
+    };
+
+    silex::detail::AnalyticClassRegulatorCache taken;
+    taken.offer_default_value(order, sflint::ArbConstRef(marker), false,
+                              marker_audit, 128);
+    if (!taken.ensure(order, 128, nullptr, nullptr, false, false) ||
+        !is_marker(taken) || taken.value_unconditional() ||
+        taken.value_bf_audit() == nullptr ||
+        !same_bf_audit(*taken.value_bf_audit(), marker_audit) ||
+        taken.value_reuses_index_one()) {
+        return false;
+    }
+    // An unconditional offer is taken with its flag and no audit.
+    silex::detail::AnalyticClassRegulatorCache unconditional;
+    unconditional.offer_default_value(order, sflint::ArbConstRef(marker),
+                                      true, marker_audit, 128);
+    if (!unconditional.ensure(order, 128) || !is_marker(unconditional) ||
+        !unconditional.value_unconditional() ||
+        unconditional.value_bf_audit() != nullptr) {
+        return false;
+    }
+    // Taken once: after a higher-precision evaluation is cached, the offer
+    // stays unused, and a call at its precision is served by the cache.
+    silex::detail::AnalyticClassRegulatorCache once;
+    once.offer_default_value(order, sflint::ArbConstRef(marker), false,
+                             marker_audit, 128);
+    if (!once.ensure(order, 256) || is_marker(once) ||
+        !once.ensure(order, 128) || is_marker(once)) {
+        return false;
+    }
+    silex::detail::AnalyticClassRegulatorCache grh;
+    grh.offer_default_value(order, sflint::ArbConstRef(marker), false,
+                            marker_audit, 128);
+    silex::detail::AnalyticClassRegulatorCache residue_cache;
+    residue_cache.offer_default_value(order, sflint::ArbConstRef(marker),
+                                      false, marker_audit, 128);
+    silex::detail::AnalyticClassRegulatorCache other_order;
+    other_order.offer_default_value(order, sflint::ArbConstRef(marker), false,
+                                    marker_audit, 128);
+    silex::detail::AnalyticClassRegulatorCache cubic_cache;
+    cubic_cache.offer_default_value(cubic.maximal_order,
+                                    sflint::ArbConstRef(marker), false,
+                                    marker_audit, 128);
+    if (!grh.ensure(order, 128, nullptr, nullptr, false, true) ||
+        is_marker(grh) ||
+        !residue_cache.ensure(order, 128, nullptr, nullptr, true, false) ||
+        is_marker(residue_cache) ||
+        !other_order.ensure(other_quadratic.maximal_order, 128) ||
+        is_marker(other_order) ||
+        !cubic_cache.ensure(cubic.maximal_order, 128) ||
+        is_marker(cubic_cache)) {
+        return false;
+    }
+
+    silex::ClassGroupComputeOptions options;
+    sflint::Fmpz factor_base_bound;
+    if (!configure_native_options(options, factor_base_bound, order)) {
+        return false;
+    }
+    CertifyProductCounts counts;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::unit_group),
+            count_certify_product_events, &counts);
+    options.diagnostics = &diagnostics;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    silex::detail::ClassUnitTransactionReport report;
+    if (!silex::detail::compute_class_unit_transaction(
+                units, class_group, order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                report) ||
+        report.class_group_certification !=
+                silex::CertificationMode::proven ||
+        report.unit_group_certification != silex::CertificationMode::proven) {
+        return false;
+    }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    if (counts.products != 1 || counts.offered_taken != 1) {
+        return false;
+    }
+#endif
+
+    silex::detail::ZetaCertifyProduct product;
+    static_cast<void>(silex::detail::ClassGroupCertificationAccess::
+                              try_certify_class_unit_with_zeta(
+                                      class_group, units, 128, &product));
+    silex::detail::AnalyticClassRegulatorCache reference;
+    return product.evaluated &&
+           reference.ensure(order, 128, nullptr, class_group.factor_base(),
+                            false, false) &&
+           ::arb_equal(reference.value().raw(), product.value.raw()) != 0 &&
+           reference.value_unconditional() == product.unconditional &&
+           (product.unconditional
+                    ? reference.value_bf_audit() == nullptr
+                    : reference.value_bf_audit() != nullptr &&
+                              same_bf_audit(*reference.value_bf_audit(),
+                                            product.bf_audit));
+}
+
 // In degree three the grh default hR is never the coarse value: ensure()
 // computes the default route's value after ensure_index_one().
 bool check_grh_cubic_default_value_not_coarse(
@@ -2584,6 +2756,11 @@ int main() {
                    !check_grh_cubic_default_value_unchanged(
                            setup_from_coefficients(simplest_cubic_a6, 3)) ||
                    !check_grh_cubic_default_value_not_coarse(
+                           setup_from_coefficients(simplest_cubic_a6, 3)) ||
+                   !check_proven_certify_value_shared(
+                           setup_from_coefficients(x2_minus_x_minus_2500000001,
+                                                   2),
+                           setup_from_coefficients(x2_minus_210, 2),
                            setup_from_coefficients(simplest_cubic_a6, 3)) ||
                    !check_grh_transaction_records_reused_coarse_audit(
                            setup_from_coefficients(x2_minus_x_minus_2500000001,
