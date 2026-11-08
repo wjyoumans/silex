@@ -3992,6 +3992,29 @@ choice: on the class/unit benchmark rows the evaluation costs more than the
 primes it skips at regulator index bounds of ``138`` and below and less at
 ``284`` and above.
 
+Otherwise, when the index bound at the largest radius (from the ceiling
+above) is at most ``256`` and below the auxiliary-prime bound, the radius
+schedule may stop early.  After a complete pass at radius ``R_k`` that finds
+no unit, ``B = R_k`` is certified (Evaluation procedure, step 2, and the
+Monotonicity section), as for the stop at the work caps.  The schedule stops
+at the first pass whose work, the lattice points and enumeration steps it
+reached, is at least ``32`` times the number of primes up to that pass's own
+index bound ``floor(R_G / R_low)``, with that index bound at most ``256`` and
+below the auxiliary-prime bound: a later pass does at least as much work and
+can only remove primes up to that index bound from the scan.  The index
+bound is evaluated at the first pass whose work reaches ``32`` times the
+number of primes up to the index bound at the largest radius, and, if that
+pass does not stop the schedule, at the first pass whose work reaches ``32``
+times the number of primes up to the index bound just evaluated, so at most
+two evaluations are added.  The scan then runs to that index bound, which is
+at least the one of the full schedule, and a pass that would end it
+``unavailable`` evaluates the full schedule as in the deferral above; the
+result is the one of the full evaluation by the same argument.  The
+constant ``32`` is a cost choice: on the class/unit benchmark rows
+``pure_x6_plus_5`` and ``random_d6_h8_s64_proven`` a prime of the scan costs
+about 40 to 45 times as many instructions as a point or step of the
+enumeration.
+
 Orders not known to be maximal keep the regulator index bound alone, so their
 scans and labels are as before.  On a maximal order whose scan used to end
 ``unavailable`` at an ``ell`` above the new index bound (for example at the

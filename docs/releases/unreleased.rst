@@ -239,7 +239,16 @@ Changed
   evaluated unconditionally (for example 33 instead of 3 for
   ``quartic_disc223479_proven``).  Callgrind instruction counts per warm
   repeat: ``quartic_disc223479_proven`` and ``pure_x4_minus_7`` return to
-  their counts before the new bound.  See
+  their counts before the new bound.  Otherwise, when the index bound at the
+  largest radius of the ``T2`` enumeration is at most ``256``, the
+  enumeration stops at the first radius whose own index bound is at most
+  ``256`` once its pass has reached at least ``32`` lattice points and
+  enumeration steps per prime up to that index bound; the scan runs to that
+  index bound, and the full enumeration runs only when a pass would end the
+  scan ``unavailable``, with the same status, certification and group as
+  above, and more proof records.  Callgrind instruction counts per proven
+  run: ``pure_x6_plus_5`` 430M to 84M and ``random_d6_h8_s64_proven`` 370M
+  to 158M (89M and 203M before the new bound).  See
   :doc:`../reference/algorithms_and_sources`.
 
 - ``grh`` class and unit requests on imaginary quadratic fields (maximal

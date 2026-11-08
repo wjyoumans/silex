@@ -3675,9 +3675,22 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
     // immediate scan never ran: the scan publishes the group before that
     // pass as proven.  Only the records of the primes the immediate scan
     // skips differ.
+    //
+    // Otherwise, when the index bound at the largest radius is at most
+    // kT2MinimumDeferIndexBound (and below aux_bound), the radius schedule
+    // may stop at a pass whose own index bound is in that range and whose
+    // work exceeds what the scan of the primes up to it costs
+    // (detail::T2MinimumScheduleCut).  That B is certified but may be
+    // smaller than the one of the full schedule, so the scan may run past
+    // the full schedule's index bound.  The rest of the schedule is then
+    // deferred as above: a pass that would end the scan unavailable
+    // evaluates the full schedule, and the result is the one of the full
+    // evaluation by the same argument, with the same exception.
     bool t2_minimum_tried = false;
     bool have_t2_minimum = false;
     bool t2_minimum_deferred = false;
+    // The bound in hand is from a cut schedule (see evaluate_t2_minimum).
+    bool t2_minimum_cut = false;
     bool t2_minimum_torsion_ok = false;
     flint::Arb t2_minimum_lower;
     flint::Arb t2_minimum_first_regulator;
@@ -3688,32 +3701,67 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
     flint::Fmpz t2_minimum_torsion;
 
     // The ceiling test and the bound, for the first regulator index bound
-    // above one; sets have_t2_minimum.
-    auto evaluate_t2_minimum = [&]() noexcept {
+    // above one; sets have_t2_minimum.  With `allow_cut`, the radius
+    // schedule may stop early (detail::T2MinimumScheduleCut) when the
+    // index bound at the largest radius is at most
+    // kT2MinimumDeferIndexBound and below aux_bound; t2_minimum_cut is then
+    // set, and the rest of the schedule is deferred as above.
+    auto evaluate_t2_minimum = [&](bool allow_cut) noexcept {
         SILEX_PROFILE_SCOPE(diagnostics_, DiagnosticsModule::unit_group,
                             "unit_group.prove_index_bound.t2_minimum");
         flint::Arb ceiling;
         flint::Fmpz ceiling_index;
+        const bool have_ceiling = detail::order_t2_minimum_regulator_ceiling(
+                flint::ArbRef(ceiling), *order, precision);
+        const bool have_ceiling_index =
+                have_ceiling &&
+                detail::unit_index_bound_from_regulator_quotient(
+                        flint::FmpzRef(ceiling_index),
+                        flint::ArbConstRef(t2_minimum_first_regulator),
+                        flint::ArbConstRef(ceiling), precision);
         // A ceiling above R_G (the quotient fails below one) can only mean
         // the bound may help.
         const bool may_lower =
-                detail::order_t2_minimum_regulator_ceiling(
-                        flint::ArbRef(ceiling), *order, precision) &&
-                (!detail::unit_index_bound_from_regulator_quotient(
-                         flint::FmpzRef(ceiling_index),
-                         flint::ArbConstRef(t2_minimum_first_regulator),
-                         flint::ArbConstRef(ceiling), precision) ||
+                have_ceiling &&
+                (!have_ceiling_index ||
                  fmpz_cmp(ceiling_index.raw(),
                           t2_minimum_first_index_bound.raw()) < 0);
+        detail::T2MinimumScheduleCut cut;
+        detail::T2MinimumScheduleCut* cut_request = nullptr;
+        if (allow_cut && have_ceiling_index &&
+            fmpz_cmp_si(ceiling_index.raw(), kT2MinimumDeferIndexBound) <=
+                    0 &&
+            fmpz_cmp(ceiling_index.raw(), aux_bound.raw()) < 0) {
+            const ulong ceiling_value = fmpz_get_ui(ceiling_index.raw());
+            cut.subgroup_regulator = t2_minimum_first_regulator.raw();
+            cut.ceiling_primes = ceiling_value < 2
+                                         ? 1
+                                         : static_cast<slong>(
+                                                   n_prime_pi(ceiling_value));
+            // ceiling_index < aux_bound, so this is at least ceiling_index.
+            cut.max_index_bound =
+                    fmpz_cmp_si(aux_bound.raw(),
+                                kT2MinimumDeferIndexBound) > 0
+                            ? kT2MinimumDeferIndexBound
+                            : fmpz_get_si(aux_bound.raw()) - 1;
+            cut_request = &cut;
+        }
         have_t2_minimum =
                 may_lower && t2_minimum_torsion_ok &&
                 detail::order_t2_minimum_regulator_lower_bound(
                         flint::ArbRef(t2_minimum_lower), *order,
-                        flint::FmpzConstRef(t2_minimum_torsion), precision);
+                        flint::FmpzConstRef(t2_minimum_torsion), precision,
+                        cut_request);
+        t2_minimum_cut = have_t2_minimum && cut_request != nullptr && cut.cut;
         if (have_t2_minimum) {
             SILEX_PROFILE_EVENT(
                     diagnostics_, DiagnosticsModule::unit_group,
                     "unit_group.prove_index_bound.t2_minimum_bound");
+        }
+        if (t2_minimum_cut) {
+            SILEX_PROFILE_EVENT(
+                    diagnostics_, DiagnosticsModule::unit_group,
+                    "unit_group.prove_index_bound.t2_minimum_cut");
         }
     };
 
@@ -3722,13 +3770,15 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
     // the current group (from R_G at the top of this iteration), so the
     // immediate scan would have ended verified before this pass.  A failed
     // quotient leaves the scan unavailable, as the immediate scan fails
-    // closed on it.
+    // closed on it.  After a cut schedule, the full schedule is evaluated
+    // here the same way.
     auto deferred_t2_minimum_skips_ell = [&]() noexcept -> bool {
-        if (!t2_minimum_deferred) {
+        if (!t2_minimum_deferred && !t2_minimum_cut) {
             return false;
         }
         t2_minimum_deferred = false;
-        evaluate_t2_minimum();
+        t2_minimum_cut = false;
+        evaluate_t2_minimum(false);
         flint::Fmpz t2_index_bound;
         if (!have_t2_minimum ||
             !detail::unit_index_bound_from_regulator_quotient(
@@ -3769,10 +3819,12 @@ bool OrderUnitGroup::prove_index_bound(ProofState& status,
                         diagnostics_, DiagnosticsModule::unit_group,
                         "unit_group.prove_index_bound.t2_minimum_deferred");
             } else {
-                evaluate_t2_minimum();
+                evaluate_t2_minimum(
+                        !detail::T2MinimumIndexBoundTestSeams::
+                                deferral_disabled());
             }
         }
-        if (t2_minimum_deferred) {
+        if (t2_minimum_deferred || t2_minimum_cut) {
             arb_set(t2_minimum_scan_regulator.raw(), working.regulator_.raw());
         }
         if (have_t2_minimum) {

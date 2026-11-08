@@ -328,6 +328,38 @@ bool cached_torsion_is_valid(const Order& order,
 // was supplied rather than computed.
 bool order_unit_torsion_is_computed(const OrderUnitGroup& units) noexcept;
 
+// A cost cut of the order_t2_unit_minimum_bound radius schedule, for
+// prove_index_bound.  After a complete pass at radius R_k that finds no
+// unit, B = R_k is already certified (REG-t2min-regulator-bound, Evaluation
+// procedure, step 2, and Monotonicity), so the schedule may stop there.  It
+// stops when the pass reached at least kT2MinimumCutWorkPerPrime times as
+// many lattice points and enumeration steps as there are primes up to the
+// index bound floor(R_G / bound(R_k)), and that index bound is at most
+// `max_index_bound`: a later pass reaches at least as many, and it can only
+// remove primes up to that index bound from the scan.  The index bound is
+// evaluated at the first pass that reaches kT2MinimumCutWorkPerPrime times
+// `ceiling_primes`, and then at the first pass that reaches that multiple
+// of its prime count.  A cost choice only: any B the search returns is
+// certified.
+struct T2MinimumScheduleCut {
+    // R_G of the index bound (borrowed, positive and finite).
+    const arb_struct* subgroup_regulator = nullptr;
+    // The number of primes up to the index bound at the largest radius
+    // (order_t2_minimum_regulator_ceiling), at least one; no index bound
+    // the schedule certifies is smaller.
+    slong ceiling_primes = 1;
+    // The cut needs an index bound at most this.
+    slong max_index_bound = 0;
+    // Set by order_t2_minimum_regulator_lower_bound.
+    slong r1 = 0;
+    slong r2 = 0;
+    // Outputs: true when B is the radius of a pass before the end of the
+    // schedule, and then `lower` is regulator_lower_bound_t2_minimum at
+    // that B.
+    bool cut = false;
+    flint::Arb lower;
+};
+
 // REG-t2min-regulator-bound (silex-research, research/proofs/regulator),
 // Evaluation procedure, step 2: a dyadic B with T2(e) >= B for every
 // non-torsion unit e of `order`.  A certified Fincke-Pohst enumeration of
@@ -338,21 +370,26 @@ bool order_unit_torsion_is_computed(const OrderUnitGroup& units) noexcept;
 // positive exponent is sound), or else, being a unit not shown to be
 // torsion, lowers the radius to the lower endpoint of its T2.  B is the
 // radius of the first pass that finds such a unit or reaches 60 n, or of
-// the last complete pass when a pass exceeds its work caps.  False when no
-// pass completes or the input is invalid.  B > n is not checked here.
+// the last complete pass when a pass exceeds its work caps or a non-null
+// `cut` (with r1 and r2 set) stops the schedule.  False when no pass
+// completes or the input is invalid.  B > n is not checked here.
 bool order_t2_unit_minimum_bound(flint::FmpqRef out,
                                  const Order& order,
                                  flint::FmpzConstRef torsion_order,
-                                 slong precision) noexcept;
+                                 slong precision,
+                                 T2MinimumScheduleCut* cut = nullptr) noexcept;
 
 // The lower endpoint of the REG-t2min-regulator-bound bound
 // (l(n, B)^r 2^r2 / (n G_r))^(1/2) with B = order_t2_unit_minimum_bound
 // (regulator_lower_bound_t2_minimum, steps 1 and 3 to 5).  False, `out`
-// unchanged, when unit rank is zero or either step fails.
-bool order_t2_minimum_regulator_lower_bound(flint::ArbRef out,
-                                            const Order& order,
-                                            flint::FmpzConstRef torsion_order,
-                                            slong precision) noexcept;
+// unchanged, when unit rank is zero or either step fails.  A non-null
+// `cut` lets the schedule stop early (T2MinimumScheduleCut).
+bool order_t2_minimum_regulator_lower_bound(
+        flint::ArbRef out,
+        const Order& order,
+        flint::FmpzConstRef torsion_order,
+        slong precision,
+        T2MinimumScheduleCut* cut = nullptr) noexcept;
 
 // regulator_lower_bound_t2_minimum at B = the last radius of the
 // order_t2_unit_minimum_bound schedule (at least 60 n), with no

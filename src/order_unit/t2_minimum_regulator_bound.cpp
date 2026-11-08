@@ -5,6 +5,7 @@
 #include <flint/arb_mat.h>
 #include <flint/fmpz_lll.h>
 #include <flint/fmpz_mat.h>
+#include <flint/ulong_extras.h>
 
 #include <silex/element.hpp>
 #include <silex/flint/arb_mat.hpp>
@@ -28,6 +29,13 @@ constexpr slong kT2RadiusDenominator = 10;
 constexpr slong kT2RadiusMaxFactor = 60;
 constexpr slong kT2PassLeafCap = slong(1) << 15;
 constexpr slong kT2PassStepCap = slong(1) << 21;
+// T2MinimumScheduleCut: a pass that reached at least this many lattice
+// points and enumeration steps per prime up to its index bound ends the
+// schedule.  A cost choice only (any B is certified): on the class/unit
+// benchmark rows a prime of the proven unit-index scan costs about 40 to 45
+// times as many instructions as a point or step of the enumeration
+// (pure_x6_plus_5, random_d6_h8_s64_proven).
+constexpr slong kT2MinimumCutWorkPerPrime = 32;
 // The order's Minkowski rows are rounded at this scale for LLL only; the
 // enumeration runs on the Arb rows of the LLL-transformed basis.
 constexpr slong kT2LllScaleBits = 64;
@@ -277,7 +285,8 @@ bool t2_reduced_cholesky(flint::ArbMat& cholesky,
 bool order_t2_unit_minimum_bound(flint::FmpqRef out,
                                  const Order& order,
                                  flint::FmpzConstRef torsion_order,
-                                 slong precision) noexcept {
+                                 slong precision,
+                                 T2MinimumScheduleCut* cut) noexcept {
     if (!order.is_defined() || order.parent() == nullptr ||
         !order.has_basis() || precision <= 0 ||
         fmpz_sgn(torsion_order.raw()) <= 0) {
@@ -302,6 +311,15 @@ bool order_t2_unit_minimum_bound(flint::FmpqRef out,
     fmpq_set_si(last.raw(), n * kT2RadiusMaxFactor, 1);
     bool have_previous = false;
     flint::Arb previous_ball;
+    if (cut != nullptr) {
+        cut->cut = false;
+    }
+    // The cut is open until an evaluated index bound exceeds
+    // cut->max_index_bound; cut_primes is the prime count of the last
+    // evaluated index bound (zero before the first).
+    bool cut_open = cut != nullptr && cut->subgroup_regulator != nullptr &&
+                    cut->ceiling_primes > 0 && cut->max_index_bound >= 1;
+    slong cut_primes = 0;
 
     for (;;) {
         fmpq_mul(radius.raw(), radius.raw(), ratio.raw());
@@ -334,6 +352,36 @@ bool order_t2_unit_minimum_bound(flint::FmpqRef out,
             arf_get_fmpq(out.raw(), arb_midref(pass.radius.raw()));
             return true;
         }
+        // No unit has T2 below this pass's radius, so B = that radius is
+        // certified, as for the last complete pass below.
+        const slong work = pass.leaves + pass.steps;
+        if (cut_open &&
+            work >= kT2MinimumCutWorkPerPrime *
+                            (cut_primes > 0 ? cut_primes
+                                            : cut->ceiling_primes)) {
+            flint::Fmpq bound;
+            flint::Fmpz index_bound;
+            arf_get_fmpq(bound.raw(), arb_midref(pass.radius.raw()));
+            cut_open =
+                    regulator_lower_bound_t2_minimum(
+                            flint::ArbRef(cut->lower), cut->r1, cut->r2,
+                            flint::FmpqConstRef(bound.raw()), precision) &&
+                    unit_index_bound_from_regulator_quotient(
+                            flint::FmpzRef(index_bound),
+                            flint::ArbConstRef(cut->subgroup_regulator),
+                            flint::ArbConstRef(cut->lower), precision) &&
+                    fmpz_cmp_si(index_bound.raw(), cut->max_index_bound) <= 0;
+            if (cut_open) {
+                const ulong index = fmpz_get_ui(index_bound.raw());
+                cut_primes = index < 2 ? 1 : static_cast<slong>(
+                                                     n_prime_pi(index));
+                if (work >= kT2MinimumCutWorkPerPrime * cut_primes) {
+                    fmpq_set(out.raw(), bound.raw());
+                    cut->cut = true;
+                    return true;
+                }
+            }
+        }
         // Certified T2 below this pass's radius need not be classified again.
         arb_set(previous_ball.raw(), pass.radius.raw());
         have_previous = true;
@@ -348,10 +396,12 @@ bool order_t2_unit_minimum_bound(flint::FmpqRef out,
     return true;
 }
 
-bool order_t2_minimum_regulator_lower_bound(flint::ArbRef out,
-                                            const Order& order,
-                                            flint::FmpzConstRef torsion_order,
-                                            slong precision) noexcept {
+bool order_t2_minimum_regulator_lower_bound(
+        flint::ArbRef out,
+        const Order& order,
+        flint::FmpzConstRef torsion_order,
+        slong precision,
+        T2MinimumScheduleCut* cut) noexcept {
     if (!order.is_defined() || order.parent() == nullptr) {
         return false;
     }
@@ -362,10 +412,19 @@ bool order_t2_minimum_regulator_lower_bound(flint::ArbRef out,
     if (signature.r1() + signature.r2() < 2) {
         return false;
     }
+    if (cut != nullptr) {
+        cut->r1 = signature.r1();
+        cut->r2 = signature.r2();
+    }
     flint::Fmpq bound;
     if (!order_t2_unit_minimum_bound(flint::FmpqRef(bound.raw()), order,
-                                     torsion_order, precision)) {
+                                     torsion_order, precision, cut)) {
         return false;
+    }
+    if (cut != nullptr && cut->cut) {
+        // The schedule stopped at a pass that evaluated the bound at B.
+        arb_set(out.raw(), cut->lower.raw());
+        return true;
     }
     return regulator_lower_bound_t2_minimum(
             out, signature.r1(), signature.r2(),

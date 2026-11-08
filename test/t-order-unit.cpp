@@ -14415,6 +14415,159 @@ int test_prove_index_bound_deferred_t2_minimum_at_bound() {
     return 0;
 }
 
+// Counts the cut and bound events of prove_index_bound's T2-minimum
+// evaluation.
+struct T2MinimumCutEvents {
+    slong bound = 0;
+    slong cut = 0;
+};
+
+void t2_minimum_cut_callback(void* user,
+                             silex::DiagnosticsModule,
+                             silex::ProfileEvent event,
+                             const char*,
+                             const char* label) noexcept {
+    T2MinimumCutEvents* events = static_cast<T2MinimumCutEvents*>(user);
+    if (label == nullptr || event != silex::ProfileEvent::event) {
+        return;
+    }
+    if (std::strcmp(label, "unit_group.prove_index_bound.t2_minimum_bound") ==
+        0) {
+        ++events->bound;
+    } else if (std::strcmp(label,
+                           "unit_group.prove_index_bound.t2_minimum_cut") ==
+               0) {
+        ++events->cut;
+    }
+}
+
+// The T2-minimum radius schedule may stop at a pass whose index bound is at
+// most 256 once the pass work exceeds the scan of the primes up to it
+// (detail::T2MinimumScheduleCut).  In Q(alpha), alpha^6 = -5 (maximal
+// order), with G the grh unit group, the index bound at the largest radius
+// is at most 256, and the cut happens: its B is certified (a complete pass
+// found no unit) and at most the B of the full schedule, and its index bound
+// is at most 256.  prove_index_bound with the cut publishes the status,
+// certification and generators of the full evaluation before the scan.
+int test_t2_minimum_schedule_cut() {
+    const silex::Order order = t2_minimum_maximal_order({5, 0, 0, 0, 0, 0, 1});
+    const silex::NumberField& field = *order.parent();
+    silex::EmbeddingContext embeddings(field);
+    sflint::Fmpz bound;
+    assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                order));
+    if (sflint::fmpz_cmp_ui(sflint::FmpzConstRef(bound), 2) < 0) {
+        sflint::fmpz_set_ui(sflint::FmpzRef(bound), 2);
+    }
+    silex::ClassGroupComputeOptions options;
+    options.max_candidates = 5000;
+    options.max_relations = 1000;
+    options.zeta_bf_max_cutoff = 20000;
+    options.requested_certification = silex::CertificationMode::grh;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup start;
+    assert(start.compute_with_class_group(class_group, order,
+                                          sflint::FmpzConstRef(bound),
+                                          options, 128));
+    assert(start.free_rank() == 2);
+    assert(start.certification_status() == silex::CertificationMode::grh);
+
+    sflint::Fmpz torsion;
+    sflint::Arb regulator;
+    sflint::Arb ceiling;
+    sflint::Fmpz ceiling_index;
+    assert(start.torsion_order(sflint::FmpzRef(torsion)));
+    assert(start.regulator(sflint::ArbRef(regulator)));
+    assert(silex::detail::order_t2_minimum_regulator_ceiling(
+            sflint::ArbRef(ceiling), order, 128));
+    assert(silex::detail::unit_index_bound_from_regulator_quotient(
+            sflint::FmpzRef(ceiling_index), sflint::ArbConstRef(regulator),
+            sflint::ArbConstRef(ceiling), 128));
+    assert(::fmpz_cmp_si(ceiling_index.raw(), 256) <= 0);
+    const ulong ceiling_value = ::fmpz_get_ui(ceiling_index.raw());
+
+    silex::detail::T2MinimumScheduleCut cut;
+    cut.subgroup_regulator = regulator.raw();
+    cut.ceiling_primes =
+            ceiling_value < 2 ? 1
+                              : static_cast<slong>(::n_prime_pi(ceiling_value));
+    cut.max_index_bound = 256;
+    sflint::Arb cut_lower;
+    assert(silex::detail::order_t2_minimum_regulator_lower_bound(
+            sflint::ArbRef(cut_lower), order, sflint::FmpzConstRef(torsion),
+            128, &cut));
+    assert(cut.cut);
+    assert(cut.r1 == 0 && cut.r2 == 3);
+    assert(::arb_equal(cut_lower.raw(), cut.lower.raw()) != 0);
+    sflint::Fmpz cut_index;
+    assert(silex::detail::unit_index_bound_from_regulator_quotient(
+            sflint::FmpzRef(cut_index), sflint::ArbConstRef(regulator),
+            sflint::ArbConstRef(cut_lower), 128));
+    assert(::fmpz_cmp_si(cut_index.raw(), 256) <= 0);
+    assert(::fmpz_cmp(cut_index.raw(), ceiling_index.raw()) >= 0);
+
+    // The B of the cut is at most the B of the full schedule.
+    sflint::Fmpq cut_b;
+    sflint::Fmpq full_b;
+    silex::detail::T2MinimumScheduleCut cut_again;
+    cut_again.subgroup_regulator = regulator.raw();
+    cut_again.ceiling_primes = cut.ceiling_primes;
+    cut_again.max_index_bound = 256;
+    cut_again.r1 = 0;
+    cut_again.r2 = 3;
+    assert(silex::detail::order_t2_unit_minimum_bound(
+            sflint::FmpqRef(cut_b.raw()), order,
+            sflint::FmpzConstRef(torsion), 128, &cut_again));
+    assert(cut_again.cut);
+    assert(silex::detail::order_t2_unit_minimum_bound(
+            sflint::FmpqRef(full_b.raw()), order,
+            sflint::FmpzConstRef(torsion), 128));
+    assert(::fmpq_cmp(cut_b.raw(), full_b.raw()) <= 0);
+
+    // prove_index_bound as the class/unit computation calls it (aux_target_len
+    // 1, aux_bound 1000, max_restarts 2), with the full evaluation before the
+    // scan and with the cut.
+    sflint::Fmpz aux_bound;
+    assert(set_fmpz_si(aux_bound, 1000));
+    silex::OrderUnitGroup full(order);
+    silex::ProofState full_status = silex::ProofState::not_checked;
+    bool full_changed = true;
+    {
+        const T2MinimumDeferralOffForTesting deferral_off;
+        assert(full.prove_index_bound(full_status, full_changed, start, 1,
+                                      sflint::FmpzConstRef(aux_bound), 2,
+                                      embeddings, 128));
+    }
+    assert(full_status == silex::ProofState::verified);
+    assert(full.certification_status() == silex::CertificationMode::proven);
+
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    T2MinimumCutEvents events;
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(silex::DiagnosticsModule::unit_group),
+            t2_minimum_cut_callback, &events);
+    silex::OrderUnitGroup with_cut(order);
+    with_cut.set_diagnostics(&diagnostics);
+    silex::ProofState cut_status = silex::ProofState::not_checked;
+    bool cut_changed = !full_changed;
+    assert(with_cut.prove_index_bound(cut_status, cut_changed, start, 1,
+                                      sflint::FmpzConstRef(aux_bound), 2,
+                                      embeddings, 128));
+    assert(cut_status == full_status);
+    assert(cut_changed == full_changed);
+    assert(with_cut.certification_status() == full.certification_status());
+    assert(with_cut.free_rank() == full.free_rank());
+    assert(same_factor_lists(free_generator_list(field, with_cut),
+                             free_generator_list(field, full)));
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    assert(events.cut >= 1);
+    assert(events.bound >= 1);
+#endif
+    return 0;
+}
+
 // On the stable scan a kernel row whose free part is divisible by ell but
 // whose torsion exponent is not is a candidate like any other (the reference
 // `saturate!` forms prod R[j]^e[j] * zeta^e[end]); it is not skipped.  When
@@ -19811,6 +19964,7 @@ int main() {
     test_prove_index_bound_prescan_stable_first();
     test_prove_index_bound_prescan_not_verified_then_adjoined_root();
     test_prove_index_bound_deferred_t2_minimum_at_bound();
+    test_t2_minimum_schedule_cut();
     test_stable_scan_twisted_row_is_non_power_not_unavailable();
     test_prove_index_bound_roots_power_after_deferred_rescan();
     test_prove_index_bound_range_exhausted_tests_rows_at_once();
