@@ -159,6 +159,25 @@ Added
 Changed
 -------
 
+- The roots-of-unity search tests whether ``-1`` and ``-3`` are squares (for
+  ``zeta_4`` and ``zeta_3``) with the Hensel lift alone first, without the
+  Silex pre-lift residue disproof, and calls ``Element::is_square`` when the
+  lift does not decide.  The disproof never fires on a square and the lift
+  after it is the same, so a root that exists is the same exactly verified
+  root.  Roots of unity (order and generator) are identical on the 170
+  corpus fields compared, and the JSON outputs of 15 ``grh`` and ``proven``
+  rows are identical after removing timing keys.  Warm per-repeat callgrind
+  ``Ir`` of the ``grh`` class and unit transaction falls by 8.8% on
+  ``multiquadratic_m1_m3_p5`` (69.32M to 63.23M), 7.9% on
+  ``lmfdb_8_0_64000000_3`` (69.34M to 63.84M) and 5.7% on
+  ``multiquadratic_m3_m5_m7`` (83.88M to 79.08M); in ``proven`` mode the
+  same rows fall by 2.8%, 4.1% and 1.3%.  Rows that do not test these
+  squares are unchanged.  A field where the tested root is absent, where the
+  search fails closed as before, pays for one failed lift more: about 1M to
+  2.3M ``Ir`` on biquadratic quartics, and about 30M (69.1M to 99.2M for the
+  whole process) on the degree-8 field whose good-prime bound stalls at 30.
+  ``Ir`` only; no wall-time claim.
+
 - The ``grh`` relation search now adds Galois images of relations on fields
   of degree 9 and up whose automorphisms come from the automorphism finder,
   when the factor base is complete.  Silex rules, not taken from a source:

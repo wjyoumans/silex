@@ -79,6 +79,35 @@ bool c_parity_roots_x4_plus_one(Element& generator,
     return generator.set(theta);
 }
 
+// Element::is_square(is_square, root) for the rational constant `value`
+// (-1 or -3, never a rational square), answer and root unchanged, with less
+// work when `value` is a square.  In degree at least 3 Element::is_square
+// reaches pure_power_hensel_root for such a constant (its rational-constant
+// and quadratic-family routes do not decide it), and that runs the Silex
+// pre-lift residue disproof (src/element/hensel.cpp,
+// pure_power_pre_lift_disproves) before lifting.  That disproof never fires
+// on a square, and the lift after it is the same, so for a square the
+// lift-only call (PreLiftResidueDisproof::disabled) publishes the same
+// exactly verified root without building the residue fields of the further
+// primes.  A definite "not a square" from the lift-only call is an exact
+// residue disproof at the prime search, where the default call stops too.
+// When the lift-only call does not decide (in particular when `value` is
+// not a square and no residue at the chosen prime disproves it), the full
+// Element::is_square answers, as before.  So a field without the root pays
+// for one failed lift more.
+bool rational_constant_is_square(bool& is_square,
+                                 Element& root,
+                                 const Element& value,
+                                 const NumberField& field) noexcept {
+    if (field.degree() >= 3 &&
+        detail::pure_power_hensel_root(
+                is_square, root, value, 2, nullptr,
+                detail::PreLiftResidueDisproof::disabled)) {
+        return true;
+    }
+    return value.is_square(is_square, root);
+}
+
 bool primitive_fourth_root(Element& generator,
                            const NumberField& field) noexcept {
     Element minus_one(field);
@@ -86,7 +115,7 @@ bool primitive_fourth_root(Element& generator,
     bool is_square = false;
     if (!minus_one.is_defined() || !root.is_defined() ||
         !minus_one.set_si(-1) ||
-        !minus_one.is_square(is_square, root) ||
+        !rational_constant_is_square(is_square, root, minus_one, field) ||
         !is_square) {
         return false;
     }
@@ -102,7 +131,7 @@ bool primitive_sixth_root(Element& generator,
     if (!minus_three.is_defined() || !root.is_defined() ||
         !numerator.is_defined() ||
         !minus_three.set_si(-3) ||
-        !minus_three.is_square(is_square, root) ||
+        !rational_constant_is_square(is_square, root, minus_three, field) ||
         !is_square ||
         !numerator.add_si(root, 1)) {
         return false;

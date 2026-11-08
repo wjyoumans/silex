@@ -1238,6 +1238,84 @@ int test_cyclotomic_defining_polynomial_splits() {
 // n = 16, so the reset of reference `_torsion_group_order_divisor` keeps the
 // search going until the gcd reaches 40.  -T(3x) is the same field with a
 // non-monic defining polynomial with negative leading coefficient.
+// The search tests -1 and -3 for squares (zeta_4 = sqrt(-1), zeta_3 =
+// (-1 + sqrt(-3)) / 2) first without the pre-lift residue disproof, and calls
+// Element::is_square when that does not decide.  In biquadratic fields of
+// degree 4 (beyond the quadratic route) a root that exists is the one
+// Element::is_square publishes, and a bound with a prime power whose root is
+// absent still fails closed with the outputs unchanged, as
+// Element::is_square still answers "not a square".
+int test_roots_of_unity_square_tests_match_is_square() {
+    // Q(i, sqrt(5)), w = 4: x = i + sqrt(5) has x^4 - 8 x^2 + 36 = 0.
+    const slong i_sqrt5[] = {36, 0, -8, 0, 1};
+    // Q(sqrt(-3), sqrt(5)), w = 6: x^4 - 4 x^2 + 64.
+    const slong m3_sqrt5[] = {64, 0, -4, 0, 1};
+    // Q(sqrt(-2), sqrt(-5)), w = 2: x^4 + 14 x^2 + 9.
+    const slong m2_m5[] = {9, 0, 14, 0, 1};
+    const silex::NumberField fields[] = {
+            integer_polynomial_field(i_sqrt5, 5),
+            integer_polynomial_field(m3_sqrt5, 5),
+            integer_polynomial_field(m2_m5, 5)};
+    const ulong w[] = {4, 6, 2};
+
+    for (int f = 0; f < 3; ++f) {
+        const silex::NumberField& field = fields[f];
+        silex::Element minus_one(field);
+        silex::Element minus_three(field);
+        silex::Element i_root(field);
+        silex::Element sqrt_m3(field);
+        bool has_i = false;
+        bool has_sqrt_m3 = false;
+        assert(minus_one.set_si(-1) && minus_three.set_si(-3));
+        assert(minus_one.is_square(has_i, i_root));
+        assert(minus_three.is_square(has_sqrt_m3, sqrt_m3));
+        assert(has_i == (w[f] % 4 == 0));
+        assert(has_sqrt_m3 == (w[f] % 3 == 0));
+
+        // The true w; for w = 4 the generator is the root of -1 that
+        // Element::is_square gives, and for w = 6 it is -zeta_3^2 with
+        // zeta_3 = (1 + sqrt(-3)) / 2 built from its root of -3.
+        sflint::Fmpz order;
+        silex::Element generator(field);
+        assert(silex::detail::roots_of_unity_for_bound(
+                sflint::FmpzRef(order), generator, field, w[f]));
+        assert(fmpz_equal_ui(order.raw(), w[f]) != 0);
+        assert(has_exact_order(generator, w[f]));
+        if (w[f] == 4) {
+            assert(generator.equal(i_root));
+        }
+        if (w[f] == 6) {
+            silex::Element expected(field);
+            assert(expected.add_si(sqrt_m3, 1) &&
+                   expected.scalar_div_si(expected, 2) &&
+                   expected.multiply(expected, expected) &&
+                   expected.negate(expected));
+            assert(generator.equal(expected));
+        }
+
+        // The proven bound is w, so every multiple of w passes the guard of
+        // roots_of_unity_for_bound.  Bounds 4, 6 and 12 that are strict
+        // multiples of w have an absent zeta_4 or zeta_3: the search fails
+        // and leaves the outputs unchanged.
+        ulong proven = 0;
+        assert(silex::detail::proven_root_of_unity_bound(proven, field,
+                                                         true));
+        assert(proven == w[f]);
+        for (ulong bound : {ulong{4}, ulong{6}, ulong{12}}) {
+            if (bound == w[f] || bound % w[f] != 0) {
+                continue;
+            }
+            fmpz_set_ui(order.raw(), 17);
+            assert(generator.set_si(7));
+            assert(!silex::detail::roots_of_unity_for_bound(
+                    sflint::FmpzRef(order), generator, field, bound));
+            assert(fmpz_equal_ui(order.raw(), 17) != 0);
+            assert(generator.equal_si(7));
+        }
+    }
+    return 0;
+}
+
 int test_roots_of_unity_phi_reset() {
     const slong zeta40[] = {4669921, -6094020, 817562, 2113680, -400340,
                             -802560, 252122,   524760, 183534,  60,
@@ -2329,6 +2407,7 @@ int main() {
     test_roots_of_unity_nonmonic_presentations();
     test_cyclotomic_root_hensel();
     test_roots_of_unity_fail_closed_against_bound();
+    test_roots_of_unity_square_tests_match_is_square();
     test_roots_of_unity_phi_reset();
     test_roots_of_unity_cyclotomic_shortcut();
     test_real_cyclotomic_polynomial_index();

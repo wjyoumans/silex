@@ -226,8 +226,11 @@ bool is_power_rational_constant(bool& is_power,
 
 // Whether pure_power_hensel_root first looks for a non-power residue at
 // further primes before lifting (see src/element/hensel.cpp,
-// pre_lift_residue_disproves).  `disabled` exists only so tests can compare
-// against the lift-only answers; production callers use the default.
+// pre_lift_residue_disproves).  `disabled` lets tests compare against the
+// lift-only answers, and lets the roots-of-unity tests of -1 and -3 (which
+// are squares whenever the guessed root exists) skip the disproof before
+// falling back to Element::is_square (src/unit/roots_of_unity.cpp,
+// rational_constant_is_square).  Other callers use the default.
 enum class PreLiftResidueDisproof {
     enabled,
     disabled
