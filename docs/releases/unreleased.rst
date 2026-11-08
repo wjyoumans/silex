@@ -178,7 +178,8 @@ Changed
   compared.  The lifting-prime search lives in the automorphism finder shared with the
   small-field early stall and retry, so it also applies there at degrees 4 to
   8: a field with automorphisms and no root at any of the 15 primes can now
-  take that route.  Published values are unchanged.
+  take that route.  No corpus row changes; published values stay equally
+  valid, but the generators and relations may differ on such fields.
   ``Ir`` only; no wall-time claim.
 
 - The ``grh`` relation candidates of an order that is not the equation order
@@ -1100,24 +1101,31 @@ Changed
   Published class groups, regulators and labels are unchanged on every row.
 - Where that retry can run (degree four to twenty, a base stable under the
   automorphisms, and a field with automorphisms), the ``grh`` small-field
-  attempt now stops as stalled after eight unit extractions that leave the
+  attempt now stops as stalled after six or more unit extractions that leave the
   unit group below full rank, instead of extending its relations up to its
   relation budget first, and the retry reuses the automorphisms found for
-  that check.  The limit is Silex's own: on the 80 measured rows of degree
-  four to eight, no attempt that publishes needs more than five such
+  that check.  The limit (six, set by the entry above; it was eight when
+  this stop was first added) is Silex's own: on the 80 measured rows of
+  degree four to eight, no attempt that publishes needs more than five such
   extractions.  Every route still publishes only through the same ``grh``
   validation, so the stop changes which existing route publishes, never a
   published class group, regulator or unit rank.  The radius of the
   regulator enclosure, the generators and the units may differ between
-  routes.  An input whose first attempt would have published after more
-  than eight such extractions now runs the retry and then the
+  routes.  An input whose first attempt would have published after six
+  or more such extractions now runs the retry and then the
   minimum-size fallback, and if both fail it reports the failure of a
-  transaction without the small-field attempt.  Only
-  ``simplest_quartic_t10`` reaches the stop: its output is unchanged, and
-  in callgrind instruction counts (``Ir`` only; busy machine, no wall-time
-  claim) its transaction is 0.434 and the whole process 0.503 of the
-  previous count.  No other of the 80 rows moves by more than 0.001%, and
+  transaction without the small-field attempt.  With
+  the limit at six, only ``pure_x4_minus_7`` reaches the stop (the
+  ``simplest_quartic_t10`` figures of 0.434 for its transaction and 0.503
+  for the whole process, measured when the limit was eight, no longer
+  apply: it publishes on its first attempt after five such extractions).
+  Its output is unchanged (``Ir`` only; busy machine, no wall-time
+  claim).  No other of the 80 rows moves by more than 0.001%, and
   the 184 ``grh`` corpus and fixture rows publish identical outputs.
+  On a field where the automorphism check declines, the unit-rank
+  precheck may now skip the sixth-round extraction; that route is valid,
+  but its extraction schedule and the representatives may differ.  No
+  measured row takes it.
 
 - A ``grh`` class/unit transaction on a maximal order of degree two to
   twenty first runs on a smaller factor base: the GRH bound raised to PARI's
