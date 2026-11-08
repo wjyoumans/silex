@@ -375,10 +375,18 @@ public:
     static bool disabled() noexcept {
         return disabled_.load(std::memory_order_relaxed);
     }
+    // True while armed: prove_index_bound evaluates the bound before the
+    // scan whatever the regulator index bound, as it did before the
+    // deferral below kT2MinimumDeferIndexBound, so a fixture on a small
+    // index bound can still check the shortened scan.
+    static bool deferral_disabled() noexcept {
+        return deferral_disabled_.load(std::memory_order_relaxed);
+    }
 
 private:
     friend class TestHookAccess;
     inline static std::atomic<bool> disabled_{false};
+    inline static std::atomic<bool> deferral_disabled_{false};
 };
 bool compact_places(slong& places, EmbeddingContext& embeddings) noexcept;
 // Row i is the product-mode log embedding of generators[i] at `precision`.

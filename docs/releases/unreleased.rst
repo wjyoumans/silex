@@ -206,7 +206,14 @@ Changed
   of at most ``2^16`` rational primes per scan, at the end of the prime
   range, or on a pass that did not verify), the result is now ``proven``.
   Non-maximal
-  orders are unchanged.  See :doc:`../reference/algorithms_and_sources`.
+  orders are unchanged.  When the regulator index bound is at most ``256``,
+  the new bound is evaluated only if the scan to that index bound would end
+  ``unavailable``, with the same status, certification and group as above;
+  such scans list proof records for every prime up to the regulator index
+  bound, as before this change.  Callgrind instruction counts per warm
+  repeat: ``quartic_disc223479_proven`` and ``pure_x4_minus_7`` return to
+  their counts before the new bound.  See
+  :doc:`../reference/algorithms_and_sources`.
 
 - ``grh`` class and unit requests on imaginary quadratic fields (maximal
   orders) now use the imaginary quadratic form relation search, with the

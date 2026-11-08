@@ -3964,6 +3964,21 @@ the largest radius could not lower the index bound.  A smaller index bound
 only shortens the scan below: the root step, the residue characters and the
 ``proven`` rule are unchanged.
 
+When the first regulator index bound above one is at most ``256`` (and below
+the auxiliary-prime bound of the scan), the evaluation is deferred: the scan
+runs to the regulator index bound, and the bound is evaluated only when a pass
+would end the scan ``unavailable``.  If that pass is at an ``ell`` above the
+index bound from the new bound, the group before the pass is published as
+``proven``; otherwise the scan ends ``unavailable`` as before.  The result is
+the one of evaluating the bound before the scan: a pass that adjoins a root
+at ``ell`` shows that ``ell`` divides ``[O^x : U]``, which is at most that
+index bound, so both scans make the same passes and changes up to it, and
+above it a pass that verifies changes only its record.  Only the proof records
+of the primes between the two index bounds differ.  The cutoff is a cost
+choice: on the class/unit benchmark rows the evaluation costs more than the
+primes it skips at regulator index bounds of ``138`` and below and less at
+``284`` and above.
+
 Orders not known to be maximal keep the regulator index bound alone, so their
 scans and labels are as before.  On a maximal order whose scan used to end
 ``unavailable`` at an ``ell`` above the new index bound (for example at the

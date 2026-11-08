@@ -1064,6 +1064,25 @@ struct T2MinimumIndexBoundOffForTesting {
             const T2MinimumIndexBoundOffForTesting&) = delete;
 };
 
+// While alive, prove_index_bound evaluates the T2-minimum bound before the
+// scan even when the regulator index bound is small enough for it to defer
+// the evaluation.  Fixtures on small index bounds check the shortened scan
+// with it.
+struct T2MinimumDeferralOffForTesting {
+    T2MinimumDeferralOffForTesting() noexcept {
+        silex::detail::TestHookAccess::
+                set_t2_minimum_index_bound_deferral_disabled(true);
+    }
+    ~T2MinimumDeferralOffForTesting() {
+        silex::detail::TestHookAccess::
+                set_t2_minimum_index_bound_deferral_disabled(false);
+    }
+    T2MinimumDeferralOffForTesting(const T2MinimumDeferralOffForTesting&) =
+            delete;
+    T2MinimumDeferralOffForTesting& operator=(
+            const T2MinimumDeferralOffForTesting&) = delete;
+};
+
 bool same_unit_proof_record(const silex::OrderUnitGroup& left,
                             slong left_index,
                             const silex::OrderUnitGroup& right,
@@ -1087,13 +1106,52 @@ std::vector<silex::FactoredElement> free_generator_list(
     return out;
 }
 
+// Proves `start` (aux_target_len 1, `aux_bound`, max_restarts 2, precision
+// 256) on `order`; false when prove_index_bound fails or `out` differs from
+// `expected` in status, changed flag, certification or free generators.
+bool t2_minimum_proof_matches(silex::OrderUnitGroup& out,
+                              const silex::OrderUnitGroup& expected,
+                              silex::ProofState status,
+                              bool changed,
+                              const silex::Order& order,
+                              const silex::OrderUnitGroup& start,
+                              sflint::FmpzConstRef aux_bound,
+                              silex::EmbeddingContext& embeddings) {
+    silex::ProofState out_status = silex::ProofState::not_checked;
+    bool out_changed = !changed;
+    if (!out.prove_index_bound(out_status, out_changed, start, 1, aux_bound,
+                               2, embeddings, 256) ||
+        out_status != status || out_changed != changed ||
+        out.certification_status() != expected.certification_status()) {
+        return false;
+    }
+    const silex::NumberField& field = *order.parent();
+    return same_factor_lists(free_generator_list(field, out),
+                             free_generator_list(field, expected));
+}
+
+// True when the first `count` records of `left` and `right` agree.
+bool same_unit_proof_record_prefix(const silex::OrderUnitGroup& left,
+                                   const silex::OrderUnitGroup& right,
+                                   slong count) noexcept {
+    for (slong i = 0; i < count; ++i) {
+        if (!same_unit_proof_record(left, i, right, i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // `off` holds the prove_index_bound result for `start` (aux_target_len 1,
 // `aux_bound`, max_restarts 2, precision 256) with the T2-minimum bound off,
-// ending in `status` with `changed`.  Proves `start` again with the bound on,
-// on a maximal order, and checks that the scan publishes the same status,
-// certification, changed flag and free generators from a strict prefix of
-// the records of `off` that ends at ell = `last_ell`: the bound lowers the
-// index bound, so the scan stops earlier, and nothing else changes.
+// ending in `status` with `changed`, and the regulator index bound of
+// `start` is small enough for the bound to be deferred.  Proves `start`
+// again on a maximal order with the bound on, twice.  Evaluated before the
+// scan, the bound lowers the index bound, so the scan publishes the same
+// status, certification, changed flag and free generators from a strict
+// prefix of the records of `off` that ends at ell = `last_ell`.  Deferred
+// (the default here), it is never evaluated on a scan that ends verified,
+// and the result is that of `off`, records included.
 bool t2_minimum_scan_is_shorter_prefix(const silex::OrderUnitGroup& off,
                                        silex::ProofState status,
                                        bool changed,
@@ -1104,31 +1162,31 @@ bool t2_minimum_scan_is_shorter_prefix(const silex::OrderUnitGroup& off,
                                        slong last_ell) {
     assert(order.is_maximal());
     silex::OrderUnitGroup on(order);
-    silex::ProofState on_status = silex::ProofState::not_checked;
-    bool on_changed = !changed;
-    if (!on.prove_index_bound(on_status, on_changed, start, 1, aux_bound, 2,
-                              embeddings, 256) ||
-        on_status != status || on_changed != changed ||
-        on.certification_status() != off.certification_status()) {
-        return false;
-    }
-    const silex::NumberField& field = *order.parent();
-    if (!same_factor_lists(free_generator_list(field, on),
-                           free_generator_list(field, off))) {
-        return false;
-    }
-    const slong count = on.unit_proof_record_count();
-    if (count <= 0 || count >= off.unit_proof_record_count()) {
-        return false;
-    }
-    for (slong i = 0; i < count; ++i) {
-        if (!same_unit_proof_record(on, i, off, i)) {
+    {
+        const T2MinimumDeferralOffForTesting deferral_off;
+        if (!t2_minimum_proof_matches(on, off, status, changed, order, start,
+                                      aux_bound, embeddings)) {
             return false;
         }
     }
+    const slong count = on.unit_proof_record_count();
+    if (count <= 0 || count >= off.unit_proof_record_count() ||
+        !same_unit_proof_record_prefix(on, off, count)) {
+        return false;
+    }
     const auto last = on.unit_proof_record(count - 1);
-    return last.has_value() &&
-           sflint::fmpz_equal_si(sflint::FmpzConstRef(last->ell), last_ell);
+    if (!last.has_value() ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(last->ell), last_ell)) {
+        return false;
+    }
+
+    silex::OrderUnitGroup deferred(order);
+    return t2_minimum_proof_matches(deferred, off, status, changed, order,
+                                    start, aux_bound, embeddings) &&
+           deferred.unit_proof_record_count() ==
+                   off.unit_proof_record_count() &&
+           same_unit_proof_record_prefix(deferred, off,
+                                         off.unit_proof_record_count());
 }
 
 std::vector<silex::FactoredElement> copy_factored_values(
@@ -14006,18 +14064,37 @@ int test_prove_index_bound_prescan_stable_first() {
             // With the T2-minimum bound on, the same guard stop lies above
             // the index bound (2), so the scan ends after ell = 2 and the
             // result is proven with the generator unchanged.
-            silex::OrderUnitGroup bounded(order);
-            silex::ProofState bounded_status = silex::ProofState::not_checked;
-            bool bounded_changed = true;
-            assert(bounded.prove_index_bound(
-                    bounded_status, bounded_changed, start, 1,
-                    sflint::FmpzConstRef(aux_bound), 2, embeddings, 256));
-            assert(!bounded_changed);
-            assert(bounded_status == silex::ProofState::verified);
-            assert(bounded.certification_status() ==
-                   silex::CertificationMode::proven);
-            assert(bounded.free_rank() == 1);
-            assert(bounded.unit_proof_record_count() == 1);
+            // Deferred (the default here), the bound is evaluated at the
+            // guard stop, which it shows lies above the index bound, and the
+            // result is the same, records included.
+            for (const bool deferral : {false, true}) {
+                silex::OrderUnitGroup bounded(order);
+                silex::ProofState bounded_status =
+                        silex::ProofState::not_checked;
+                bool bounded_changed = true;
+                {
+                    silex::detail::TestHookAccess::
+                            set_t2_minimum_index_bound_deferral_disabled(
+                                    !deferral);
+                    assert(bounded.prove_index_bound(
+                            bounded_status, bounded_changed, start, 1,
+                            sflint::FmpzConstRef(aux_bound), 2, embeddings,
+                            256));
+                    silex::detail::TestHookAccess::
+                            set_t2_minimum_index_bound_deferral_disabled(
+                                    false);
+                }
+                assert(!bounded_changed);
+                assert(bounded_status == silex::ProofState::verified);
+                assert(bounded.certification_status() ==
+                       silex::CertificationMode::proven);
+                assert(bounded.free_rank() == 1);
+                assert(same_factor_lists(
+                        free_generator_list(field, bounded),
+                        free_generator_list(field, start)));
+                assert(bounded.unit_proof_record_count() == 1);
+                assert(same_unit_proof_record_prefix(bounded, proved, 1));
+            }
         }
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
         assert(events.verified == (limit_range ? 0 : 1));
@@ -14111,14 +14188,16 @@ int test_prove_index_bound_prescan_not_verified_then_adjoined_root() {
     // ell = 3 pass still runs and adjoins eps; only after the restart does
     // the bound drop to 2 and skip the repeat.  This test is about the
     // ell = 3 pass in full (events "nrnr"), so the proof runs without it.
-    const T2MinimumIndexBoundOffForTesting t2_minimum_off;
     silex::OrderUnitGroup proved(order);
     proved.set_diagnostics(&diagnostics);
     silex::ProofState status = silex::ProofState::not_checked;
     bool changed = false;
-    assert(proved.prove_index_bound(status, changed, start, 1,
-                                    sflint::FmpzConstRef(aux_bound), 2,
-                                    embeddings, 256));
+    {
+        const T2MinimumIndexBoundOffForTesting t2_minimum_off;
+        assert(proved.prove_index_bound(status, changed, start, 1,
+                                        sflint::FmpzConstRef(aux_bound), 2,
+                                        embeddings, 256));
+    }
     assert(changed);
     assert(status == silex::ProofState::unavailable);
     // The adjoined root eps replaces eps^3: the stored generator is a cube
@@ -14144,6 +14223,39 @@ int test_prove_index_bound_prescan_not_verified_then_adjoined_root() {
     // restart repeats both, with no further root.
     assert(events.order == "nrnr");
 #endif
+
+    // With the bound on, the proof is complete after the restart, and the
+    // group is the one adjoined above.  Evaluated before the scan, the
+    // bound skips the repeat of ell = 3; deferred (the default here), the
+    // repeat fails at the q range end as above, the bound is evaluated
+    // there, and the group before the repeat is published.  Both give the
+    // same result, records included.
+    silex::OrderUnitGroup immediate(order);
+    silex::OrderUnitGroup deferred(order);
+    for (const bool deferral : {false, true}) {
+        silex::OrderUnitGroup& bounded = deferral ? deferred : immediate;
+        silex::ProofState bounded_status = silex::ProofState::not_checked;
+        bool bounded_changed = false;
+        silex::detail::TestHookAccess::
+                set_t2_minimum_index_bound_deferral_disabled(!deferral);
+        assert(bounded.prove_index_bound(bounded_status, bounded_changed,
+                                         start, 1,
+                                         sflint::FmpzConstRef(aux_bound), 2,
+                                         embeddings, 256));
+        silex::detail::TestHookAccess::
+                set_t2_minimum_index_bound_deferral_disabled(false);
+        assert(bounded_changed);
+        assert(bounded_status == silex::ProofState::verified);
+        assert(bounded.certification_status() ==
+               silex::CertificationMode::proven);
+        assert(same_factor_lists(free_generator_list(field, bounded),
+                                 free_generator_list(field, proved)));
+    }
+    assert(immediate.unit_proof_record_count() > 0);
+    assert(deferred.unit_proof_record_count() ==
+           immediate.unit_proof_record_count());
+    assert(same_unit_proof_record_prefix(
+            deferred, immediate, immediate.unit_proof_record_count()));
     return 0;
 }
 

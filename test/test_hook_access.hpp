@@ -238,6 +238,17 @@ public:
                 armed, std::memory_order_relaxed);
     }
 
+    // Arms or disarms the deferral of the T2-minimum bound in
+    // prove_index_bound: while armed the bound is evaluated before the scan
+    // even when the regulator index bound is small.  Skips no invariant: the
+    // deferred and the immediate evaluation publish the same status,
+    // certification and group; only the deferred scan checks more primes.
+    static void set_t2_minimum_index_bound_deferral_disabled(
+            bool armed) noexcept {
+        T2MinimumIndexBoundTestSeams::deferral_disabled_.store(
+                armed, std::memory_order_relaxed);
+    }
+
     // A positive `max_aux_primes` replaces the per-scan guard of 2^16
     // examined primes q of the stable residue-character proof scan, and a
     // nonzero `max_q` replaces the machine-word upper end of the q range, so
