@@ -392,7 +392,7 @@ bool generic_real_image_matrix(sflint::FmpzMat& out,
 // On Z[2x], which sigma_k does not preserve, the preparation fails.
 int test_real_subfield_images_match_generic() {
     const ulong indices[] = {11, 13, 15, 16, 21, 23, 24, 25,
-                             27, 32, 40, 48, 56, 60, 84};
+                             27, 32, 40, 48, 56, 60, 84, 120};
     for (ulong n : indices) {
         sflint::FmpzPoly psi;
         fmpz_poly_cos_minpoly(psi.raw(), n);

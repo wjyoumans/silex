@@ -159,10 +159,11 @@ bool cyclotomic_field_index(ulong& n, const NumberField& field) noexcept;
 // basis of `order`.  On Phi_n the matrices come from the index permutation
 // zeta^i -> zeta^(i k mod n) followed by reduction modulo Phi_n (reference
 // v0.39.19 src/Map/automorphisms.jl:29-35), the matrices
-// OrderHom::image_matrix gives for x -> x^k; on psi_n they come from exact
-// FieldHom generator images (FieldHom::set_generator_image checks
-// f(image) = 0 in K for the defining polynomial f) and
-// OrderHom::image_matrix.  Either way a matrix with a non-integral entry
+// OrderHom::image_matrix gives for x -> x^k; on psi_n only the
+// generators of (Z/n)^*/{+-1} take that route (exact FieldHom generator
+// images, FieldHom::set_generator_image checking f(image) = 0 in K for the
+// defining polynomial f, and OrderHom::image_matrix); the other matrices are
+// exact integer products from sigma_a sigma_b = sigma_ab.  Either way a matrix with a non-integral entry
 // (sigma_k does not map the order into itself) fails.  Leaves `available`
 // false for any other field.  Degree-two cyclotomic fields are imaginary
 // quadratic: their class-group route keeps one prime per split rational
