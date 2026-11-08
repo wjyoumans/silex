@@ -4950,6 +4950,8 @@ int test_pivot_search_draws_ideal_per_pivot_cubic() {
     return 0;
 }
 
+#endif
+
 struct PreparedTransactionResult {
     std::vector<long> invariants;
     sflint::Arb regulator;
@@ -5067,6 +5069,7 @@ int test_prepared_order_rows_reused_by_transaction() {
     return 0;
 }
 
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
 // From degree 30 on, one random-walk ideal R serves a whole pass over the
 // pivots and is multiplied by each pivot's prime power, as the reference
 // buch2.c:rnd_rel draws R once for every prime of L_jid.  Q(zeta_64),
@@ -10674,10 +10677,10 @@ int main() {
     test_relation_saturation_candidate_filter_degree_one();
     test_relation_saturation_candidate_filter_count_gate();
     test_relation_saturation_round_settled_rows();
+    test_prepared_order_rows_reused_by_transaction();
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
     test_relation_saturation_scan_skips_settled_rows();
     test_pivot_search_draws_ideal_per_pivot_cubic();
-    test_prepared_order_rows_reused_by_transaction();
     test_pivot_search_draws_one_ideal_per_pass_degree_32();
     test_grh_partial_relations_take_smooth_norm_route();
 #endif
