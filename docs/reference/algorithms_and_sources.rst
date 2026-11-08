@@ -1681,7 +1681,17 @@ Witness and bookkeeping counts can differ from a 200-bit start.
 The ``proven`` honesty witness search forms the T2 setup of each witness ideal
 in double precision before it uses Arb (``T2EnumerationGram::double_rows`` in
 ``ideal_t2_enumeration.cpp``; the ``grh`` relation search keeps the Arb setup).
-The integer rounding and the LLL are unchanged.  Only the product of the
+The LLL is unchanged, but on this route its integer input is formed from
+integers: the ideal HNF times the order's Minkowski row midpoints rounded at
+``2^(s + 64)``, divided by ``2^64`` and rounded to the nearest integer
+(``round_t2_ideal_rows_at_scale``), rather than the rounding at ``2^s`` of
+the midpoints of the ideal's Arb rows from ``arb_dot_fmpz``.  The two inputs
+agree up to the errors of the two approximations of the same exact sum (at
+most ``|b|_1 2^-65`` for the integer product, ``b`` the HNF row, and the
+``arb_dot_fmpz`` midpoint error, about ``sum_k |b_k| |m_kj| 2^(s - p_e)`` at
+the embedding precision ``p_e``), so an entry can differ only near a rounding
+boundary.  Either input only preconditions the enumeration, and a different
+reduced basis is an equally valid one.  Only the product of the
 reduced basis (order coordinates) with the cached double rows of the order
 basis, and the Gram matrix built from it, are formed in doubles; the basis
 returned is always the exact ``transform * HNF``.  The multiplication uses the
@@ -1723,6 +1733,13 @@ The setup falls back to the whole Arb route at the same precision when
    The ideal is then enumerated again from the Arb data, and the counts, the
    rounding-scale hint and the step-cap seam record only that Arb enumeration.
 
+Under rules 1 to 4 the Arb route's Gram matrix and bounds are formed from the
+Arb rows of the ideal, built only then, but its LLL inputs keep the integer
+rounding of the double-row route.  Under rule 5 the honesty search sets the
+ideal up again on the Arb route alone, whose LLL input rounds the midpoints of
+the ideal's Arb rows exactly as the ``grh`` setup does; so do the precision
+retries.
+
 Rules 1 to 3 test the double data rather than the basis, so on any of them
 the setup goes to the Arb route at once, without trying other rounding scales
 in double; a second double loop from the first scale could accept a basis
@@ -1731,8 +1748,9 @@ from a coarser scale than the one the Arb route accepts at the hint.
 So every ideal for which the Arb setup gives a witness still gives one, and
 the route returns no ``failed`` outcome of its own.  Precision retries stay on
 the Arb path.  The fallback reuses the LLL reductions the double-row loops
-already made at that precision (the reduction is a deterministic function of
-the minimum rounding scale), so it does not repeat them.  On some fields the
+already made at that precision (with the integer rounding the reduction is a
+deterministic function of the minimum rounding scale), so it does not repeat
+them.  On some fields the
 route falls back always: the corpus field ``cyclotomic_real_q10_c11_deg10``,
 because its maximal-order basis gives reduced bases with coordinates above
 ``2^53`` and ill-conditioned double rows, and ``multiquadratic_m23_m31_m47``,

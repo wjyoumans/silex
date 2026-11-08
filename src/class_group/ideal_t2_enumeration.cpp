@@ -561,11 +561,15 @@ void fmpz_shift_round_nearest_even(flint::FmpzRef value, slong shift) noexcept {
 // the embedding cache), divided by 2^g and rounded to the nearest integer.
 // That is the rounding at 2^s of the exact sum of products of the basis
 // with the order-row midpoints, up to an error of at most |b_i|_1 2^-(g+1)
-// before the final rounding, where |b_i|_1 is the l1 norm of the basis row;
-// the Arb midpoint the Arb route rounds is the same sum computed by
-// arb_dot_fmpz to the embedding precision.  So the two LLL inputs differ
-// only for an entry within that error of a rounding boundary, and the double
-// route reads no ball radius: its Gram is formed in double from the order-row
+// before the final rounding, where |b_i|_1 is the l1 norm of the basis row.
+// The Arb midpoint the Arb route rounds is the same sum computed by
+// arb_dot_fmpz to the embedding precision p_e, and that midpoint is not the
+// exact sum either: at scale 2^s it is off by up to about
+// sum_k |b_ik| |m_kj| 2^(s - p_e), m the order-row midpoints.  So the two
+// LLL inputs agree up to the errors of the two approximations of the same
+// exact sum: an entry can differ only when it lies within |b_i|_1 2^-(g+1)
+// plus that midpoint error of a rounding boundary.  The double route reads
+// no ball radius: its Gram is formed in double from the order-row
 // midpoints (t2_double_rows_basis_data).  The Arb balls are then built only
 // when the setup falls back to the Arb route, whose Gram and acceptance use
 // them as before; the fallback's LLL inputs keep the integer rounding, so
@@ -648,7 +652,9 @@ static bool round_t2_ideal_rows_at_scale(flint::FmpzMat& out,
         return true;
     }
     const flint::ArbMat* embedding_rows = t2_ideal_arb_rows(rows);
-    if (embedding_rows == nullptr) {
+    if (embedding_rows == nullptr ||
+        flint::arb_mat_nrows_value(*embedding_rows) != row_count ||
+        flint::arb_mat_ncols_value(*embedding_rows) != col_count) {
         return false;
     }
     for (slong i = 0; i < row_count; ++i) {
