@@ -1968,6 +1968,18 @@ bool check_quartic_residue_degrees() noexcept {
     std::vector<slong> word;
     std::vector<slong> flint_degrees;
     std::vector<ulong> f(5, 0);
+    {
+        // Not squarefree: (x-1)^2 (x-2) (x-3) = x^4 + 3x^2 + 4x + 6 mod 7
+        // has three distinct roots, a root count no squarefree quartic
+        // has, so the word path must decline (leave `word` empty).
+        const std::vector<ulong> repeated = {6, 4, 3, 0, 1};
+        if (!silex::detail::TestHookAccess::
+                    zeta_bf_quartic_residue_degrees(word, flint_degrees,
+                                                    repeated, 7) ||
+            !word.empty()) {
+            return false;
+        }
+    }
     for (const auto& quartic : quartics) {
         sflint::FmpzPoly poly;
         for (slong i = 0; i < 4; ++i) {

@@ -285,8 +285,9 @@ public:
     // stored, and returns true; returns false, leaving `out` unchanged,
     // when none are stored for p.  The zeta defining-polynomial route
     // (bf_residue_degrees_from_equation_order_nmod in zeta.cpp) stores the
-    // degrees it reads from the distinct-degree factorization of the
-    // field's defining polynomial modulo p, so that the GRH factor-base
+    // degrees it computes for the field's defining polynomial modulo p
+    // (by the word path or the distinct-degree factorization, with
+    // identical values), so that the GRH factor-base
     // bound, the norm-bounded factor-base build and the Belabas-Friedman
     // sums over one order factor each p once.  The degrees depend only on
     // the parent field's polynomial and p, which never change for one

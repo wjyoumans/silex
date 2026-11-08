@@ -2299,7 +2299,8 @@ bool bf_residue_degrees_from_equation_order_nmod(
     }
 
     // The degrees depend only on the defining polynomial and p, so each
-    // order data keeps those of the distinct-degree factorization below
+    // order data keeps those computed below, by the word path or the
+    // distinct-degree factorization (same values, same order),
     // (OrderAccess::defining_polynomial_residue_degrees): the GRH
     // factor-base bound, the norm-bounded factor-base build and the
     // Belabas-Friedman sums over one order then factor each p once.  The
