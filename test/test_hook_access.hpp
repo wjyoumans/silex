@@ -851,6 +851,17 @@ public:
                                                         f, p);
     }
 
+    // The word-size and FLINT residue degrees of a polynomial of degree 5
+    // to 8 modulo a prime (see ZetaBfTestEntry).
+    static bool zeta_bf_word_residue_degrees(
+            std::vector<slong>& word,
+            std::vector<slong>& flint_degrees,
+            const std::vector<ulong>& f,
+            ulong p) noexcept {
+        return ZetaBfTestEntry::word_residue_degrees(word, flint_degrees, f,
+                                                     p);
+    }
+
     // The closed-form and nmod root counts of a quadratic modulo a prime
     // (see ZetaBfTestEntry).
     static bool zeta_bf_quadratic_linear_factor_count(slong& closed_form_count,

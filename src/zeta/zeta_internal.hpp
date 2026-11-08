@@ -271,6 +271,16 @@ class ZetaBfTestEntry {
                                         std::vector<slong>& flint_degrees,
                                         const std::vector<ulong>& f,
                                         ulong p) noexcept;
+    // The same for a monic `f` of degree 5 to 8 (6 to 9 coefficients, low
+    // to high, reduced modulo the prime `p`): the word-size path
+    // (bf_word_residue_degrees) in `word`, empty where it declines, and the
+    // FLINT distinct-degree path in `flint_degrees`.  Returns false when f
+    // is not 6 to 9 reduced coefficients with leading coefficient 1 or p
+    // is below 2.
+    static bool word_residue_degrees(std::vector<slong>& word,
+                                     std::vector<slong>& flint_degrees,
+                                     const std::vector<ulong>& f,
+                                     ulong p) noexcept;
     // x^p mod f and the number of roots of f modulo p from the word kernel,
     // with symmetric and with full squaring, for a monic `f` (low to high)
     // of degree 2 to 20 with coefficients reduced modulo the prime p below

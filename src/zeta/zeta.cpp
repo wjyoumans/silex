@@ -2137,6 +2137,83 @@ bool bf_reduce_defining_polynomial_nmod(
     return nmod_poly_degree(out.raw()) > 0;
 }
 
+// The residues -f_0, ..., -f_(Degree - 1) modulo p of the low coefficients
+// of a monic f of degree `Degree` reduced modulo p, so that
+// x^k = -(f_0 + ... + f_(Degree - 1) x^(Degree - 1)) x^(k - Degree) mod f.
+template <slong Degree>
+std::array<ulong, static_cast<std::size_t>(Degree)>
+bf_word_negated_low_coefficients(
+        const std::array<ulong, static_cast<std::size_t>(Degree) + 1>& f,
+        ulong p) noexcept {
+    std::array<ulong, static_cast<std::size_t>(Degree)> negated{};
+    for (std::size_t i = 0; i < negated.size(); ++i) {
+        negated[i] = f[i] == 0 ? 0 : p - f[i];
+    }
+    return negated;
+}
+
+// a b mod f for a, b of degree below Degree (at most 8), f monic of degree
+// Degree with low coefficients negated in `negated`
+// (bf_word_negated_low_coefficients), all reduced modulo p below
+// word_frobenius_prime_limit(Degree) = 2^30.  Each unreduced coefficient of
+// a b is a sum of at most Degree products of residues, at most
+// 8 (p - 1)^2 < 2^63, and each folded value is at most
+// (p - 1) + (p - 1)^2; both fit a word and word_reduce reduces them.  The
+// coefficients 2 Degree - 2 down to Degree fold from the top down.
+template <slong Degree>
+std::array<ulong, static_cast<std::size_t>(Degree)> bf_word_mulmod(
+        const std::array<ulong, static_cast<std::size_t>(Degree)>& a,
+        const std::array<ulong, static_cast<std::size_t>(Degree)>& b,
+        const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
+        const WordModulus& modulus) noexcept {
+    static_assert(Degree >= 2 && Degree <= 8);
+    constexpr std::size_t kDegree = static_cast<std::size_t>(Degree);
+    std::array<ulong, 2 * kDegree - 1> product{};
+    for (std::size_t i = 0; i < kDegree; ++i) {
+        for (std::size_t j = 0; j < kDegree; ++j) {
+            product[i + j] += a[i] * b[j];
+        }
+    }
+    for (ulong& coefficient : product) {
+        coefficient = word_reduce(coefficient, modulus);
+    }
+    for (std::size_t k = 2 * kDegree - 2; k >= kDegree; --k) {
+        const ulong top = product[k];
+        for (std::size_t i = 0; i < kDegree; ++i) {
+            ulong& coefficient = product[k - kDegree + i];
+            coefficient = word_reduce(coefficient + top * negated[i], modulus);
+        }
+    }
+    std::array<ulong, kDegree> out{};
+    for (std::size_t i = 0; i < kDegree; ++i) {
+        out[i] = product[i];
+    }
+    return out;
+}
+
+// h(g) mod f by Horner, ((h_(Degree - 1) g + h_(Degree - 2)) g + ...) g
+// + h_0, with Degree - 1 products mod f (bf_word_mulmod); h, g and the
+// result have degree below Degree.  With g = x^p mod f and h = x^(p^k)
+// mod f, h(g) = h(x^p) = h(x)^p = x^(p^(k + 1)) mod f, as g = x^p mod f
+// and a(x)^p = a(x^p) in F_p[x].
+template <slong Degree>
+std::array<ulong, static_cast<std::size_t>(Degree)> bf_word_compose_mod(
+        const std::array<ulong, static_cast<std::size_t>(Degree)>& h,
+        const std::array<ulong, static_cast<std::size_t>(Degree)>& g,
+        const std::array<ulong, static_cast<std::size_t>(Degree)>& negated,
+        const WordModulus& modulus) noexcept {
+    constexpr std::size_t kDegree = static_cast<std::size_t>(Degree);
+    const ulong p = modulus.n;
+    std::array<ulong, kDegree> composed{};
+    composed[0] = h[kDegree - 1];
+    for (std::size_t k = kDegree - 1; k-- > 0;) {
+        composed = bf_word_mulmod<Degree>(composed, g, negated, modulus);
+        composed[0] = composed[0] + h[k] >= p ? composed[0] + h[k] - p
+                                              : composed[0] + h[k];
+    }
+    return composed;
+}
+
 // Residue degrees of a monic quartic f, squarefree modulo a prime p below
 // word_frobenius_prime_limit(4), from word-size arithmetic: `f` holds its
 // five coefficients reduced modulo p, low to high.  Returns false, leaving
@@ -2192,44 +2269,11 @@ bool bf_word_quartic_residue_degrees(std::vector<slong>& out,
         return false;
     }
 
-    // a b mod f for a, b of degree below 4.  Each unreduced coefficient of
-    // a b is a sum of at most 4 products of residues, at most 4 (p - 1)^2
-    // < 2^62, and each folded value is at most (p - 1) + (p - 1)^2; both
-    // fit a word and word_reduce reduces them.  x^k = -(f0 + ... + f3 x^3)
-    // x^(k - 4) mod f folds the coefficients 6, 5, 4 from the top down.
-    std::array<ulong, 4> negated{};
-    for (std::size_t i = 0; i < 4; ++i) {
-        negated[i] = f[i] == 0 ? 0 : p - f[i];
-    }
-    const auto multiply = [&](const std::array<ulong, 4>& a,
-                              const std::array<ulong, 4>& b) noexcept {
-        std::array<ulong, 7> product{};
-        for (std::size_t i = 0; i < 4; ++i) {
-            for (std::size_t j = 0; j < 4; ++j) {
-                product[i + j] += a[i] * b[j];
-            }
-        }
-        for (ulong& coefficient : product) {
-            coefficient = word_reduce(coefficient, modulus);
-        }
-        for (std::size_t k = 6; k >= 4; --k) {
-            const ulong top = product[k];
-            for (std::size_t i = 0; i < 4; ++i) {
-                ulong& coefficient = product[k - 4 + i];
-                coefficient =
-                        word_reduce(coefficient + top * negated[i], modulus);
-            }
-        }
-        return std::array<ulong, 4>{product[0], product[1], product[2],
-                                    product[3]};
-    };
     // g(g) = ((g3 g + g2) g + g1) g + g0 mod f.
-    std::array<ulong, 4> composed{g[3], 0, 0, 0};
-    for (std::size_t k = 3; k-- > 0;) {
-        composed = multiply(composed, g);
-        composed[0] = composed[0] + g[k] >= p ? composed[0] + g[k] - p
-                                              : composed[0] + g[k];
-    }
+    const std::array<ulong, 4> negated = bf_word_negated_low_coefficients<4>(
+            f, p);
+    const std::array<ulong, 4> composed =
+            bf_word_compose_mod<4>(g, g, negated, modulus);
     if (composed[0] == 0 && composed[1] == 1 && composed[2] == 0 &&
         composed[3] == 0) {
         out.assign({2, 2});
@@ -2237,6 +2281,168 @@ bool bf_word_quartic_residue_degrees(std::vector<slong>& out,
         out.assign({4});
     }
     return true;
+}
+
+// Residue degrees of a monic f of degree Degree, 5 to 8, squarefree modulo
+// a prime p below word_frobenius_prime_limit(Degree) = 2^30, from
+// word-size arithmetic: `f` holds its Degree + 1 coefficients reduced
+// modulo p, low to high.  Returns false, leaving `out` alone, where it
+// does not decide (p at or above the limit, f not monic, or counts no
+// squarefree f has); bf_residue_degrees_from_distinct_deg_nmod (FLINT)
+// then decides.
+//
+// Distinct-degree factorization (Cohen, GTM 138, Section 3.4.3): x^(p^k)
+// - x is the product of the monic irreducibles over F_p of degree dividing
+// k (Lidl and Niederreiter, Finite Fields, 2nd ed., 1997, Theorem 3.20),
+// so for a squarefree f with n_d irreducible factors of degree d,
+// N_k = deg gcd(f, x^(p^k) - x) = sum over d dividing k of d n_d, and
+// n_k = (N_k - sum over d < k dividing k of d n_d) / k.  x^(p^k) mod f
+// comes from g = x^p mod f by k - 1 compositions (bf_word_compose_mod) and
+// N_k from the Euclidean gcd with f
+// (bf_word_linear_factor_count_from_frobenius computes
+// deg gcd(f, a - x) for any a mod f), with no polynomial division.  Once
+// n_1, ..., n_(k-1) are known, every other factor has degree at least k,
+// so remaining degree R below 2k is one irreducible factor of degree R
+// and ends the loop (k <= Degree / 2 throughout); R below k is impossible
+// for a squarefree f and declines.
+//
+// The degrees are emitted in the order FLINT's nmod_poly_factor_distinct_deg
+// (nmod_poly_factor/factor_distinct_deg.c, FLINT 3.3 to 3.6) gives them,
+// so callers see the same vector.  For 5 <= n <= 8 it takes l = 2 baby
+// steps and m = 2 giant steps (l = ceil(n^beta) with
+// beta = (1 - log 2 / log n) / 2, so n^beta = sqrt(n / 2), which is 2 at
+// n = 8 in double arithmetic; m = ceil(n / (2 l))).  Its coarse step j
+// (0, then 1) multiplies, for each next degree d while 2 d is at most the
+// degree of the part v of f not yet removed, the interval polynomial
+// x^(p^(2 j + 2)) - x^(p^(2 j + 2 - (d - 2 j))), takes its gcd with v,
+// so the factors of degrees up to the last d taken, removes it from v,
+// and stops once deg v < 2 (d + 1).  The irreducible remainder v, if any,
+// is inserted first; then the fine step inserts the parts of the removed
+// factors in increasing degree.  So the factor whose degree exceeds the
+// last degree the coarse step covered comes first and the others follow
+// in increasing order: 1 2 2 for n = 5 is {1, 2, 2} and 1 1 3 is {3, 1, 1};
+// 1 3 4 for n = 8 is {4, 1, 3} (after the linear factor, deg v = 7 < 8, so
+// the coarse step covers degree 3 but not 4), and 3 5 is {5, 3}.
+template <slong Degree>
+bool bf_word_residue_degrees(
+        std::vector<slong>& out,
+        const std::array<ulong, static_cast<std::size_t>(Degree) + 1>& f,
+        ulong p) noexcept {
+    static_assert(Degree >= 5 && Degree <= 8);
+    constexpr std::size_t kDegree = static_cast<std::size_t>(Degree);
+    if (p < 2 || p >= word_frobenius_prime_limit(Degree) || f[kDegree] != 1) {
+        return false;
+    }
+    const WordModulus modulus = word_modulus(p);
+    std::array<ulong, kDegree> g{};
+    word_x_power_mod<Degree, WordSquare::symmetric>(g, f.data(), p, modulus);
+    const std::array<ulong, kDegree> negated =
+            bf_word_negated_low_coefficients<Degree>(f, p);
+
+    // counts[d] = n_d.
+    std::array<slong, kDegree + 1> counts{};
+    std::array<ulong, kDegree> frobenius = g;  // x^(p^k) mod f
+    slong remaining = Degree;
+    for (slong k = 1; remaining > 0; ++k) {
+        if (remaining < 2 * k) {
+            if (remaining < k) {
+                return false;
+            }
+            ++counts[static_cast<std::size_t>(remaining)];
+            break;
+        }
+        if (k > 1) {
+            frobenius = bf_word_compose_mod<Degree>(frobenius, g, negated,
+                                                    modulus);
+        }
+        std::array<ulong, kDegree> difference = frobenius;
+        slong part = bf_word_linear_factor_count_from_frobenius<Degree>(
+                difference, f.data(), modulus);
+        for (slong d = 1; d < k; ++d) {
+            if (k % d == 0) {
+                part -= d * counts[static_cast<std::size_t>(d)];
+            }
+        }
+        if (part < 0 || part % k != 0 || part > remaining) {
+            return false;
+        }
+        counts[static_cast<std::size_t>(k)] = part / k;
+        remaining -= part;
+    }
+
+    // FLINT's coarse step (l = 2, m = 2): the last degree it covers.
+    slong covered = 0;
+    slong left = Degree;
+    slong next = 1;
+    for (slong step = 0; step < 2; ++step) {
+        const slong first = covered + 1;
+        for (slong baby = 0; baby < 2 && 2 * next <= left; ++baby, ++next) {
+            covered = next;
+        }
+        for (slong d = first; d <= covered; ++d) {
+            left -= d * counts[static_cast<std::size_t>(d)];
+        }
+        if (left < 2 * next) {
+            break;
+        }
+    }
+    if (left != 0 && counts[static_cast<std::size_t>(left)] != 1) {
+        return false;
+    }
+    out.clear();
+    if (left != 0) {
+        out.push_back(left);
+    }
+    for (slong d = 1; d <= covered; ++d) {
+        for (slong i = 0; i < counts[static_cast<std::size_t>(d)]; ++i) {
+            out.push_back(d);
+        }
+    }
+    return true;
+}
+
+// The word-size residue degrees (bf_word_residue_degrees) modulo the prime
+// p of a monic integral polynomial of `degree` 5 to 8 with `coefficients`
+// (low to high, degree + 1 of them), squarefree modulo p.  Returns false,
+// leaving `out` alone, for other degrees, p at or above
+// word_frobenius_prime_limit(degree), or where the word path does not
+// decide.
+template <slong Degree>
+bool bf_word_residue_degrees_of_integer_polynomial(
+        std::vector<slong>& out,
+        const std::vector<flint::Fmpz>& coefficients,
+        ulong p) noexcept {
+    std::array<ulong, static_cast<std::size_t>(Degree) + 1> f{};
+    for (std::size_t i = 0; i < f.size(); ++i) {
+        f[i] = fmpz_fdiv_ui(coefficients[i].raw(), p);
+    }
+    return bf_word_residue_degrees<Degree>(out, f, p);
+}
+
+bool bf_word_residue_degrees_dispatch(
+        std::vector<slong>& out,
+        const std::vector<flint::Fmpz>& coefficients,
+        slong degree,
+        ulong p) noexcept {
+    if (degree < 5 || degree > 8 ||
+        coefficients.size() != static_cast<std::size_t>(degree + 1) ||
+        p >= word_frobenius_prime_limit(degree)) {
+        return false;
+    }
+    switch (degree) {
+    case 5:
+        return bf_word_residue_degrees_of_integer_polynomial<5>(
+                out, coefficients, p);
+    case 6:
+        return bf_word_residue_degrees_of_integer_polynomial<6>(
+                out, coefficients, p);
+    case 7:
+        return bf_word_residue_degrees_of_integer_polynomial<7>(
+                out, coefficients, p);
+    default:
+        return bf_word_residue_degrees_of_integer_polynomial<8>(
+                out, coefficients, p);
+    }
 }
 
 // The residue degrees of the squarefree `reduced` (degree at least 1) from
@@ -2313,12 +2519,13 @@ bool bf_residue_degrees_from_equation_order_nmod(
         return true;
     }
 
-    // A quartic below the word kernel's prime limit takes the word-size
-    // degrees (bf_word_quartic_residue_degrees), stored like FLINT's.  The
-    // defining polynomial is monic integral (bf_init_residue_degree_context)
-    // and p divides neither the order discriminant nor the equation-order
-    // index, so it is squarefree modulo p (disc(f) = [O : Z[theta]]^2
-    // disc(O), Cohen, GTM 138, Proposition 4.4.4).
+    // A defining polynomial of degree 4 to 8 below the word kernel's prime
+    // limit takes the word-size degrees (bf_word_quartic_residue_degrees,
+    // bf_word_residue_degrees_dispatch), stored like FLINT's.  The defining
+    // polynomial is monic integral (bf_init_residue_degree_context) and p
+    // divides neither the order discriminant nor the equation-order index,
+    // so it is squarefree modulo p (disc(f) = [O : Z[theta]]^2 disc(O),
+    // Cohen, GTM 138, Proposition 4.4.4).
     if (context.defining_degree == 4 &&
         context.defining_coefficients.size() == 5 &&
         modulus < word_frobenius_prime_limit(4)) {
@@ -2332,6 +2539,12 @@ bool bf_residue_degrees_from_equation_order_nmod(
                     order, modulus, out);
             return true;
         }
+    } else if (bf_word_residue_degrees_dispatch(
+                       out, context.defining_coefficients,
+                       context.defining_degree, modulus)) {
+        detail::OrderAccess::store_defining_polynomial_residue_degrees(
+                order, modulus, out);
+        return true;
     }
 
     flint::NmodPoly reduced(modulus);
@@ -6039,6 +6252,64 @@ bool ZetaBfTestEntry::quartic_residue_degrees(
         word.clear();
     }
     std::vector<slong> degree_scratch(4);
+    if (!bf_residue_degrees_from_distinct_deg_nmod(
+                flint_degrees, reduced, degree_scratch, nullptr)) {
+        flint_degrees.clear();
+    }
+    return true;
+}
+
+namespace {
+
+template <slong Degree>
+bool bf_word_residue_degrees_for_test(std::vector<slong>& word,
+                                      const std::vector<ulong>& f,
+                                      ulong p) noexcept {
+    std::array<ulong, static_cast<std::size_t>(Degree) + 1> coefficients{};
+    for (std::size_t i = 0; i < coefficients.size(); ++i) {
+        coefficients[i] = f[i];
+    }
+    return bf_word_residue_degrees<Degree>(word, coefficients, p);
+}
+
+}  // namespace
+
+bool ZetaBfTestEntry::word_residue_degrees(std::vector<slong>& word,
+                                           std::vector<slong>& flint_degrees,
+                                           const std::vector<ulong>& f,
+                                           ulong p) noexcept {
+    word.clear();
+    flint_degrees.clear();
+    if (p < 2 || f.size() < 6 || f.size() > 9 || f.back() != 1) {
+        return false;
+    }
+    const slong degree = static_cast<slong>(f.size()) - 1;
+    flint::NmodPoly reduced(p);
+    for (std::size_t i = 0; i < f.size(); ++i) {
+        if (f[i] >= p) {
+            return false;
+        }
+        nmod_poly_set_coeff_ui(reduced.raw(), static_cast<slong>(i), f[i]);
+    }
+    bool decided = false;
+    switch (degree) {
+    case 5:
+        decided = bf_word_residue_degrees_for_test<5>(word, f, p);
+        break;
+    case 6:
+        decided = bf_word_residue_degrees_for_test<6>(word, f, p);
+        break;
+    case 7:
+        decided = bf_word_residue_degrees_for_test<7>(word, f, p);
+        break;
+    default:
+        decided = bf_word_residue_degrees_for_test<8>(word, f, p);
+        break;
+    }
+    if (!decided) {
+        word.clear();
+    }
+    std::vector<slong> degree_scratch(static_cast<std::size_t>(degree));
     if (!bf_residue_degrees_from_distinct_deg_nmod(
                 flint_degrees, reduced, degree_scratch, nullptr)) {
         flint_degrees.clear();

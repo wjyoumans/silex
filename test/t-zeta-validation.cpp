@@ -12,6 +12,7 @@
 #include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz_poly.hpp>
+#include <silex/flint/nmod_poly.hpp>
 #include <silex/order_unit.hpp>
 #include <silex/prime_ideal.hpp>
 #include <silex/zeta.hpp>
@@ -22,9 +23,12 @@
 #include <cstddef>
 #include <cstring>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <flint/fmpz_poly.h>
+#include <flint/nmod_poly.h>
+#include <flint/nmod_poly_factor.h>
 #include <flint/ulong_extras.h>
 
 namespace {
@@ -2036,6 +2040,213 @@ bool check_quartic_residue_degrees() noexcept {
     return true;
 }
 
+// Appends to `out` every partition of `n` into parts of at most
+// `largest`, each in nonincreasing order after the parts in `prefix`.
+void append_partitions(std::vector<std::vector<slong>>& out,
+                       std::vector<slong>& prefix,
+                       slong n,
+                       slong largest) {
+    if (n == 0) {
+        out.push_back(prefix);
+        return;
+    }
+    for (slong part = std::min(n, largest); part >= 1; --part) {
+        prefix.push_back(part);
+        append_partitions(out, prefix, n - part, part);
+        prefix.pop_back();
+    }
+}
+
+// The coefficients (low to high) of the monic `poly`, or empty if its
+// degree is not `degree`.
+std::vector<ulong> nmod_poly_coefficients(const sflint::NmodPoly& poly,
+                                          slong degree) {
+    std::vector<ulong> f;
+    if (nmod_poly_degree(poly.raw()) != degree) {
+        return f;
+    }
+    for (slong i = 0; i <= degree; ++i) {
+        f.push_back(nmod_poly_get_coeff_ui(poly.raw(), i));
+    }
+    return f;
+}
+
+// Whether the word-size residue degrees of the monic `f` (reduced modulo
+// p, degree 5 to 8) equal FLINT's distinct-degree ones, values and order;
+// below the word kernel's prime limit both must be present and equal,
+// with the same multiset as `expected` when it is not empty, and at or
+// above it the word path must decline.
+bool word_residue_degrees_match(const std::vector<ulong>& f,
+                                ulong p,
+                                const std::vector<slong>& expected) {
+    std::vector<slong> word;
+    std::vector<slong> flint_degrees;
+    const slong degree = static_cast<slong>(f.size()) - 1;
+    if (!silex::detail::TestHookAccess::zeta_bf_word_residue_degrees(
+                word, flint_degrees, f, p) ||
+        flint_degrees.empty()) {
+        return false;
+    }
+    if (p >= word_linear_factor_prime_limit(degree)) {
+        return word.empty();
+    }
+    if (word != flint_degrees) {
+        return false;
+    }
+    if (!expected.empty()) {
+        std::vector<slong> sorted = word;
+        std::vector<slong> sorted_expected = expected;
+        std::sort(sorted.begin(), sorted.end());
+        std::sort(sorted_expected.begin(), sorted_expected.end());
+        return sorted == sorted_expected;
+    }
+    return true;
+}
+
+// The word-size residue degrees of degrees 5 to 8 against FLINT's
+// distinct-degree path, both as the defining-polynomial route returns them
+// (the same degrees in the same order).  First, for every splitting type
+// (partition of the degree; 7, 11, 15 and 22 of them) and several primes
+// from 11 to just below the word kernel's prime limit 2^30, a product of
+// distinct random monic irreducibles of those degrees, so every type
+// occurs; just above the limit the word path must decline.  Then
+// x^n - x - 1 (Galois group S_n) and pure, sparse and dense integer
+// polynomials of each degree modulo every prime below 3000 not dividing
+// the discriminant and primes on both sides of the limit.  Last,
+// repeated-root inputs whose root count leaves less than the next degree
+// to place, which no squarefree polynomial has, must decline.
+bool check_word_residue_degrees() noexcept {
+    const ulong limit = word_linear_factor_prime_limit(8);
+    const ulong typed_primes[] = {11,
+                                  13,
+                                  101,
+                                  7919,
+                                  1000003,
+                                  n_nextprime(limit - 1000, 1),
+                                  n_nextprime(limit, 1)};
+    ulong state = 0x9e3779b97f4a7c15ULL;
+    for (slong degree = 5; degree <= 8; ++degree) {
+        std::vector<std::vector<slong>> types;
+        std::vector<slong> prefix;
+        append_partitions(types, prefix, degree, degree);
+        for (const ulong p : typed_primes) {
+            for (const std::vector<slong>& type : types) {
+                sflint::NmodPoly product(p);
+                nmod_poly_one(product.raw());
+                std::vector<sflint::NmodPoly> factors;
+                for (const slong part : type) {
+                    sflint::NmodPoly factor(p);
+                    for (;;) {
+                        nmod_poly_zero(factor.raw());
+                        for (slong i = 0; i < part; ++i) {
+                            nmod_poly_set_coeff_ui(factor.raw(), i,
+                                                   next_word(state) % p);
+                        }
+                        nmod_poly_set_coeff_ui(factor.raw(), part, 1);
+                        if (nmod_poly_is_irreducible(factor.raw()) == 0) {
+                            continue;
+                        }
+                        bool repeated = false;
+                        for (const sflint::NmodPoly& chosen : factors) {
+                            repeated = repeated ||
+                                       nmod_poly_equal(chosen.raw(),
+                                                       factor.raw()) != 0;
+                        }
+                        if (!repeated) {
+                            break;
+                        }
+                    }
+                    nmod_poly_mul(product.raw(), product.raw(), factor.raw());
+                    factors.push_back(std::move(factor));
+                }
+                const std::vector<ulong> f =
+                        nmod_poly_coefficients(product, degree);
+                if (f.empty() || !word_residue_degrees_match(f, p, type)) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    const slong polynomials[][9] = {
+            {-1, -1, 0, 0, 0, 1},          {-2, 0, 0, 0, 0, 1},
+            {3, -5, 2, 0, -7, 1},          {-1, -1, 0, 0, 0, 0, 1},
+            {1, 0, 0, 1, 0, 0, 1},         {-3, 2, -1, 4, 0, -2, 1},
+            {-1, -1, 0, 0, 0, 0, 0, 1},    {-3, 0, 0, 0, 0, 0, 0, 1},
+            {2, -1, 3, 0, 0, 5, -4, 1},    {-1, -1, 0, 0, 0, 0, 0, 0, 1},
+            {-2, 0, 0, 0, 0, 0, 0, 0, 1},  {1, 0, 0, 0, 1, 0, 0, 0, 1},
+            {5, -3, 1, 7, -2, 0, 6, -1, 1},
+    };
+    std::vector<ulong> primes;
+    for (ulong p = 2; p < 3000; p = n_nextprime(p, 1)) {
+        primes.push_back(p);
+    }
+    for (ulong p = n_nextprime(limit - 200, 1); p < limit + 200;
+         p = n_nextprime(p, 1)) {
+        primes.push_back(p);
+    }
+    for (const auto& coefficients : polynomials) {
+        sflint::FmpzPoly poly;
+        for (slong i = 0; i < 9; ++i) {
+            fmpz_poly_set_coeff_si(poly.raw(), i, coefficients[i]);
+        }
+        const slong degree = fmpz_poly_degree(poly.raw());
+        if (degree < 5 ||
+            coefficients[static_cast<std::size_t>(degree)] != 1) {
+            return false;
+        }
+        sflint::Fmpz discriminant;
+        fmpz_poly_discriminant(discriminant.raw(), poly.raw());
+        if (fmpz_is_zero(discriminant.raw())) {
+            return false;
+        }
+        for (const ulong p : primes) {
+            if (fmpz_fdiv_ui(discriminant.raw(), p) == 0) {
+                continue;
+            }
+            std::vector<ulong> f(static_cast<std::size_t>(degree) + 1);
+            for (slong i = 0; i <= degree; ++i) {
+                f[static_cast<std::size_t>(i)] = fmpz_fdiv_ui(
+                        fmpz_poly_get_coeff_ptr(poly.raw(), i), p);
+            }
+            if (!word_residue_degrees_match(f, p, {})) {
+                return false;
+            }
+        }
+    }
+
+    // (x - 1)^2 (x - 2) (x - 3) (x - 4) mod 7 has four distinct roots and
+    // (x - 1)^2 (x - 2) ... (x - 7) mod 11 seven: the one degree left over
+    // is below 2, the next degree to place, so the word path must decline
+    // (leave `word` empty) and FLINT decides.
+    const ulong repeated_cases[][2] = {{5, 7}, {8, 11}};
+    for (const auto& repeated_case : repeated_cases) {
+        const slong degree = static_cast<slong>(repeated_case[0]);
+        const ulong p = repeated_case[1];
+        sflint::NmodPoly product(p);
+        nmod_poly_one(product.raw());
+        sflint::NmodPoly linear(p);
+        nmod_poly_set_coeff_ui(linear.raw(), 1, 1);
+        for (ulong root = 1; root < static_cast<ulong>(degree); ++root) {
+            nmod_poly_set_coeff_ui(linear.raw(), 0, p - root);
+            nmod_poly_mul(product.raw(), product.raw(), linear.raw());
+            if (root == 1) {
+                nmod_poly_mul(product.raw(), product.raw(), linear.raw());
+            }
+        }
+        const std::vector<ulong> f = nmod_poly_coefficients(product, degree);
+        std::vector<slong> word;
+        std::vector<slong> flint_degrees;
+        if (f.empty() ||
+            !silex::detail::TestHookAccess::zeta_bf_word_residue_degrees(
+                    word, flint_degrees, f, p) ||
+            !word.empty()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // The number of distinct roots of lead x^2 + b x + c in F_p, by evaluation
 // at every element of F_p (p small).
 slong quadratic_root_count_by_evaluation(ulong c,
@@ -2905,7 +3116,8 @@ int main() {
                    !check_cyclotomic_linear_factor_counts() ||
                    !check_cyclotomic_residue_degrees() ||
                    !check_word_kernel_squarings() ||
-                   !check_quartic_residue_degrees()
+                   !check_quartic_residue_degrees() ||
+                   !check_word_residue_degrees()
             ? 1
             : 0;
 }
