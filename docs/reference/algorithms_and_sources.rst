@@ -2920,7 +2920,8 @@ p_{m-1}``, which is Johansson's recurrence (section 3.2.2, eq. (22))
 ``u (n + 1) (n + 2) c_{n+2} + (n + 1) (n + 1 + u - a) c_{n+1} + n c_n = 0``
 for the Taylor coefficients ``c_{m+1} = (-1)^(m+1) K p_m / (m + 1)``,
 derived from the differential equation ``u y'' + (u + 1 - a) y' = 0`` of
-``y = Gamma(a, u)``.  FLINT uses that recurrence in matrix form in
+``y = Gamma(a, u)`` (the paper prints ``y`` for ``y'`` in this equation;
+only the corrected form yields eq. (22)).  FLINT uses that recurrence in matrix form in
 ``gamma_upper_taylor_bsplit``.  The rounding errors of the recurrences are
 carried in the balls, so the coefficients are enclosures of the exact
 ``K p_m / (m + 1)`` at any precision.

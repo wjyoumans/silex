@@ -550,7 +550,8 @@ void quadratic_afe_gamma_direct(flint::Arb& out,
 //   u (n + 1) (n + 2) c_{n+2} + (n + 1) (n + 1 + u - a) c_{n+1} + n c_n = 0,
 // for the Taylor coefficients c_{m+1} = (-1)^{m+1} K p_m / (m + 1) of
 // Gamma(a, u + v) at u = z, from the differential equation
-// u y'' + (u + 1 - a) y' = 0 of y = Gamma(a, u); FLINT uses the same
+// u y'' + (u + 1 - a) y' = 0 of y = Gamma(a, u) (the paper prints y
+// for y' in this equation; only the corrected form yields eq. (22)); FLINT uses the same
 // recurrence in matrix form in `gamma_upper_taylor_bsplit`
 // (`arb_hypgeom/gamma_upper_fmpq_step_bsplit.c`).  The form above is that
 // recurrence split into two sums of positive terms, which avoids the
@@ -607,8 +608,8 @@ void quadratic_afe_gamma_direct(flint::Arb& out,
 //
 // Error analysis.  Every quantity is an arb ball: z_{n0} and v from
 // pi / q and exact integers, K from `arb_exp`, `arb_rsqrt` and `arb_inv`,
-// p_m from the exact rational constants 1 / i! and 1 / z by the
-// recurrences above, the coefficients K p_m / (m + 1), and the Horner
+// p_m from the exact rational constants 1 / i! and the ball 1 / z (from
+// `arb_inv`) by the recurrences above, the coefficients K p_m / (m + 1), and the Horner
 // evaluation.
 // Each ball contains the exact value of the quantity it stands for, at any
 // precision, by the inclusion property of ball arithmetic.  The truncation
