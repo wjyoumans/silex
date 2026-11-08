@@ -175,7 +175,11 @@ Changed
   relation bookkeeping (relation count, kernel units, random products,
   skipped dependent relations) and ``regulator_radius``;
   ``cyclotomic_real_163_deg81`` timed out at 180 s on both builds and is not
-  compared.  ``Ir`` only; no wall-time claim.
+  compared.  The lifting-prime search lives in the automorphism finder shared with the
+  small-field early stall and retry, so it also applies there at degrees 4 to
+  8: a field with automorphisms and no root at any of the 15 primes can now
+  take that route.  Published values are unchanged.
+  ``Ir`` only; no wall-time claim.
 
 - The ``grh`` relation candidates of an order that is not the equation order
   are screened by a coordinate norm prefilter before the exact norm, as

@@ -1194,7 +1194,10 @@ bool compute_class_unit_transaction_impl(
         // v0.38.6 Clgp.jl:_class_unit_group, whose grh loop Silex
         // follows, adds them only on request (use_aut = false by default,
         // line 179; class_group passes is_automorphisms_known, line 395).
-        // Silex keeps the first attempt without them and adds them only
+        // Silex keeps the first attempt without them (except at degree
+        // kCappedFieldAutomorphismImageMinDegree and up on a field whose
+        // automorphisms the finder supplies, where the capped gate adds
+        // them on the first attempt) and adds them otherwise only
         // where the attempt would otherwise be discarded for want of unit
         // rank, or, on a field the direct-retry check above finds not
         // normal with automorphisms, in place of the first attempt: run on

@@ -213,8 +213,10 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
 //   root modulo 197, the 19th prime tested).  The primes modulo which f
 //   has a root have density at least 1/n: f has a root modulo an
 //   unramified p when its Frobenius lies in a conjugate of the stabilizer H
-//   of a root in the Galois group G of f, a set containing H, of density
-//   |H| / |G| = 1/n by the Chebotarev density theorem.  The cap of 8n
+//   of a root in the Galois group G of f.  By the Chebotarev density
+//   theorem the union of those conjugates has density at least
+//   |H| / |G| = 1/n (equal when H is normal), but the theorem is
+//   asymptotic and promises nothing in a finite window.  The cap of 8n
 //   primes is a Silex cost limit, a few times that 1/n spacing.  When no
 //   prime within it has a root, no automorphism is found.
 // - The order bound keeps the reference's count of linear factors but not
