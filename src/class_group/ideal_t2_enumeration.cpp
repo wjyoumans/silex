@@ -3,6 +3,8 @@
 #include <silex/flint/fmpz_lll.hpp>
 #include <silex/order_element.hpp>
 
+#include <flint/fmpz_vec.h>
+
 #include "../lat/certified_lll_internal.hpp"
 #include "class_group_internal.hpp"
 #include "ideal_minkowski_embedding_internal.hpp"
@@ -525,31 +527,159 @@ static bool round_scaled_midpoint_to_integer(flint::FmpzRef out,
     return true;
 }
 
+// Guard bits of the double_rows route's integer LLL input (see
+// T2IdealEmbeddingRows).
+constexpr slong kT2IntegerRowsGuardBits = 64;
+
+// With value = q 2^shift + r, 0 <= r < 2^shift, bit shift - 1 of value
+// (two's complement) is set exactly when r >= 2^(shift - 1), and r is then
+// above that half exactly when a lower bit is set.
+void fmpz_shift_round_nearest_even(flint::FmpzRef value, slong shift) noexcept {
+    const ulong half_bit = static_cast<ulong>(shift - 1);
+    const bool at_least_half = ::fmpz_tstbit(value.raw(), half_bit) != 0;
+    const bool above_half =
+            at_least_half &&
+            ::fmpz_val2(value.raw()) < static_cast<flint_bitcnt_t>(half_bit);
+    ::fmpz_fdiv_q_2exp(value.raw(), value.raw(),
+                       static_cast<flint_bitcnt_t>(shift));
+    if (above_half || (at_least_half && ::fmpz_is_odd(value.raw()))) {
+        ::fmpz_add_ui(value.raw(), value.raw(), 1);
+    }
+}
+
+// The Minkowski rows of the ideal basis of one T2 setup, as the scale loops
+// read them: the LLL input at a rounding scale s is the rows' midpoints
+// times 2^s rounded to integers, and the Arb route's Gram is formed from the
+// Arb balls of the rows (reduce_finite_enumeration_basis_from_scale).
+//
+// The Arb balls are basis * (order rows) (build_ideal_minkowski_embedding_rows),
+// built on the first request.  The Arb route requests them at once, and on
+// it the LLL input rounds their midpoints.  On the double_rows route
+// (integer_rounding) the LLL input is formed from integers instead: the
+// basis times the order-row midpoints rounded at 2^(s + g), g =
+// kT2IntegerRowsGuardBits (order_embedding_integer_rows, cached per scale in
+// the embedding cache), divided by 2^g and rounded to the nearest integer.
+// That is the rounding at 2^s of the exact sum of products of the basis
+// with the order-row midpoints, up to an error of at most |b_i|_1 2^-(g+1)
+// before the final rounding, where |b_i|_1 is the l1 norm of the basis row;
+// the Arb midpoint the Arb route rounds is the same sum computed by
+// arb_dot_fmpz to the embedding precision.  So the two LLL inputs differ
+// only for an entry within that error of a rounding boundary, and the double
+// route reads no ball radius: its Gram is formed in double from the order-row
+// midpoints (t2_double_rows_basis_data).  The Arb balls are then built only
+// when the setup falls back to the Arb route, whose Gram and acceptance use
+// them as before; the fallback's LLL inputs keep the integer rounding, so
+// the reductions the double loop made are those it would make.
+struct T2IdealEmbeddingRows {
+    const flint::FmpzMat* basis = nullptr;
+    const Order* order = nullptr;
+    slong embedding_precision = 0;
+    detail::OrderMinkowskiEmbeddingCache* cache = nullptr;
+    const DiagnosticsContext* diagnostics = nullptr;
+    bool integer_rounding = false;
+    bool have_arb_rows = false;
+    bool arb_rows_failed = false;
+    flint::ArbMat arb_rows{0, 0};
+};
+
+static const flint::ArbMat* t2_ideal_arb_rows(
+        T2IdealEmbeddingRows& rows) noexcept {
+    if (rows.have_arb_rows) {
+        return &rows.arb_rows;
+    }
+    if (rows.arb_rows_failed || rows.basis == nullptr || rows.order == nullptr) {
+        return nullptr;
+    }
+    SILEX_PROFILE_SCOPE(
+            rows.diagnostics, DiagnosticsModule::class_group,
+            "class_group.finite_enumeration_setup.original_embedding_rows");
+    const slong degree = flint::fmpz_mat_nrows(*rows.basis);
+    rows.arb_rows = flint::ArbMat(degree, degree);
+    if (!detail::build_ideal_minkowski_embedding_rows(
+                rows.arb_rows, flint::FmpzMatConstRef(*rows.basis),
+                *rows.order, rows.embedding_precision, rows.cache,
+                rows.diagnostics)) {
+        SILEX_LOG(rows.diagnostics, DiagnosticsModule::class_group,
+                  LogLevel::detail, "T2 context original embedding rows failed");
+        rows.arb_rows_failed = true;
+        return nullptr;
+    }
+    rows.have_arb_rows = true;
+    return &rows.arb_rows;
+}
+
+static bool round_t2_ideal_rows_at_scale(flint::FmpzMat& out,
+                                         T2IdealEmbeddingRows& rows,
+                                         slong scale) noexcept {
+    const slong row_count = flint::fmpz_mat_nrows(out);
+    const slong col_count = flint::fmpz_mat_ncols(out);
+    if (rows.integer_rounding) {
+        if (rows.cache == nullptr || rows.basis == nullptr) {
+            return false;
+        }
+        const flint::FmpzMat* order_rows = detail::order_embedding_integer_rows(
+                *rows.cache, scale + kT2IntegerRowsGuardBits);
+        if (order_rows == nullptr ||
+            flint::fmpz_mat_nrows(*order_rows) != row_count ||
+            flint::fmpz_mat_ncols(*order_rows) != col_count) {
+            return false;
+        }
+        // out = basis * order_rows by row, skipping the zero entries of the
+        // (triangular) ideal HNF: for these small products fmpz_addmul is
+        // cheaper than fmpz_mat_mul's packed routes.
+        const slong middle = flint::fmpz_mat_ncols(*rows.basis);
+        for (slong i = 0; i < row_count; ++i) {
+            fmpz* out_row = fmpz_mat_entry(out.raw(), i, 0);
+            _fmpz_vec_zero(out_row, col_count);
+            for (slong k = 0; k < middle; ++k) {
+                const fmpz* coefficient = fmpz_mat_entry(rows.basis->raw(), i, k);
+                if (fmpz_is_zero(coefficient)) {
+                    continue;
+                }
+                _fmpz_vec_scalar_addmul_fmpz(
+                        out_row, fmpz_mat_entry(order_rows->raw(), k, 0),
+                        col_count, coefficient);
+            }
+            for (slong j = 0; j < col_count; ++j) {
+                fmpz_shift_round_nearest_even(flint::fmpz_mat_entry(out, i, j),
+                                              kT2IntegerRowsGuardBits);
+            }
+        }
+        return true;
+    }
+    const flint::ArbMat* embedding_rows = t2_ideal_arb_rows(rows);
+    if (embedding_rows == nullptr) {
+        return false;
+    }
+    for (slong i = 0; i < row_count; ++i) {
+        for (slong j = 0; j < col_count; ++j) {
+            if (!round_scaled_midpoint_to_integer(
+                        flint::fmpz_mat_entry(out, i, j),
+                        flint::arb_mat_entry_ref(*embedding_rows, i, j),
+                        scale)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 static bool round_embedding_rows_full_rank(flint::FmpzMat& out,
                                        slong& used_scale,
-                                       const flint::ArbMat& embedding_rows,
+                                       T2IdealEmbeddingRows& embedding_rows,
                                        slong min_scale,
                                        slong max_scale) noexcept {
-    const slong rows = flint::arb_mat_nrows_value(embedding_rows);
-    const slong cols = flint::arb_mat_ncols_value(embedding_rows);
+    const slong rows = flint::fmpz_mat_nrows(out);
+    const slong cols = flint::fmpz_mat_ncols(out);
     if (rows <= 0 || rows != cols ||
         min_scale < kT2EnumerationInitialRoundingScale ||
-        max_scale < min_scale ||
-        flint::fmpz_mat_nrows(out) != rows ||
-        flint::fmpz_mat_ncols(out) != cols) {
+        max_scale < min_scale) {
         return false;
     }
 
     for (slong scale = min_scale; scale <= max_scale;) {
-        for (slong i = 0; i < rows; ++i) {
-            for (slong j = 0; j < cols; ++j) {
-                if (!round_scaled_midpoint_to_integer(
-                            flint::fmpz_mat_entry(out, i, j),
-                            flint::arb_mat_entry_ref(embedding_rows, i, j),
-                            scale)) {
-                    return false;
-                }
-            }
+        if (!round_t2_ideal_rows_at_scale(out, embedding_rows, scale)) {
+            return false;
         }
         if (flint::fmpz_mat_rank(flint::FmpzMatConstRef(out)) == rows) {
             used_scale = scale;
@@ -567,7 +697,7 @@ static bool finite_enumeration_basis_lll_reduce(flint::FmpzMat& reduced_basis,
                               flint::FmpzMat& transform,
                               slong& used_rounding_scale,
                               const flint::FmpzMat& basis,
-                              const flint::ArbMat& embedding_rows,
+                              T2IdealEmbeddingRows& embedding_rows,
                               slong precision,
                               slong min_rounding_scale,
                               const DiagnosticsContext* diagnostics) noexcept {
@@ -636,7 +766,8 @@ static bool finite_enumeration_basis_lll_reduce(flint::FmpzMat& reduced_basis,
 // The LLL reductions of one T2 setup at one precision, by the minimum
 // rounding scale they started from.  finite_enumeration_basis_lll_reduce is
 // a deterministic function of that scale once the ideal basis, its embedding
-// rows and the precision are fixed, so when the double_rows route falls back
+// rows, their rounding (T2IdealEmbeddingRows) and the precision are fixed,
+// so when the double_rows route falls back
 // to the Arb route (T2EnumerationGram) the Arb scale loop reuses the
 // reductions the double_rows loop already made instead of repeating them;
 // its result is the one it would compute.
@@ -654,7 +785,7 @@ static bool finite_enumeration_basis_lll_reduce_reusing(
         flint::FmpzMat& transform,
         slong& used_rounding_scale,
         const flint::FmpzMat& basis,
-        const flint::ArbMat& embedding_rows,
+        T2IdealEmbeddingRows& embedding_rows,
         slong precision,
         slong min_rounding_scale,
         T2LllReductions* reductions,
@@ -899,7 +1030,7 @@ static bool reduce_finite_enumeration_basis_from_scale(
         flint::ArbMat& embedding_rows,
         flint::ArbMat& gram,
         const flint::FmpzMat& original_basis,
-        const flint::ArbMat& original_embedding_rows,
+        T2IdealEmbeddingRows& original_embedding_rows,
         slong precision,
         slong embedding_precision,
         slong min_rounding_scale,
@@ -921,9 +1052,12 @@ static bool reduce_finite_enumeration_basis_from_scale(
         SILEX_PROFILE_SCOPE(
                 diagnostics, DiagnosticsModule::class_group,
                 "class_group.finite_enumeration_setup.reduced_embedding_rows");
-        if (!detail::multiply_integer_arb_matrices(
+        const flint::ArbMat* original_arb_rows =
+                t2_ideal_arb_rows(original_embedding_rows);
+        if (original_arb_rows == nullptr ||
+            !detail::multiply_integer_arb_matrices(
                     embedding_rows, flint::FmpzMatConstRef(transform),
-                    original_embedding_rows, embedding_precision)) {
+                    *original_arb_rows, embedding_precision)) {
             SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
                       LogLevel::detail,
                       "T2 context reduced embedding rows failed");
@@ -957,7 +1091,7 @@ static T2BasisSelection select_finite_enumeration_basis(
         flint::ArbMat& embedding_rows,
         flint::ArbMat& gram,
         const flint::FmpzMat& original_basis,
-        const flint::ArbMat& original_embedding_rows,
+        T2IdealEmbeddingRows& original_embedding_rows,
         double log2_determinant,
         slong precision,
         slong embedding_precision,
@@ -1137,7 +1271,7 @@ static bool select_finite_enumeration_basis_double_rows(
         slong& accepted_rounding_scale,
         flint::FmpzMat& transform,
         const flint::FmpzMat& original_basis,
-        const flint::ArbMat& original_embedding_rows,
+        T2IdealEmbeddingRows& original_embedding_rows,
         const std::vector<double>& order_rows,
         double log2_determinant,
         slong precision,
@@ -1231,9 +1365,9 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
     flint::FmpzMat original_basis(degree, degree);
     flint::FmpzMat basis(degree, degree);
     flint::FmpzMat transform(degree, degree);
-    flint::ArbMat original_embedding_rows(degree, degree);
-    flint::ArbMat embedding_rows(degree, degree);
-    flint::ArbMat gram(degree, degree);
+    // The Arb route's reduced rows and Gram, sized when it runs.
+    flint::ArbMat embedding_rows(0, 0);
+    flint::ArbMat gram(0, 0);
     std::vector<double> quadratic_form_data;
 
     {
@@ -1246,17 +1380,34 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
             return false;
         }
     }
-    {
+    // The double_rows route keeps the order rows and their derived data in
+    // the embedding cache, or in a cache local to this setup when the caller
+    // has none; the rounding-scale hint is read and kept only in the
+    // caller's cache.
+    detail::OrderMinkowskiEmbeddingCache local_embedding_cache;
+    T2IdealEmbeddingRows original_embedding_rows;
+    original_embedding_rows.basis = &original_basis;
+    original_embedding_rows.order = order;
+    original_embedding_rows.embedding_precision = embedding_precision;
+    original_embedding_rows.diagnostics = diagnostics;
+    if (double_rows) {
+        original_embedding_rows.cache = embedding_cache != nullptr
+                                                ? embedding_cache
+                                                : &local_embedding_cache;
         SILEX_PROFILE_SCOPE(
                 diagnostics, DiagnosticsModule::class_group,
-                "class_group.finite_enumeration_setup.original_embedding_rows");
-        if (!detail::build_ideal_minkowski_embedding_rows(
-                    original_embedding_rows,
-                    flint::FmpzMatConstRef(original_basis), *order,
-                    embedding_precision, embedding_cache, diagnostics)) {
+                "class_group.finite_enumeration_setup.order_embedding_rows");
+        if (detail::cached_order_minkowski_embedding_rows(
+                    *original_embedding_rows.cache, *order,
+                    embedding_precision, diagnostics) == nullptr) {
             SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
                       LogLevel::detail,
                       "T2 context original embedding rows failed");
+            return false;
+        }
+    } else {
+        original_embedding_rows.cache = embedding_cache;
+        if (t2_ideal_arb_rows(original_embedding_rows) == nullptr) {
             return false;
         }
     }
@@ -1300,26 +1451,21 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
         // loops as the Arb route below, from the hint and then from the first
         // scale.  When neither accepts a basis it falls back to the whole Arb
         // route, so it never fails where the Arb route would not.
-        std::vector<double> order_rows;
-        bool have_order_rows = false;
-        if (embedding_cache != nullptr &&
-            embedding_cache->has_order_embedding_rows &&
-            embedding_cache->has_order &&
-            embedding_cache->order.has_same_data(*order) &&
-            embedding_cache->embedding_precision == embedding_precision) {
-            have_order_rows = arb_mat_midpoints_double(
-                    order_rows, embedding_cache->order_embedding_rows);
-        } else {
-            flint::FmpzMat identity(degree, degree);
-            flint::fmpz_mat_one(flint::FmpzMatRef(identity));
-            have_order_rows =
-                    detail::build_ideal_minkowski_embedding_rows(
-                            embedding_rows, flint::FmpzMatConstRef(identity),
-                            *order, embedding_precision, nullptr,
-                            diagnostics) &&
-                    arb_mat_midpoints_double(order_rows, embedding_rows);
+        // The order rows' midpoints in double, computed once per order and
+        // precision in the cache.  Their LLL input is the integer product
+        // of T2IdealEmbeddingRows; the Arb rows are built only on the Arb
+        // fallback.
+        detail::OrderMinkowskiEmbeddingCache& rows_cache =
+                *original_embedding_rows.cache;
+        if (!rows_cache.has_order_row_midpoints) {
+            rows_cache.has_order_row_midpoints = arb_mat_midpoints_double(
+                    rows_cache.order_row_midpoints,
+                    rows_cache.order_embedding_rows);
         }
+        const bool have_order_rows = rows_cache.has_order_row_midpoints;
+        const std::vector<double>& order_rows = rows_cache.order_row_midpoints;
         if (have_order_rows) {
+            original_embedding_rows.integer_rounding = true;
             bool arb_route_at_once = false;
             used_double_rows = select_finite_enumeration_basis_double_rows(
                     basis, quadratic_form_data, accepted_rounding_scale,
@@ -1356,6 +1502,8 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
     }
     T2BasisSelection selection = T2BasisSelection::accepted;
     if (!used_double_rows) {
+        embedding_rows = flint::ArbMat(degree, degree);
+        gram = flint::ArbMat(degree, degree);
         selection = select_finite_enumeration_basis(
                 basis, quadratic_form_data, accepted_rounding_scale,
                 transform, embedding_rows, gram, original_basis,
@@ -1375,7 +1523,10 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
                 embedding_precision, kT2EnumerationInitialRoundingScale,
                 double_rows ? &reductions : nullptr, diagnostics);
     }
-    if (selection == T2BasisSelection::failed) {
+    // A failure to build the Arb rows that the double_rows route left to
+    // the Arb route fails the setup, as building them first would have.
+    if (selection == T2BasisSelection::failed ||
+        original_embedding_rows.arb_rows_failed) {
         return false;
     }
     if (selection == T2BasisSelection::fallback) {

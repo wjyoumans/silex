@@ -154,6 +154,11 @@ bool build_finite_ideal_t2_enumeration_data_with_retry(
 
 double arb_midpoint_double(flint::ArbConstRef value) noexcept;
 
+// value / 2^shift rounded to the nearest integer, ties to even (the rounding
+// of arf_get_fmpz with ARF_RND_NEAR), in place; shift >= 1.  It rounds the
+// integer LLL input of the T2 double_rows route.
+void fmpz_shift_round_nearest_even(flint::FmpzRef value, slong shift) noexcept;
+
 // The midpoints of `rows` as doubles, row-major; false when one is not
 // finite.
 bool arb_mat_midpoints_double(std::vector<double>& out,

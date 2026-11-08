@@ -2,6 +2,8 @@
 
 #include <silex/diagnostics.hpp>
 
+#include <utility>
+
 namespace silex::detail {
 
 bool multiply_integer_arb_matrices(flint::ArbMat& out,
@@ -55,6 +57,96 @@ bool multiply_integer_arb_matrices(flint::ArbMat& out,
     return true;
 }
 
+const flint::ArbMat* cached_order_minkowski_embedding_rows(
+        OrderMinkowskiEmbeddingCache& cache,
+        const Order& order,
+        slong precision,
+        const DiagnosticsContext* diagnostics) noexcept {
+    const slong degree = order.degree();
+    if (precision <= 0) {
+        return nullptr;
+    }
+    const bool cache_hit =
+            cache.has_order_embedding_rows && cache.has_order &&
+            cache.order.has_same_data(order) &&
+            cache.embedding_precision == precision &&
+            flint::arb_mat_nrows_value(cache.order_embedding_rows) == degree &&
+            flint::arb_mat_ncols_value(cache.order_embedding_rows) == degree;
+    if (cache_hit) {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.ideal_minkowski_embedding.cache_hit");
+        return &cache.order_embedding_rows;
+    }
+    if (!cache.has_order_embedding_rows) {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.ideal_minkowski_embedding.cache_empty");
+    } else if (!cache.has_order || !cache.order.has_same_data(order)) {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.ideal_minkowski_embedding.cache_order_miss");
+    } else if (cache.embedding_precision != precision) {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.ideal_minkowski_embedding.cache_precision_miss");
+    } else {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.ideal_minkowski_embedding.cache_shape_miss");
+    }
+    cache.has_order_embedding_rows = false;
+    cache.has_order_row_midpoints = false;
+    cache.order_row_midpoints.clear();
+    cache.order_integer_rows.clear();
+    cache.order_embedding_rows = flint::ArbMat(degree, degree);
+    if (!order_minkowski_embedding_rows(
+                flint::ArbMatRef(cache.order_embedding_rows), order, precision,
+                diagnostics)) {
+        return nullptr;
+    }
+    if (!cache.has_order || !cache.order.has_same_data(order)) {
+        cache.t2_rounding_scale_hint = 0;
+    }
+    cache.order = order;
+    cache.embedding_precision = precision;
+    cache.has_order = true;
+    cache.has_order_embedding_rows = true;
+    return &cache.order_embedding_rows;
+}
+
+const flint::FmpzMat* order_embedding_integer_rows(
+        OrderMinkowskiEmbeddingCache& cache, slong exponent) noexcept {
+    if (!cache.has_order_embedding_rows || exponent < 0) {
+        return nullptr;
+    }
+    for (const auto& [cached_exponent, rows] : cache.order_integer_rows) {
+        if (cached_exponent == exponent) {
+            return &rows;
+        }
+    }
+    const flint::ArbMat& order_rows = cache.order_embedding_rows;
+    const slong rows = flint::arb_mat_nrows_value(order_rows);
+    const slong cols = flint::arb_mat_ncols_value(order_rows);
+    flint::FmpzMat rounded(rows, cols);
+    flint::Arf midpoint;
+    for (slong i = 0; i < rows; ++i) {
+        for (slong j = 0; j < cols; ++j) {
+            flint::arf_set(midpoint,
+                           arb_midref(flint::arb_mat_entry_ref(order_rows, i, j)
+                                              .raw()));
+            if (!flint::arf_is_finite(midpoint)) {
+                return nullptr;
+            }
+            ::arf_mul_2exp_si(midpoint.raw(), midpoint.raw(), exponent);
+            flint::arf_get_fmpz(flint::fmpz_mat_entry(rounded, i, j), midpoint,
+                                ARF_RND_NEAR);
+        }
+    }
+    cache.order_integer_rows.emplace_back(exponent, std::move(rounded));
+    return &cache.order_integer_rows.back().second;
+}
+
 bool build_ideal_minkowski_embedding_rows(
         flint::ArbMat& out,
         flint::FmpzMatConstRef basis,
@@ -73,64 +165,24 @@ bool build_ideal_minkowski_embedding_rows(
     }
 
     flint::ArbMat local_order_embedding_rows(0, 0);
-    flint::ArbMat* order_embedding_rows = nullptr;
-    const bool cache_hit =
-            cache != nullptr && cache->has_order_embedding_rows &&
-            cache->has_order && cache->order.has_same_data(order) &&
-            cache->embedding_precision == precision &&
-            flint::arb_mat_nrows_value(cache->order_embedding_rows) == degree &&
-            flint::arb_mat_ncols_value(cache->order_embedding_rows) == degree;
-    if (cache_hit) {
-        SILEX_PROFILE_EVENT(
-                diagnostics, DiagnosticsModule::class_group,
-                "class_group.ideal_minkowski_embedding.cache_hit");
-        order_embedding_rows = &cache->order_embedding_rows;
-    } else {
-        if (cache == nullptr) {
-            SILEX_PROFILE_EVENT(
-                    diagnostics, DiagnosticsModule::class_group,
-                    "class_group.ideal_minkowski_embedding.cache_unavailable");
-        } else if (!cache->has_order_embedding_rows) {
-            SILEX_PROFILE_EVENT(
-                    diagnostics, DiagnosticsModule::class_group,
-                    "class_group.ideal_minkowski_embedding.cache_empty");
-        } else if (!cache->has_order ||
-                   !cache->order.has_same_data(order)) {
-            SILEX_PROFILE_EVENT(
-                    diagnostics, DiagnosticsModule::class_group,
-                    "class_group.ideal_minkowski_embedding.cache_order_miss");
-        } else if (cache->embedding_precision != precision) {
-            SILEX_PROFILE_EVENT(
-                    diagnostics, DiagnosticsModule::class_group,
-                    "class_group.ideal_minkowski_embedding.cache_precision_miss");
-        } else {
-            SILEX_PROFILE_EVENT(
-                    diagnostics, DiagnosticsModule::class_group,
-                    "class_group.ideal_minkowski_embedding.cache_shape_miss");
-        }
-        if (cache != nullptr) {
-            cache->has_order_embedding_rows = false;
-            cache->order_embedding_rows = flint::ArbMat(degree, degree);
-            order_embedding_rows = &cache->order_embedding_rows;
-        } else {
-            local_order_embedding_rows = flint::ArbMat(degree, degree);
-            order_embedding_rows = &local_order_embedding_rows;
-        }
-
-        if (!order_minkowski_embedding_rows(
-                    flint::ArbMatRef(*order_embedding_rows), order, precision,
-                    diagnostics)) {
+    const flint::ArbMat* order_embedding_rows = nullptr;
+    if (cache != nullptr) {
+        order_embedding_rows = cached_order_minkowski_embedding_rows(
+                *cache, order, precision, diagnostics);
+        if (order_embedding_rows == nullptr) {
             return false;
         }
-        if (cache != nullptr) {
-            if (!cache->has_order || !cache->order.has_same_data(order)) {
-                cache->t2_rounding_scale_hint = 0;
-            }
-            cache->order = order;
-            cache->embedding_precision = precision;
-            cache->has_order = true;
-            cache->has_order_embedding_rows = true;
+    } else {
+        SILEX_PROFILE_EVENT(
+                diagnostics, DiagnosticsModule::class_group,
+                "class_group.ideal_minkowski_embedding.cache_unavailable");
+        local_order_embedding_rows = flint::ArbMat(degree, degree);
+        if (!order_minkowski_embedding_rows(
+                    flint::ArbMatRef(local_order_embedding_rows), order,
+                    precision, diagnostics)) {
+            return false;
         }
+        order_embedding_rows = &local_order_embedding_rows;
     }
 
     {

@@ -4923,6 +4923,29 @@ Changed
   output as before and dropped from 55.5 s to 17.1 s on a busy machine, a
   measurement that has not been repeated on an idle one.
 
+- The T2 setup of a ``proven`` honesty witness ideal on the double-row route
+  forms the LLL input from integers: the ideal HNF times the order's
+  Minkowski row midpoints rounded at ``2^(s + 64)`` (kept once per order,
+  precision and rounding scale ``s``), divided by ``2^64`` and rounded to
+  the nearest integer, instead of rounding the midpoints of Arb rows from
+  ``arb_dot_fmpz``.  The order-row midpoints in double are kept in the same
+  cache rather than recomputed per witness, and the Arb rows of the ideal are
+  built only when the setup falls back to the Arb route, whose Gram and
+  bounds use them as before.  The two roundings agree except for an entry
+  within ``|b|_1 2^-65`` of a rounding boundary (``b`` the HNF row); they
+  agreed on every LLL input of the five rows below and of the test suite.
+  Published class groups, structures, regulators and certification labels
+  are unchanged on ``random_d9_h4_s8_proven``,
+  ``random_d5_h16_s43_proven``, ``random_d4_h16_s54_proven``,
+  ``cubic_disc1080004_proven`` and ``quartic_disc1412343_proven``, as are
+  the honesty witness counts and every other profile count apart from the
+  embedding-row labels.  Warm callgrind Ir per repeat of the ``proven``
+  transaction (instruction counts, not timing): ``random_d9_h4_s8_proven``
+  1107.6M to 1004.1M (-9.34%), ``random_d5_h16_s43_proven`` 145.1M to
+  136.8M (-5.73%), ``random_d4_h16_s54_proven`` -2.20%,
+  ``cubic_disc1080004_proven`` -1.73% and ``quartic_disc1412343_proven``
+  -1.41%.  No timing has been measured.
+
 Fixed
 -----
 

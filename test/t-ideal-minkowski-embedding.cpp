@@ -6,6 +6,7 @@
 #include <silex/embedding.hpp>
 #include <silex/flint/acb.hpp>
 #include <silex/flint/arb_mat.hpp>
+#include <silex/flint/arf.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz_mat.hpp>
 #include <silex/number_field.hpp>
@@ -13,6 +14,7 @@
 
 #include <flint/acb.h>
 
+#include <array>
 #include <cassert>
 
 namespace {
@@ -470,11 +472,78 @@ int test_order_embedding_context_seeds_other_context() {
     return 0;
 }
 
+// The data the cache derives from the order rows: the integer rows at
+// 2^exponent are the row midpoints times 2^exponent rounded to the nearest
+// integer, kept once per exponent, and they and the midpoint doubles are
+// dropped when the rows are rebuilt for another precision or order.
+int test_order_integer_rows_follow_cached_rows() {
+    FieldSetup setup = pure_cubic(2);
+    silex::detail::OrderMinkowskiEmbeddingCache cache;
+    assert(silex::detail::order_embedding_integer_rows(cache, 8) == nullptr);
+    const sflint::ArbMat* rows =
+            silex::detail::cached_order_minkowski_embedding_rows(
+                    cache, setup.maximal_order, kInitialPrecision);
+    assert(rows == &cache.order_embedding_rows);
+    assert(cache.has_order_embedding_rows);
+    assert(silex::detail::cached_order_minkowski_embedding_rows(
+                   cache, setup.maximal_order, kInitialPrecision) == rows);
+    assert(silex::detail::order_embedding_integer_rows(cache, -1) == nullptr);
+
+    const std::array<slong, 4> exponents = {0, 4, 68, 200};
+    sflint::Arf scaled;
+    sflint::Arf error;
+    for (const slong exponent : exponents) {
+        const sflint::FmpzMat* integer_rows =
+                silex::detail::order_embedding_integer_rows(cache, exponent);
+        assert(integer_rows != nullptr);
+        for (slong i = 0; i < kDegree; ++i) {
+            for (slong j = 0; j < kDegree; ++j) {
+                // |m 2^-exponent - mid| <= 2^-(exponent + 1).
+                ::arf_set_fmpz(scaled.raw(),
+                               fmpz_mat_entry(integer_rows->raw(), i, j));
+                ::arf_mul_2exp_si(scaled.raw(), scaled.raw(), -exponent);
+                ::arf_sub(error.raw(), scaled.raw(),
+                          arb_midref(arb_mat_entry(rows->raw(), i, j)),
+                          ARF_PREC_EXACT, ARF_RND_DOWN);
+                ::arf_abs(error.raw(), error.raw());
+                assert(::arf_cmpabs_2exp_si(error.raw(), -(exponent + 1)) <=
+                       0);
+            }
+        }
+    }
+    assert(cache.order_integer_rows.size() == exponents.size());
+    assert(silex::detail::order_embedding_integer_rows(cache, 4) != nullptr);
+    assert(cache.order_integer_rows.size() == exponents.size());
+
+    // The T2 setup fills the midpoint doubles; a rebuild drops them.
+    cache.order_row_midpoints.assign(kDegree * kDegree, 1.0);
+    cache.has_order_row_midpoints = true;
+    assert(silex::detail::cached_order_minkowski_embedding_rows(
+                   cache, setup.maximal_order, kInitialPrecision + 64) !=
+           nullptr);
+    assert(cache.embedding_precision == kInitialPrecision + 64);
+    assert(cache.order_integer_rows.empty());
+    assert(!cache.has_order_row_midpoints);
+    assert(cache.order_row_midpoints.empty());
+
+    assert(silex::detail::order_embedding_integer_rows(cache, 4) != nullptr);
+    cache.has_order_row_midpoints = true;
+    FieldSetup other = pure_cubic(3);
+    assert(silex::detail::cached_order_minkowski_embedding_rows(
+                   cache, other.maximal_order, kInitialPrecision + 64) !=
+           nullptr);
+    assert(cache.order.has_same_data(other.maximal_order));
+    assert(cache.order_integer_rows.empty());
+    assert(!cache.has_order_row_midpoints);
+    return 0;
+}
+
 int main() {
     assert(test_owner_lifetime_reuse_and_matrix_product() == 0);
     assert(test_precision_and_order_misses() == 0);
     assert(test_invalid_inputs_preserve_outputs_and_cache() == 0);
     assert(test_product_contains_exact_values() == 0);
     assert(test_order_embedding_context_seeds_other_context() == 0);
+    assert(test_order_integer_rows_follow_cached_rows() == 0);
     return 0;
 }

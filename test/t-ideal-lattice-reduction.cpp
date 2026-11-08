@@ -11,6 +11,7 @@
 #include <silex/element.hpp>
 #include <silex/factor_base.hpp>
 #include <silex/factored_element.hpp>
+#include <silex/flint/arf.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz.hpp>
 #include <silex/flint/fmpz_lll.hpp>
@@ -2202,6 +2203,47 @@ bool same_t2_enumeration_data(
            a.rounding_scale == b.rounding_scale;
 }
 
+// The rounding of the T2 double_rows route's integer LLL input agrees with
+// arf_get_fmpz(ARF_RND_NEAR), the rounding of the Arb route's midpoints, on
+// ties (to even), on negative values and on multi-limb values.
+int test_t2_integer_rows_shift_rounding() {
+    namespace rs = silex::detail::relation_search;
+    std::vector<sflint::Fmpz> values;
+    for (slong v = -70; v <= 70; ++v) {
+        values.emplace_back();
+        ::fmpz_set_si(values.back().raw(), v);
+    }
+    for (const slong offset : {-3, -2, -1, 0, 1, 2, 3}) {
+        for (const ulong bits : {62UL, 63UL, 64UL, 65UL, 130UL}) {
+            for (const int sign : {-1, 1}) {
+                values.emplace_back();
+                ::fmpz_one_2exp(values.back().raw(), bits);
+                ::fmpz_add_si(values.back().raw(), values.back().raw(),
+                              offset);
+                if (sign < 0) {
+                    ::fmpz_neg(values.back().raw(), values.back().raw());
+                }
+            }
+        }
+    }
+    sflint::Arf scaled;
+    sflint::Fmpz expected;
+    sflint::Fmpz rounded;
+    for (const sflint::Fmpz& value : values) {
+        for (const slong shift : {1, 2, 3, 4, 63, 64, 65}) {
+            ::arf_set_fmpz(scaled.raw(), value.raw());
+            ::arf_mul_2exp_si(scaled.raw(), scaled.raw(), -shift);
+            sflint::arf_get_fmpz(expected, scaled, ARF_RND_NEAR);
+            ::fmpz_set(rounded.raw(), value.raw());
+            rs::fmpz_shift_round_nearest_even(sflint::FmpzRef(rounded), shift);
+            if (::fmpz_equal(rounded.raw(), expected.raw()) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 // The T2 enumeration setup starts its rounding-scale loop at the embedding
 // cache's hint, the smallest scale accepted so far for an ideal of the order.
 // On the octic field of row multiquadratic_m3_m5_m7, prime ideals above small
@@ -2774,5 +2816,6 @@ int main() {
                        initial_precision) == 0);
     }
     assert(test_t2_enumeration_rounding_scale_hint() == 0);
+    assert(test_t2_integer_rows_shift_rounding() == 0);
     return 0;
 }
