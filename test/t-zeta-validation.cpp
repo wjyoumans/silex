@@ -1607,7 +1607,9 @@ bool check_proven_certify_value_shared(const FieldSetup& setup,
                               try_certify_class_unit_with_zeta(
                                       class_group, units, 128, &product));
     silex::detail::AnalyticClassRegulatorCache reference;
-    return product.evaluated &&
+    // The factor-base argument and the audit copy matter only on the
+    // Belabas-Friedman route, so the test field must take it.
+    return product.evaluated && !product.unconditional &&
            reference.ensure(order, 128, nullptr, class_group.factor_base(),
                             false, false) &&
            ::arb_equal(reference.value().raw(), product.value.raw()) != 0 &&
