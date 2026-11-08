@@ -178,6 +178,17 @@ Changed
   whole process) on the degree-8 field whose good-prime bound stalls at 30.
   ``Ir`` only; no wall-time claim.
 
+- The ``grh`` and ``proven`` zeta stage now computes the residue degrees of
+  primes of an equation order in word-size types for degrees 5 to 8, as it
+  already did for degree 4, instead of building arbitrary-precision residue
+  objects.  Outputs are unchanged.  Measured as warm callgrind instructions
+  per transaction on the degree 5 to 8 class-unit rows against the previous
+  commit: ``grh`` rows (46) 1573.2M to 1511.7M (-3.9%), ``proven`` rows (45)
+  4519.9M to 4197.6M (-7.1%), with identical results on every row.  The
+  degree-4 rows are 0.01% higher in instructions (+1k per repeat), which is
+  code layout and inlining noise in the shared residue-degree function and
+  is accepted.  No wall-time claim is made.
+
 - The ``grh`` relation search now adds Galois images of relations on fields
   of degree 9 and up whose automorphisms come from the automorphism finder,
   when the factor base is complete.  Silex rules, not taken from a source:
