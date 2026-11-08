@@ -4931,15 +4931,21 @@ Changed
   ``arb_dot_fmpz``.  The order-row midpoints in double are kept in the same
   cache rather than recomputed per witness, and the Arb rows of the ideal are
   built only when the setup falls back to the Arb route, whose Gram and
-  bounds use them as before.  The two roundings agree except for an entry
-  within ``|b|_1 2^-65`` of a rounding boundary (``b`` the HNF row); they
-  agreed on every LLL input of the five rows below and of the test suite.
-  Published class groups, structures, regulators and certification labels
-  are unchanged on ``random_d9_h4_s8_proven``,
-  ``random_d5_h16_s43_proven``, ``random_d4_h16_s54_proven``,
-  ``cubic_disc1080004_proven`` and ``quartic_disc1412343_proven``, as are
-  the honesty witness counts and every other profile count apart from the
-  embedding-row labels.  Warm callgrind Ir per repeat of the ``proven``
+  bounds use them as before.  The two roundings agree up to the errors of
+  the two approximations of the same exact sum: an entry can differ only
+  within ``|b|_1 2^-65`` (``b`` the HNF row) plus the ``arb_dot_fmpz``
+  midpoint error of a rounding boundary.  They agreed on every LLL input of
+  the five rows below and of the test suite.  On the 185-row class and unit
+  corpus in ``proven`` mode, the 179 rows that finish within 180 s on both
+  builds give the same output as before: success and failure, certification
+  labels, class groups, unit rank, published flag, regulator midpoints and
+  radii, and unit generators are identical, as are the honesty witness
+  counts and every other profile count apart from the embedding-row labels.
+  Six cyclotomic rows (``cyclotomic_37_phi36``, ``cyclotomic_41_phi40``,
+  ``cyclotomic_51_phi32``, ``cyclotomic_64_phi32``,
+  ``cyclotomic_real_136_deg32`` and ``cyclotomic_real_163_deg81``) time out
+  at 180 s on both builds and were not compared.  Warm callgrind Ir per
+  repeat of the ``proven``
   transaction (instruction counts, not timing): ``random_d9_h4_s8_proven``
   1107.6M to 1004.1M (-9.34%), ``random_d5_h16_s43_proven`` 145.1M to
   136.8M (-5.73%), ``random_d4_h16_s54_proven`` -2.20%,
