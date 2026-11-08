@@ -623,9 +623,14 @@ Changed
   (``simplest_quartic_t10``: ``relation_count`` 142 to 152,
   ``relation_kernel_unit_count`` 136 to 146, ``relation_sources.search``
   142 to 152), after 24 finish checks instead of 46.  Its published unit
-  generators change too: the third fundamental unit is now the inverse of
-  the previous one (``-a`` instead of ``-1/a``) and its compact
-  representations are longer.  Its cold class/unit
+  generators change too: the third fundamental unit is now ``-a``, the
+  inverse of the previous third one (``a^3 - 10a^2 - 6a + 10 = -1/a``), and
+  the compact representations of the second and third grow from 6 and 7
+  factors to 8 and 9.  The reuse of the finish kernel for the ``proven`` HNF
+  unit witnesses (an entry above) later changes them again: the second and
+  third fundamental units become ``-1/a`` and the previous second
+  (``-1/2a^3 + 9/2a^2 + 15/2a + 3/2``), with 5 and 8 factors; the next
+  entry starts from that basis.  Its cold class/unit
   instruction count falls 28.1% (781.8M to 562.2M); ``pure_x12_plus_7``,
   ``cyclotomic_20_phi8``, ``random_d6_h8_s60`` and ``simplest_quartic_t6``
   run the same relation search and change by at most 0.00005%.

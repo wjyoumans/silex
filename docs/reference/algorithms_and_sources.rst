@@ -3983,7 +3983,14 @@ runs to the regulator index bound, and the bound is evaluated only when a pass
 would end the scan ``unavailable``.  If that pass is at an ``ell`` above the
 index bound from the new bound, the group before the pass is published as
 ``proven``; otherwise the scan ends ``unavailable`` as before.  The result is
-the one of evaluating the bound before the scan: a pass that adjoins a root
+the one of evaluating the bound before the scan, except when the enclosures
+contradict ``Reg(O) >= R_low`` (the quotient ``R_G / R_low`` has upper
+endpoint below one): evaluating first then ends ``unavailable``, while a
+deferred scan that ends verified never forms that quotient and is published
+as ``proven`` on the regulator index bound alone, and one in which a pass
+would end the scan ``unavailable`` forms the quotient and ends
+``unavailable``.  Otherwise
+both scans agree: a pass that adjoins a root
 at ``ell`` shows that ``ell`` divides ``[O^x : U]``, which is at most that
 index bound, so both scans make the same passes and changes up to it, and
 above it a pass that verifies changes only its record.  Only the proof records
