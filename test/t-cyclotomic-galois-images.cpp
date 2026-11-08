@@ -881,6 +881,14 @@ int test_field_automorphism_images() {
             {{-7, 0, 0, 0, 1}, 2},
             // x^8 - 3x^6 + 8x^4 - 3x^2 + 1, Q(i, sqrt(-3), sqrt(5)).
             {{1, 0, -3, 0, 8, 0, -3, 0, 1}, 8},
+            // The cyclic degree 10 field of corpus row
+            // cyclotomic_real_q10_c11_deg10 (not given as psi_n): f has no
+            // root modulo any of the 15 primes the order bound tests (103 to
+            // 179), so the lifting prime comes from the search past them;
+            // the first unramified prime with a root is 197 (10 roots).
+            {{238831, -228566, -128567, 146666, -15113, -13352, 2746, 334,
+              -97, -2, 1},
+             10},
             // x^5 - 3 and x^3 - x - 1: trivial automorphism group.
             {{-3, 0, 0, 0, 0, 1}, 1},
             {{-1, -1, 0, 1}, 1},

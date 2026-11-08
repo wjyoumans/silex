@@ -201,6 +201,22 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
 //   Hensel.jl:131-181).  The number of roots of f modulo such a p is a
 //   multiple of |Aut(K)|, since Aut(K) permutes the degree-one primes above
 //   an unramified p freely.
+// - When f has no root modulo any of those primes and the order bound
+//   exceeds 1, the lifting prime is the first of the next
+//   kFieldAutomorphismLiftSearchPrimesPerDegree * n unramified primes
+//   modulo which f has a root; the reference would lift at a prime ideal of
+//   larger residue degree there (Hensel.jl:131-181).  This search is a
+//   Silex rule, not the reference's prime choice, and its primes do not
+//   enter the order bound.  It finds a lifting prime on a field defined by
+//   f none of whose 15 order-bound primes splits completely, such as the
+//   cyclic degree 10 field 238831 - 228566x - ... - 2x^9 + x^10 (first
+//   root modulo 197, the 19th prime tested).  The primes modulo which f
+//   has a root have density at least 1/n: f has a root modulo an
+//   unramified p when its Frobenius lies in a conjugate of the stabilizer H
+//   of a root in the Galois group G of f, a set containing H, of density
+//   |H| / |G| = 1/n by the Chebotarev density theorem.  The cap of 8n
+//   primes is a Silex cost limit, a few times that 1/n spacing.  When no
+//   prime within it has a root, no automorphism is found.
 // - The order bound keeps the reference's count of linear factors but not
 //   its non-normal correction (automorphisms.jl:84-87), which only lowers
 //   the bound; the search stops early when the bound is reached.
@@ -215,6 +231,7 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
 // integral, or a field with no automorphism found.  Fails only when an exact
 // construction step fails.
 inline constexpr slong kFieldAutomorphismLiftBitsPerDegree = 8;
+inline constexpr slong kFieldAutomorphismLiftSearchPrimesPerDegree = 8;
 bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
                                        const Order& order) noexcept;
 
