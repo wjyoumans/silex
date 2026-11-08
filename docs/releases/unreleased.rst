@@ -360,6 +360,18 @@ Changed
   equal.  Proof rules and labels are unchanged: proven results stay proven,
   and the class number, invariants, regulator and the unit group are
   unchanged (a root-of-unity generator may be its conjugate, see above).
+- Fields defined by ``psi_n`` (the maximal real subfield of ``Q(zeta_n)``)
+  now build the Galois image matrix through ``FieldHom``/``OrderHom`` only for
+  generators of ``(Z/nZ)^* / {+-1}`` (one when the group is cyclic, two for
+  ``n = 136``), and get the other matrices as exact integer products from
+  ``sigma_a sigma_b = sigma_ab``.  Every image is still checked as a root of
+  ``psi_n``.  This is an internal change: the image matrices are identical on
+  all ``psi_n`` corpus rows, and the ``grh`` corpus outputs are unchanged.
+  Image preparation takes 79-87% fewer instructions (callgrind ``Ir``) on
+  ``cyclotomic_real_23`` to ``_37``, ``_64_deg16`` and ``_136_deg32``, and the
+  whole ``grh`` rows 7-16% fewer; on ``cyclotomic_real_163_deg81``, whose
+  ``grh`` run does not finish within 900 s on either build, preparation
+  takes 91% fewer.  No wall-clock gain is claimed.
 - Cyclotomic fields now build their Galois image matrices by index permutation
   (``x -> x^k`` reduced modulo the cyclotomic polynomial, as Hecke does) and
   take the Q(zeta_n) embedding roots from certified ``zeta_n^k`` values.  This

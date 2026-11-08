@@ -14,6 +14,7 @@
 
 #include <flint/fmpq_mat.h>
 #include <flint/fmpz_mat.h>
+#include <flint/fmpz_poly.h>
 #include <flint/ulong_extras.h>
 
 #include "class_group/class_group_storage_internal.hpp"
@@ -351,6 +352,124 @@ int test_real_subfield_images() {
     assert(silex::detail::prepare_cyclotomic_galois_images(
             none, maximal_order_of(field_from({-1, -2, 1, 1}))));
     assert(none.initialized && !none.available);
+    return 0;
+}
+
+// The image matrix of sigma_k : x -> D_k(x) on the basis of an order of the
+// field defined by psi_n, the generic way: D_k from the Dickson recurrence
+// D_0 = 2, D_1 = x, D_(j+1) = x D_j - D_(j-1), then
+// FieldHom::set_generator_image and OrderHom::image_matrix as in
+// generic_image_matrix.  False when sigma_k does not preserve the order.
+bool generic_real_image_matrix(sflint::FmpzMat& out,
+                               const silex::Order& order,
+                               ulong k) {
+    const silex::NumberField& field = *order.parent();
+    silex::Element x(field);
+    silex::Element previous(field);
+    silex::Element current(field);
+    assert(x.gen() && previous.set_si(2) && current.set(x));
+    for (ulong j = 2; j <= k; ++j) {
+        silex::Element product(field);
+        silex::Element next(field);
+        assert(product.multiply(x, current) &&
+               next.subtract(product, previous));
+        assert(previous.set(current) && current.set(next));
+    }
+    silex::FieldHom hom(field, field);
+    assert(hom.set_generator_image(current));
+    silex::OrderHom order_hom(order, order);
+    return order_hom.set_field_homomorphism(hom) &&
+           order_hom.image_matrix(out);
+}
+
+// On the field defined by psi_n the image matrices equal the generic
+// FieldHom/OrderHom matrices of sigma_k, k = 2 .. n/2 coprime to n, entry
+// for entry, on the maximal order and on the same order given by a
+// non-identity basis.  The indices include n whose group
+// (Z/nZ)^* / {+-1} is cyclic (11, 13, 23, 25, 27, 32) and n where it is not
+// (24, 40, 48, 56, 60, 84: Z/2 x Z/2, Z/2 x Z/4, Z/2 x Z/4, Z/2 x Z/6,
+// Z/2 x Z/4, Z/2 x Z/6), where the matrices come from several generators.
+// On Z[2x], which sigma_k does not preserve, the preparation fails.
+int test_real_subfield_images_match_generic() {
+    const ulong indices[] = {11, 13, 15, 16, 21, 23, 24, 25,
+                             27, 32, 40, 48, 56, 60, 84};
+    for (ulong n : indices) {
+        sflint::FmpzPoly psi;
+        fmpz_poly_cos_minpoly(psi.raw(), n);
+        silex::NumberField field = silex::test::field_by_polynomial(
+                sflint::FmpzPolyConstRef(psi));
+        const slong degree = field.degree();
+        assert(degree >= 4);
+        silex::Order maximal = maximal_order_of(field);
+
+        sflint::FmpqMat maximal_basis(degree, degree);
+        assert(maximal.get_basis(sflint::FmpqMatRef(maximal_basis)));
+        // The maximal order again, with basis b_0, b_1 + b_0, b_2 + b_1, ...
+        sflint::FmpqMat shifted_basis(degree, degree);
+        for (slong i = 0; i < degree; ++i) {
+            for (slong j = 0; j < degree; ++j) {
+                fmpq_set(fmpq_mat_entry(shifted_basis.raw(), i, j),
+                         fmpq_mat_entry(maximal_basis.raw(), i, j));
+                if (i > 0) {
+                    fmpq_add(fmpq_mat_entry(shifted_basis.raw(), i, j),
+                             fmpq_mat_entry(shifted_basis.raw(), i, j),
+                             fmpq_mat_entry(maximal_basis.raw(), i - 1, j));
+                }
+            }
+        }
+        silex::Order shifted = silex::Order::from_basis(
+                field, sflint::FmpqMatConstRef(shifted_basis));
+        assert(shifted.is_defined());
+
+        for (const silex::Order* order : {&maximal, &shifted}) {
+            silex::detail::CyclotomicGaloisImages images;
+            assert(silex::detail::prepare_cyclotomic_galois_images(images,
+                                                                   *order));
+            assert(images.available && images.real_subfield);
+            assert(images.conductor == n);
+            std::size_t expected_count = 0;
+            for (ulong k = 2; 2 * k < n; ++k) {
+                if (n_gcd(k, n) != 1) {
+                    continue;
+                }
+                assert(expected_count < images.exponents.size());
+                assert(images.exponents[expected_count] == k);
+                sflint::FmpzMat generic(0, 0);
+                assert(generic_real_image_matrix(generic, *order, k));
+                assert(fmpz_mat_equal(
+                               generic.raw(),
+                               images.image_matrices[expected_count].raw()) !=
+                       0);
+                ++expected_count;
+            }
+            assert(expected_count + 1 == static_cast<std::size_t>(degree));
+            assert(images.exponents.size() == expected_count);
+            assert(images.image_matrices.size() == expected_count);
+        }
+
+        // Z[2x] = Z + 2x Z + 4x^2 Z + ...: sigma_k(2x) = 2 D_k(x) is not in
+        // it for some k (for k = 2, 2x^2 - 4), so the preparation fails.
+        sflint::FmpqMat scaled_basis(degree, degree);
+        for (slong i = 0; i < degree; ++i) {
+            fmpq_set_si(fmpq_mat_entry(scaled_basis.raw(), i, i),
+                        static_cast<slong>(1) << i, 1);
+        }
+        silex::Order scaled = silex::Order::from_basis(
+                field, sflint::FmpqMatConstRef(scaled_basis));
+        assert(scaled.is_defined());
+        sflint::FmpzMat generic(0, 0);
+        bool any_generic_failure = false;
+        for (ulong k = 2; 2 * k < n; ++k) {
+            if (n_gcd(k, n) == 1 &&
+                !generic_real_image_matrix(generic, scaled, k)) {
+                any_generic_failure = true;
+            }
+        }
+        assert(any_generic_failure);
+        silex::detail::CyclotomicGaloisImages rejected;
+        assert(!silex::detail::prepare_cyclotomic_galois_images(rejected,
+                                                                scaled));
+    }
     return 0;
 }
 
@@ -1059,6 +1178,7 @@ int main() {
     if (test_detection() != 0 || test_image_matrices() != 0 ||
         test_index_permutation_images_match_generic() != 0 ||
         test_real_subfield_images() != 0 ||
+        test_real_subfield_images_match_generic() != 0 ||
         test_factor_base_stability() != 0 ||
         test_capped_image_gate() != 0 ||
         test_images_below_crossover_or_proven() != 0 ||

@@ -150,6 +150,90 @@ bool append_index_permutation_images(CyclotomicGaloisImages& next,
     return true;
 }
 
+// The representative in [1, n/2) of the class {r, n - r} of a unit r
+// modulo n > 2 (r != n/2, since gcd(r, n) = 1).
+ulong fold_real_residue(ulong r, ulong n) noexcept {
+    return r < n - r ? r : n - r;
+}
+
+// One step of building G = (Z/nZ)^* / {+-1} (folded residues, see
+// fold_real_residue) from generators: the image matrix of sigma_element is
+// the product of those of sigma_factor and sigma_generator.
+struct RealResidueProduct {
+    ulong element = 0;
+    ulong factor = 0;
+    ulong generator = 0;
+};
+
+// Generators of G = (Z/nZ)^* / {+-1} for n > 4, chosen greedily: each next
+// generator is the smallest k whose adjunction to the subgroup H generated
+// by the earlier ones gives the largest subgroup, |H| times the order of k
+// modulo H.  When G is cyclic the first generator is the smallest k that
+// generates it.  `products` lists every element of G other than 1 and the
+// generators as element = factor * generator, with factor = 1 never used
+// and factor either a generator or an element listed earlier, so the image
+// matrices can be filled in list order.  The choice affects only which
+// image matrices are built through FieldHom/OrderHom; every matrix is that
+// of sigma_k on the order's basis either way.
+void real_residue_generators(std::vector<ulong>& generators,
+                             std::vector<RealResidueProduct>& products,
+                             ulong n) noexcept {
+    generators.clear();
+    products.clear();
+    const ulong n_inverse = n_preinvert_limb(n);
+    std::size_t group_size = 0;
+    for (ulong k = 1; 2 * k < n; ++k) {
+        if (n_gcd(k, n) == 1) {
+            ++group_size;
+        }
+    }
+    std::vector<unsigned char> member(static_cast<std::size_t>(n / 2 + 1),
+                                      0);
+    std::vector<ulong> subgroup{1};
+    member[1] = 1;
+    while (subgroup.size() < group_size) {
+        ulong best = 0;
+        ulong best_order = 0;
+        for (ulong k = 2; 2 * k < n; ++k) {
+            if (member[k] != 0 || n_gcd(k, n) != 1) {
+                continue;
+            }
+            // Order of k modulo the subgroup.
+            ulong order = 1;
+            ulong power = k;
+            while (member[power] == 0) {
+                power = fold_real_residue(
+                        n_mulmod2_preinv(power, k, n, n_inverse), n);
+                ++order;
+            }
+            if (order > best_order) {
+                best = k;
+                best_order = order;
+            }
+        }
+        generators.push_back(best);
+        // The new elements h * best^i, i = 1 .. best_order - 1, h in the
+        // old subgroup; the coset for i is the coset for i - 1 times best.
+        const std::size_t old_size = subgroup.size();
+        std::size_t coset_start = 0;
+        for (ulong i = 1; i < best_order; ++i) {
+            const std::size_t next_start = subgroup.size();
+            for (std::size_t j = 0; j < old_size; ++j) {
+                const ulong factor = subgroup[coset_start + j];
+                const ulong element = fold_real_residue(
+                        n_mulmod2_preinv(factor, best, n, n_inverse), n);
+                member[element] = 1;
+                subgroup.push_back(element);
+                if (factor != 1) {
+                    products.push_back(
+                            RealResidueProduct{element, factor, best});
+                }
+            }
+            coset_start = next_start;
+        }
+    }
+}
+
 }  // namespace
 
 bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
@@ -187,6 +271,24 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
         return true;
     }
 
+    // sigma_k for k = 2 .. n/2 coprime to n, in increasing k; slot[k] is
+    // the position of k in next.exponents.
+    std::vector<slong> slot(static_cast<std::size_t>(n / 2 + 1), -1);
+    for (ulong k = 2; 2 * k < n; ++k) {
+        if (n_gcd(k, n) == 1) {
+            slot[k] = static_cast<slong>(next.exponents.size());
+            next.exponents.push_back(k);
+            next.image_matrices.emplace_back(0, 0);
+        }
+    }
+    std::vector<ulong> generators;
+    std::vector<RealResidueProduct> products;
+    real_residue_generators(generators, products, n);
+    std::vector<unsigned char> is_generator(slot.size(), 0);
+    for (ulong g : generators) {
+        is_generator[g] = 1;
+    }
+
     Element generator(*field);
     if (!generator.is_defined() || !generator.gen()) {
         return false;
@@ -213,19 +315,45 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
             continue;
         }
         // psi_n: sigma_k(x) = D_k(x).  set_generator_image checks
-        // psi_n(image) = 0 in K exactly, and image_matrix checks that
-        // sigma_k maps the order into itself with integral coordinates.
+        // psi_n(image) = 0 in K exactly, for every k.  For a generator k,
+        // image_matrix checks that sigma_k maps the order into itself with
+        // integral coordinates.
         FieldHom hom(*field, *field);
+        if (!hom.is_defined() || !hom.set_generator_image(image)) {
+            return false;
+        }
+        if (is_generator[k] == 0) {
+            continue;
+        }
         OrderHom order_hom(next.order, next.order);
         flint::FmpzMat matrix(0, 0);
-        if (!hom.is_defined() || !hom.set_generator_image(image) ||
-            !order_hom.is_defined() ||
+        if (!order_hom.is_defined() ||
             !order_hom.set_field_homomorphism(hom) ||
             !order_hom.image_matrix(matrix)) {
             return false;
         }
-        next.exponents.push_back(k);
-        next.image_matrices.emplace_back(std::move(matrix));
+        next.image_matrices[static_cast<std::size_t>(slot[k])] =
+                std::move(matrix);
+    }
+    // The other images by the group law sigma_a sigma_b = sigma_(ab), with
+    // sigma_k = sigma_(n-k) on psi_n.  Row j of a matrix holds the
+    // coordinates of sigma(b_j), so the matrix of sigma_a sigma_b is
+    // M_b M_a; G is abelian, so this is M_a M_b as well.  The products are
+    // exact and integral, and they preserve the order because the
+    // generators do; each equals the matrix OrderHom::image_matrix gives for
+    // sigma_ab, entry for entry.
+    const slong degree = field->degree();
+    for (const RealResidueProduct& step : products) {
+        flint::FmpzMat matrix(degree, degree);
+        fmpz_mat_mul(matrix.raw(),
+                     next.image_matrices[static_cast<std::size_t>(
+                                                 slot[step.factor])]
+                             .raw(),
+                     next.image_matrices[static_cast<std::size_t>(
+                                                 slot[step.generator])]
+                             .raw());
+        next.image_matrices[static_cast<std::size_t>(slot[step.element])] =
+                std::move(matrix);
     }
 
     next.real_subfield = real_subfield;
