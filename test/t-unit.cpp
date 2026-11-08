@@ -1265,7 +1265,7 @@ int test_roots_of_unity_square_tests_match_is_square() {
         assert(has_sqrt_m3 == (w[f] % 3 == 0));
 
         // The true w; for w = 4 the generator is the root of -1 that
-        // Element::is_square gives, and for w = 6 it is -zeta_3^2 with
+        // Element::is_square gives, and for w = 6 it is -zeta_6^2 with
         // zeta_6 = (1 + sqrt(-3)) / 2 built from its root of -3.
         sflint::Fmpz order;
         silex::Element generator(field);
