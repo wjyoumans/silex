@@ -159,6 +159,24 @@ Added
 Changed
 -------
 
+- The ``grh`` relation search now adds Galois images of relations on fields
+  of degree 9 and up whose automorphisms come from the automorphism finder,
+  when the factor base is complete.  Silex rules, not taken from a source:
+  when none of the 15 order-bound primes has a root, the finder takes the
+  first of the next 8n unramified primes that has one (these primes do not
+  change the bound), and the degree floor 9 and the complete-factor-base
+  condition were chosen from measurements.  On ``q10_c11_deg10`` the
+  callgrind ``Ir`` of the ``grh`` class and unit transaction falls from
+  528,448,426 to 389,603,710 (-26.3%).  Rows without a finder-found
+  automorphism, and rows with automorphisms under the floor or without a
+  complete base, change by +0.001% to +0.018% in the transaction.  Outputs
+  are identical on the 184 compared ``grh`` rows (class groups, labels, unit
+  ranks and regulator values) except that ``q10_c11_deg10`` changes only its
+  relation bookkeeping (relation count, kernel units, random products,
+  skipped dependent relations) and ``regulator_radius``;
+  ``cyclotomic_real_163_deg81`` timed out at 180 s on both builds and is not
+  compared.  ``Ir`` only; no wall-time claim.
+
 - The ``grh`` relation candidates of an order that is not the equation order
   are screened by a coordinate norm prefilter before the exact norm, as
   already done for equation orders.  Outputs are unchanged: the JSON of 44
