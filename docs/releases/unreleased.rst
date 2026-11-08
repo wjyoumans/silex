@@ -428,16 +428,20 @@ Changed
   386).  Fields with ``|D| < 2^17`` keep the form route; the bound is a
   Silex cost parameter, the measured crossover of the two routes.
 
-- The gamma-dependent terms of Zimmert's Satz 2 bound (the digamma,
-  log Gamma and log terms behind the proven generation bound) are memoized
-  per thread, keyed by gamma and precision, instead of being recomputed on
-  every call; the deterministic gamma search bypasses the memo.  The balls
-  are bit for bit those of recomputation, so every bound is unchanged.  On
-  the 66 ``grh`` rows checked (22 of degree 3, 44 of degree 4 and 5;
-  ``silex-class-unit-instance``, ``profile-release``) whole-process Ir drops
-  by 1.25% on degree 3 and 0.90% on degree 4 and 5 (callgrind), with
-  identical outputs.  Most of the remaining cost of the first evaluation is
-  FLINT's one-time Bernoulli number cache.
+- The gamma-dependent terms of two Zimmert bounds are memoized per thread
+  instead of being recomputed on every call: the digamma, log Gamma and log
+  terms of Satz 2 behind the proven generation bound (keyed by gamma and
+  precision; the deterministic gamma search bypasses the memo), and the
+  log Gamma and digamma values of the Satz 3 regulator lower bound (keyed
+  by the rational gamma and the precision).  The balls are bit for bit
+  those of recomputation, so every bound is unchanged, and outputs are
+  identical on the rows measured.  Warm-repeat callgrind ``Ir`` per class
+  and unit transaction (``silex-class-unit-instance --mode grh``,
+  ``profile-release``) on ten rows of degree 3 to 5 falls from 145.2M to
+  137.9M in total (-5.0%): about 0.56M per row from the Satz 2 terms, and
+  another 0.56M to 0.58M on ``pure_x5_minus_3``, ``simplest_cubic_a8``
+  and ``simplest_cubic_a12``, which evaluate Satz 3.  ``Ir`` only; no
+  wall-time claim.
 
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI

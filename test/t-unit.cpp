@@ -10,16 +10,20 @@
 #include "unit/unit_internal.hpp"
 
 #include <flint/arb.h>
+#include <flint/arf.h>
+#include <flint/flint.h>
 #include <flint/fmpq_poly.h>
 #include <flint/fmpz_mod_poly.h>
 #include <flint/fmpz_mod_poly_factor.h>
 #include <flint/fmpz_poly.h>
+#include <flint/mag.h>
 #include <flint/nmod_poly.h>
 #include <flint/nmod_poly_factor.h>
 #include <flint/ulong_extras.h>
 
 #include <cassert>
 #include <initializer_list>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1954,6 +1958,103 @@ int test_lower_regulator_bound_pruning_matches_all_terms() {
     return 0;
 }
 
+// One Zimmert Satz 3 evaluation: signature, w = 2, gamma and precision.
+struct Satz3Query {
+    slong r1;
+    slong r2;
+    slong gamma_numerator;
+    slong gamma_denominator;
+    slong precision;
+};
+
+// Evaluates the queries in order on a new thread and stores the balls.  The
+// log Gamma and digamma values of Satz 3 are memoized per thread, keyed by
+// gamma and precision, so the new thread starts with an empty memo: the
+// first query of each key computes them and later queries of that key read
+// them back, unless the key was replaced in between.
+bool satz3_on_fresh_thread(std::vector<sflint::Arb>& out,
+                           const std::vector<Satz3Query>& queries) {
+    out.clear();
+    out.resize(queries.size());
+    bool ok = true;
+    std::thread worker([&out, &queries, &ok]() {
+        {
+            sflint::Fmpz w;
+            ::fmpz_set_ui(w.raw(), 2);
+            for (std::size_t i = 0; i < queries.size(); ++i) {
+                const Satz3Query& q = queries[i];
+                ok = silex::detail::regulator_lower_bound_zimmert_satz3(
+                             sflint::ArbRef(out[i]), q.r1, q.r2,
+                             sflint::FmpzConstRef(w.raw()),
+                             q.gamma_numerator, q.gamma_denominator,
+                             q.precision) &&
+                     ok;
+            }
+        }
+        // FLINT's caches (Bernoulli numbers, constants) are per thread and
+        // are freed only by flint_cleanup in the thread that filled them.
+        flint_cleanup();
+    });
+    worker.join();
+    return ok;
+}
+
+// Exact equality of two balls: the same midpoint and the same radius.
+bool same_ball(const sflint::Arb& a, const sflint::Arb& b) noexcept {
+    return ::arf_equal(arb_midref(a.raw()), arb_midref(b.raw())) != 0 &&
+           ::mag_equal(arb_radref(a.raw()), arb_radref(b.raw())) != 0;
+}
+
+// The memoized log Gamma and digamma values of Satz 3 give the same balls as
+// evaluating them directly.  Every (signature, gamma, precision) is first
+// evaluated alone on a fresh thread, where the memo is empty, as the
+// reference.  One thread then runs all 15 gammas at three precisions (45
+// keys, more than the memo holds, so entries are replaced round-robin) for
+// (3,0), again for (2,1) (values served from the other signature's
+// entries), and again for (3,0); every ball must equal its reference.  The
+// fresh-thread values must also equal the values on this thread.
+int test_zimmert_satz3_memo_exact() {
+    struct Gamma {
+        slong numerator;
+        slong denominator;
+    };
+    // The gamma list mirrors kZimmertSatz3Gammas in src/unit/unit.cpp.
+    const Gamma gammas[] = {
+            {1, 10}, {3, 20}, {1, 5}, {3, 10}, {2, 5}, {1, 2}, {3, 5}, {4, 5},
+            {1, 1},  {6, 5},  {7, 5}, {8, 5},  {2, 1}, {5, 2}, {3, 1},
+    };
+    const slong precisions[] = {16, 64, 128};
+    const slong signatures[][2] = {{3, 0}, {2, 1}, {3, 0}};
+    std::vector<Satz3Query> queries;
+    for (const auto& signature : signatures) {
+        for (slong precision : precisions) {
+            for (const Gamma& gamma : gammas) {
+                queries.push_back({signature[0], signature[1],
+                                   gamma.numerator, gamma.denominator,
+                                   precision});
+            }
+        }
+    }
+    std::vector<sflint::Arb> sequence;
+    assert(satz3_on_fresh_thread(sequence, queries));
+
+    sflint::Fmpz w;
+    ::fmpz_set_ui(w.raw(), 2);
+    std::vector<sflint::Arb> alone;
+    sflint::Arb here;
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+        const Satz3Query& q = queries[i];
+        assert(satz3_on_fresh_thread(alone, {q}));
+        assert(same_ball(sequence[i], alone[0]));
+        assert(silex::detail::regulator_lower_bound_zimmert_satz3(
+                sflint::ArbRef(here), q.r1, q.r2,
+                sflint::FmpzConstRef(w.raw()), q.gamma_numerator,
+                q.gamma_denominator, q.precision));
+        assert(same_ball(here, alone[0]));
+    }
+    return 0;
+}
+
 // Pohst-Zassenhaus (6.22) against GP 2.17 (\p 60):
 //   H(m) = if(m==1,1, m==2,4/3, m==3,2, m==4,4, m==5,8, m==6,64/3, m==7,64,
 //            m==8,256, (2/Pi)^m*gamma(2+m/2)^2);
@@ -2421,6 +2522,7 @@ int main() {
     test_lower_regulator_bound_terms();
     test_lower_regulator_bound_maximum();
     test_lower_regulator_bound_pruning_matches_all_terms();
+    test_zimmert_satz3_memo_exact();
     test_remak_pohst_term();
     test_t2_minimum_regulator_bound();
     test_field_lower_regulator_bound();

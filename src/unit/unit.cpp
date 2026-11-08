@@ -12,6 +12,10 @@
 #include <silex/flint/fmpz_factor.hpp>
 #include <silex/signature.hpp>
 
+#include <array>
+#include <cstddef>
+#include <utility>
+
 namespace silex {
 namespace {
 
@@ -779,6 +783,117 @@ bool regulator_lower_bound_friedman_corollary(flint::ArbRef out,
     return finish_bound(out, value);
 }
 
+namespace {
+
+// The special-function values of Zimmert 1981, Satz 3 (p. 374) that depend
+// on gamma alone: log Gamma(1+g), log Gamma(3/2+g), psi((1+g)/2) and
+// psi(1+g/2), at g = gamma_numerator / gamma_denominator.  They cost nearly
+// all of the time of one Satz 3 term, and the gamma set and precisions of
+// regulator_lower_bound_from_signature are fixed, so the same values are
+// asked for on every call.
+struct ZimmertSatz3GammaTerms {
+    flint::Arb lgamma_one_plus_g;
+    flint::Arb lgamma_three_halves_plus_g;
+    flint::Arb digamma_half_one_plus_g;
+    flint::Arb digamma_one_plus_half_g;
+};
+
+// g and one_plus_g are the enclosures of g and 1 + g that
+// regulator_lower_bound_zimmert_satz3 computes from gamma_numerator,
+// gamma_denominator and precision; the arguments are built from them with
+// the same operations that function used inline, so the balls are the ones
+// it used to compute.
+void zimmert_satz3_gamma_terms(ZimmertSatz3GammaTerms& out,
+                               const flint::Arb& g,
+                               const flint::Arb& one_plus_g,
+                               slong precision) noexcept {
+    flint::Arb x;
+    arb_lgamma(out.lgamma_one_plus_g.raw(), one_plus_g.raw(), precision);
+
+    arb_set_ui(x.raw(), 3);
+    arb_mul_2exp_si(x.raw(), x.raw(), -1);
+    arb_add(x.raw(), x.raw(), g.raw(), precision);
+    arb_lgamma(out.lgamma_three_halves_plus_g.raw(), x.raw(), precision);
+
+    arb_mul_2exp_si(x.raw(), one_plus_g.raw(), -1);
+    arb_digamma(out.digamma_half_one_plus_g.raw(), x.raw(), precision);
+
+    arb_mul_2exp_si(x.raw(), g.raw(), -1);
+    arb_add_ui(x.raw(), x.raw(), 1, precision);
+    arb_digamma(out.digamma_one_plus_half_g.raw(), x.raw(), precision);
+}
+
+// Memo of zimmert_satz3_gamma_terms.  regulator_lower_bound_from_signature
+// evaluates Satz 3 at the 15 gammas of kZimmertSatz3Gammas, at the coarse
+// precision and then at the working precision for the terms it keeps, each
+// time it is called; a repeated class-group computation calls it again with
+// the same gammas and precisions.
+//
+// Exactness: an entry is keyed by the numerator, denominator and precision.
+// They determine g and one_plus_g, hence the argument balls (midpoint and
+// radius) of the four evaluations, and Arb is deterministic, so a hit gives
+// bit for bit the balls that recomputation would give.  The key is the
+// fraction as given, not reduced.
+//
+// Lifetime and thread safety: as for the Satz 2 memo of
+// factor_base/factor_base.cpp and the Hensel data memos of
+// element/hensel.cpp, the memo is thread_local, so a thread only sees
+// entries it computed itself, no locking is needed, and entries are
+// released when the thread exits.  It holds kZimmertSatz3CacheCapacity
+// entries, enough for the 15 gammas at two precisions, replaced round-robin
+// once full.  The pointer a lookup returns is read only by
+// regulator_lower_bound_zimmert_satz3, which makes FLINT calls only and does
+// not reach the memo again before it is done with the pointer.
+struct ZimmertSatz3CacheEntry {
+    slong gamma_numerator = 0;
+    slong gamma_denominator = 0;
+    slong precision = 0;
+    ZimmertSatz3GammaTerms terms;
+};
+
+constexpr std::size_t kZimmertSatz3CacheCapacity = 32;
+
+struct ZimmertSatz3Cache {
+    std::array<ZimmertSatz3CacheEntry, kZimmertSatz3CacheCapacity> entries;
+    std::size_t size = 0;
+    std::size_t next_replacement = 0;
+};
+
+const ZimmertSatz3GammaTerms& cached_zimmert_satz3_gamma_terms(
+        slong gamma_numerator,
+        slong gamma_denominator,
+        slong precision,
+        const flint::Arb& g,
+        const flint::Arb& one_plus_g) noexcept {
+    thread_local ZimmertSatz3Cache cache;
+    for (std::size_t i = 0; i < cache.size; ++i) {
+        const ZimmertSatz3CacheEntry& entry = cache.entries[i];
+        if (entry.gamma_numerator == gamma_numerator &&
+            entry.gamma_denominator == gamma_denominator &&
+            entry.precision == precision) {
+            return entry.terms;
+        }
+    }
+    ZimmertSatz3GammaTerms terms;
+    zimmert_satz3_gamma_terms(terms, g, one_plus_g, precision);
+    std::size_t slot = cache.size;
+    if (cache.size < kZimmertSatz3CacheCapacity) {
+        ++cache.size;
+    } else {
+        slot = cache.next_replacement;
+        cache.next_replacement =
+                (cache.next_replacement + 1) % kZimmertSatz3CacheCapacity;
+    }
+    ZimmertSatz3CacheEntry& entry = cache.entries[slot];
+    entry.gamma_numerator = gamma_numerator;
+    entry.gamma_denominator = gamma_denominator;
+    entry.precision = precision;
+    entry.terms = std::move(terms);
+    return entry.terms;
+}
+
+}  // namespace
+
 bool regulator_lower_bound_zimmert_satz3(flint::ArbRef out,
                                          slong r1,
                                          slong r2,
@@ -801,7 +916,6 @@ bool regulator_lower_bound_zimmert_satz3(flint::ArbRef out,
     flint::Arb a;
     flint::Arb b;
     flint::Arb x;
-    flint::Arb y;
     flint::Arb log_bound;
     flint::Arb bracket;
 
@@ -818,16 +932,17 @@ bool regulator_lower_bound_zimmert_satz3(flint::ArbRef out,
     arb_mul_2exp_si(x.raw(), x.raw(), -1);
     arb_log(log_bound.raw(), x.raw(), precision);
 
+    // The log Gamma and digamma values, from the per-thread memo.
+    const ZimmertSatz3GammaTerms& terms = cached_zimmert_satz3_gamma_terms(
+            gamma_numerator, gamma_denominator, precision, g, one_plus_g);
+
     // (r1+r2) log Gamma(1+g)
-    arb_lgamma(x.raw(), one_plus_g.raw(), precision);
-    arb_addmul(log_bound.raw(), a.raw(), x.raw(), precision);
+    arb_addmul(log_bound.raw(), a.raw(), terms.lgamma_one_plus_g.raw(),
+               precision);
 
     // r2 log Gamma(3/2+g)
-    arb_set_ui(x.raw(), 3);
-    arb_mul_2exp_si(x.raw(), x.raw(), -1);
-    arb_add(x.raw(), x.raw(), g.raw(), precision);
-    arb_lgamma(y.raw(), x.raw(), precision);
-    arb_addmul(log_bound.raw(), b.raw(), y.raw(), precision);
+    arb_addmul(log_bound.raw(), b.raw(),
+               terms.lgamma_three_halves_plus_g.raw(), precision);
 
     // -(r1+r2) log 2
     arb_const_log2(x.raw(), precision);
@@ -840,15 +955,12 @@ bool regulator_lower_bound_zimmert_satz3(flint::ArbRef out,
     arb_submul(log_bound.raw(), b.raw(), x.raw(), precision);
 
     // (r1+r2) psi((1+g)/2)
-    arb_mul_2exp_si(x.raw(), one_plus_g.raw(), -1);
-    arb_digamma(y.raw(), x.raw(), precision);
-    arb_mul(bracket.raw(), a.raw(), y.raw(), precision);
+    arb_mul(bracket.raw(), a.raw(), terms.digamma_half_one_plus_g.raw(),
+            precision);
 
     // + r2 psi(1+g/2)
-    arb_mul_2exp_si(x.raw(), g.raw(), -1);
-    arb_add_ui(x.raw(), x.raw(), 1, precision);
-    arb_digamma(y.raw(), x.raw(), precision);
-    arb_addmul(bracket.raw(), b.raw(), y.raw(), precision);
+    arb_addmul(bracket.raw(), b.raw(), terms.digamma_one_plus_half_g.raw(),
+               precision);
 
     // + 2/g + 1/(1+g)
     arb_set_ui(x.raw(), 2);
