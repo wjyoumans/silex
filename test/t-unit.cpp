@@ -1230,14 +1230,6 @@ int test_cyclotomic_defining_polynomial_splits() {
     return 0;
 }
 
-// Q(zeta_40) as T = charpoly(Mod(x + 3*x^2 + x^3, polcyclo(40))) in GP 2.17.4
-// (the "40_3" presentation), with w = 40 from nfrootsof1.  The good-prime
-// gcd stays at 120 for more than n + 20 = 36 consecutive good primes, where
-// the stopping rule of reference `guess_roots` alone stops, and 120 cannot be
-// reduced, so this used to fail closed.  phi(120) = 32 does not divide
-// n = 16, so the reset of reference `_torsion_group_order_divisor` keeps the
-// search going until the gcd reaches 40.  -T(3x) is the same field with a
-// non-monic defining polynomial with negative leading coefficient.
 // The search tests -1 and -3 for squares (zeta_4 = sqrt(-1), zeta_3 =
 // (-1 + sqrt(-3)) / 2) first without the pre-lift residue disproof, and calls
 // Element::is_square when that does not decide.  In biquadratic fields of
@@ -1274,7 +1266,7 @@ int test_roots_of_unity_square_tests_match_is_square() {
 
         // The true w; for w = 4 the generator is the root of -1 that
         // Element::is_square gives, and for w = 6 it is -zeta_3^2 with
-        // zeta_3 = (1 + sqrt(-3)) / 2 built from its root of -3.
+        // zeta_6 = (1 + sqrt(-3)) / 2 built from its root of -3.
         sflint::Fmpz order;
         silex::Element generator(field);
         assert(silex::detail::roots_of_unity_for_bound(
@@ -1316,6 +1308,14 @@ int test_roots_of_unity_square_tests_match_is_square() {
     return 0;
 }
 
+// Q(zeta_40) as T = charpoly(Mod(x + 3*x^2 + x^3, polcyclo(40))) in GP 2.17.4
+// (the "40_3" presentation), with w = 40 from nfrootsof1.  The good-prime
+// gcd stays at 120 for more than n + 20 = 36 consecutive good primes, where
+// the stopping rule of reference `guess_roots` alone stops, and 120 cannot be
+// reduced, so this used to fail closed.  phi(120) = 32 does not divide
+// n = 16, so the reset of reference `_torsion_group_order_divisor` keeps the
+// search going until the gcd reaches 40.  -T(3x) is the same field with a
+// non-monic defining polynomial with negative leading coefficient.
 int test_roots_of_unity_phi_reset() {
     const slong zeta40[] = {4669921, -6094020, 817562, 2113680, -400340,
                             -802560, 252122,   524760, 183534,  60,
