@@ -3486,7 +3486,7 @@ int test_grh_rank_stall_refill_growth() {
 // The proven prepass finish-refinement growth (next_finish_refinement_batch,
 // run_relation_production_prepass_route_): from the fourth analytic finish
 // check that fails and leads to a refinement, a random-relation refinement
-// asks for a batch that doubles 2, 4, 8 and stays at 8, repeats its random
+// asks for a batch that doubles 2, 4, 8, 16 and stays at 16, repeats its random
 // sweep until it reaches that batch or a sweep adds nothing, and drops the
 // part of that target it did not reach.
 // x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10; totally real,
@@ -3495,9 +3495,9 @@ int test_grh_rank_stall_refill_growth() {
 // random-relation refinement that asks for 1 or 2 relations, no sweep is
 // repeated, and the computation publishes
 // with 148 relations (142 kernel units).  With the growth one sweep adds 3
-// relations (one per useful pivot), so a batch of 8 takes repeated sweeps;
-// the computation publishes the same class group and regulator with 152
-// relations (146 kernel units).
+// relations (one per useful pivot), so a batch of 8 or 16 takes repeated
+// sweeps; the computation publishes the same class group and regulator with
+// 88 relations (82 kernel units).
 // The relation counts are the published class_group relation_count and
 // relation_kernel_unit_count; they change with any change to the
 // refinement schedule or the relation search.
@@ -3507,8 +3507,8 @@ int test_proven_finish_refinement_growth() {
     const slong t10[] = {1, 10, -6, -10};
     const char* const t10_regulator =
             "18.307001405872469213932667499922795904247568956747 +/- 1e-45";
-    const slong expected_relations[2] = {152, 148};
-    const slong expected_kernel_units[2] = {146, 142};
+    const slong expected_relations[2] = {88, 148};
+    const slong expected_kernel_units[2] = {82, 142};
     FieldSetup setup = setup_from_coefficients(t10, 4);
     sflint::Fmpz factor_base_bound;
     silex::ClassGroupComputeOptions options;

@@ -126,14 +126,19 @@ inline slong stalled_unit_relation_refill_target(slong current,
 // (run_relation_production_prepass_route_, class_group/relation_production.cpp)
 // from which a random-relation refinement asks for a growing batch
 // (next_finish_refinement_batch), and the batch that growth stops at.  The
-// same start and cap as kRelationRefillRankStallStart/Cap.
+// same start as kRelationRefillRankStallStart; the cap is twice
+// kRelationRefillRankStallCap.  Of the caps 8, 12, 16, 24 and 32, 16 took
+// the fewest instructions on simplest quartic t = 10, the only proven
+// benchmark row whose batches pass 8, and fewer than 8 on simplest quartics
+// t = 11, 24 and 46, the other fields of that family with t <= 60 whose
+// batches do.
 inline constexpr slong kFinishRefinementStallStart = 4;
-inline constexpr slong kFinishRefinementStallCap = 8;
+inline constexpr slong kFinishRefinementStallCap = 16;
 
 // The relation batch of the next random-relation refinement once at least
 // kFinishRefinementStallStart analytic finish checks have failed:
 // twice `previous`, the batch of the previous such refinement (1 before
-// the first), up to kFinishRefinementStallCap; so 2, 4, 8, 8, ...  A
+// the first), up to kFinishRefinementStallCap; so 2, 4, 8, 16, 16, ...  A
 // Silex rule, not in the reference, whose relation loop asks for one
 // relation after each failed regulator check (see the class/unit
 // relation-loop notes in docs/reference/algorithms_and_sources.rst); the

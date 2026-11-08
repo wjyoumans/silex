@@ -568,6 +568,25 @@ Changed
   instruction count falls 28.1% (781.8M to 562.2M); ``pure_x12_plus_7``,
   ``cyclotomic_20_phi8``, ``random_d6_h8_s60`` and ``simplest_quartic_t6``
   run the same relation search and change by at most 0.00005%.
+- The grown random-product refinement of the ``proven`` class/unit finish
+  (the two entries above) now stops growing at 16 relations instead of 8
+  (2, 4, 8, 16, then 16 each time).  The cap is Silex's own cutoff; of the
+  caps 8, 12, 16, 24 and 32 it took the fewest instructions on
+  ``simplest_quartic_t10``.  Class groups, statuses, unit rank and regulator
+  are unchanged on all 165 ``proven`` benchmark rows that finish within
+  20 s on both builds.  One row publishes different relation bookkeeping:
+  ``x^4 - 10x^3 - 6x^2 + 10x + 1`` (``simplest_quartic_t10``:
+  ``relation_count`` 152 to 88, ``relation_kernel_unit_count`` 146 to 82,
+  ``relation_sources.search`` 152 to 88), after 13 finish checks instead of
+  24.  Its published unit generators change too, to another basis of the
+  same unit group: the second fundamental unit is now minus the previous
+  third one, and the third is ``-a``, the inverse of the previous second
+  (``a^3 - 10a^2 - 6a + 10 = -1/a``); their compact representations are
+  one factor longer.  Its ``regulator_radius`` changes in the ninth
+  significant digit (``7.1474511478e-47`` to ``7.1474511559e-47``).  Its
+  warm class/unit instruction count falls 66.3% per repeat (451.9M to
+  152.2M); the 23 other ``proven`` rows measured (degrees 2 to 9) run the
+  same relation search and change by at most 0.03%.
 - The ``grh`` class/unit computation also grows its relation refill after
   refill rounds that end without a full-rank unit candidate, including
   rounds that skip unit extraction (unit rank above zero): from the fourth such round on, the next refill

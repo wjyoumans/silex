@@ -1396,7 +1396,7 @@ for that relation.  Silex asks the relation scheduler for the relations
 its rank and unit deficits need, and takes the small-norm branch under the
 same conditions.  From the fourth failed check that leads to a refinement
 on, a random-relation refinement instead asks for a batch on top of the
-stored relations, 2, 4, 8 and then 8 each time, at most ``max_relations``
+stored relations, 2, 4, 8, 16 and then 16 each time, at most ``max_relations``
 in all, or for the scheduler's count when that is larger.  One random
 sweep adds at most one relation per useful pivot, which can be fewer than
 the batch, so such a refinement repeats its sweep, with ``need`` recomputed
@@ -1420,10 +1420,16 @@ proofs.  On the ``proven`` release corpus rows of degree 3 to 20 that
 were measured, it changes the published relation counts of two rows, with
 the same class groups and regulators: ``x^4 - 10x^3 - 6x^2 + 10x + 1``,
 whose finish fails about 70 checks with the reference requests, publishes
-from 152 relations instead of 148 (after 24 finish checks; 142 relations
-after 46 checks before the sweeps were repeated, when one sweep of its 3
-useful pivots fell short of each batch of 8), and ``x^12 + 7`` from 65
-instead of 93.
+from 88 relations instead of 148 (after 13 finish checks; 152 relations
+after 24 checks while the batch stopped at 8, and 142 relations after 46
+checks before the sweeps were repeated, when one sweep of its 3 useful
+pivots fell short of each batch of 8), and ``x^12 + 7`` from 65 instead of
+93.  The cap of 16 is the cheapest of the caps 8, 12, 16, 24 and 32 on
+``x^4 - 10x^3 - 6x^2 + 10x + 1`` (instruction counts), the only one of
+those rows whose batches pass 8, and costs less than 8 on the simplest
+quartics ``x^4 - t x^3 - 6x^2 + t x + 1`` with ``t = 11, 24, 46``, the
+other ``t <= 60`` whose batches pass 8.  The cost does not fall steadily
+with the cap: on ``t = 10``, 12 and 24 save far less than 16 and 32.
 Before the sweeps were repeated, starts
 from the first to the fourth check gave the same result there, and
 starting at the eighth less of the saving; this has not been measured again.  Growing the small-norm requests as well, starting at the first
