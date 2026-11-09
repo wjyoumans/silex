@@ -183,7 +183,7 @@ Changed
   already did for degree 4, instead of building arbitrary-precision residue
   objects.  Outputs are unchanged.  Measured as warm callgrind instructions
   per transaction on the degree 5 to 8 class-unit rows against the previous
-  commit: ``grh`` rows (46) 1573.2M to 1511.7M (-3.9%), ``proven`` rows (45)
+  43cc201e, before later changes to main: ``grh`` rows (46) 1573.2M to 1511.7M (-3.9%), ``proven`` rows (45)
   4519.9M to 4197.6M (-7.1%), with identical results on every row.  The
   degree-4 rows are 0.01% higher in instructions (+1k per repeat), which is
   code layout and inlining noise in the shared residue-degree function and
