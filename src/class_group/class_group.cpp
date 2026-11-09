@@ -7383,50 +7383,30 @@ bool ClassGroupCertificationAccess::publish_degree_one_pair(
         return false;
     }
 
-    // The class group of Z: the prime factor base up to the requested
-    // bound, built and recorded as on the exact route (build_factor_base,
-    // with the degree-one generation requirement 1), and on it the
-    // principal relations (p) = p, one per prime of the base, so the
-    // presentation is the identity matrix and the group is trivial.
-    flint::Fmpz one;
-    flint::fmpz_one(flint::FmpzRef(one));
+    // FactorBase::build refuses a bound below 2.
+    if (flint::fmpz_cmp_ui(factor_base_bound, 2) < 0 ||
+        order.parent() == nullptr) {
+        return false;
+    }
+
+    // The class group of Z, built directly in the state the exact route's
+    // build_factor_base, append_relation_with_outcome_ and
+    // publish_presentation leave: the prime factor base up to the requested
+    // bound, recorded as build_factor_base records it (with the degree-one
+    // generation requirement 1), and on it the principal relations
+    // (p) = p, one per prime of the base, so the presentation is the
+    // identity matrix and the group is trivial.
     ClassGroupContext candidate;
     if (!candidate.define(order)) {
         return false;
     }
     candidate.set_diagnostics(diagnostics);
-    if (!candidate.build_factor_base(factor_base_bound) ||
-        candidate.factor_base_generation_status_ != ProofState::verified ||
-        !candidate.check_factor_base_generation_bound(
-                flint::FmpzConstRef(one)) ||
-        order.parent() == nullptr) {
+
+    if (!candidate.build_degree_one_presentation_(factor_base_bound)) {
         return false;
     }
-    const slong base_length = candidate.base_.length();
-    // One relation object, defined on the base once (defining copies the
-    // base) and set to each generator in turn, as the relation search's
-    // scratch relation is.
-    Element prime_generator(*order.parent());
-    Relation relation(candidate.base_);
-    flint::Fmpz p;
-    for (slong i = 0; i < base_length; ++i) {
-        const PrimeIdeal* prime = candidate.base_.prime_at(i);
-        ClassGroupContext::RelationAppendOutcome outcome =
-                ClassGroupContext::RelationAppendOutcome::none;
-        if (prime == nullptr || !relation.is_defined() ||
-            !prime->norm(flint::FmpzRef(p)) ||
-            !prime_generator.set_fmpz(flint::FmpzConstRef(p)) ||
-            !relation.set_generator(prime_generator, diagnostics) ||
-            !candidate.append_relation_with_outcome_(
-                    outcome, relation, ClassGroupRelationSource::Supplied) ||
-            outcome != ClassGroupContext::RelationAppendOutcome::rank) {
-            return false;
-        }
-    }
     flint::Fmpz class_order;
-    if (candidate.relation_rank() != base_length ||
-        !candidate.publish_presentation() ||
-        !candidate.order(flint::FmpzRef(class_order)) ||
+    if (!candidate.order(flint::FmpzRef(class_order)) ||
         !flint::fmpz_is_one(flint::FmpzConstRef(class_order))) {
         return false;
     }
@@ -7438,8 +7418,19 @@ bool ClassGroupCertificationAccess::publish_degree_one_pair(
 
     // The unit group of Z: {1, -1}, free rank 0, regulator 1.
     OrderUnitGroup candidate_units;
-    if (!candidate_units.define(order) ||
-        !candidate_units.torsion_generator_.set_si(-1)) {
+    // The torsion generator -1, set as OrderElement::set_si(-1) sets it; on
+    // an identity order basis its coordinate row is [-1] itself.
+    if (!candidate_units.define(order)) {
+        return false;
+    }
+    if (detail::OrderAccess::basis_is_identity(order)) {
+        flint::FmpzMat minus_one(1, 1);
+        fmpz_set_si(fmpz_mat_entry(minus_one.raw(), 0, 0), -1);
+        if (!candidate_units.torsion_generator_.set_coordinates(
+                    flint::FmpzMatConstRef(minus_one))) {
+            return false;
+        }
+    } else if (!candidate_units.torsion_generator_.set_si(-1)) {
         return false;
     }
     candidate_units.set_diagnostics(diagnostics);
@@ -12746,6 +12737,112 @@ bool ClassGroupContext::build_factor_base(
     }
     swap(candidate);
     return true;
+}
+
+bool ClassGroupContext::build_degree_one_presentation_(
+        flint::FmpzConstRef bound) noexcept {
+    if (!is_defined() || has_base_ || base_.length() != 0 ||
+        parent_.degree() != 1 || parent_.parent() == nullptr ||
+        flint::fmpz_cmp_ui(bound, 2) < 0) {
+        return false;
+    }
+
+    // The base FactorBase::build builds: for each rational prime p up to
+    // the bound, the one prime (p) above it, as decompose_prime builds it
+    // (PrimeIdealAccess::set_degree_one_order_prime), each block complete.
+    FactorBase& base = base_;
+    flint::Fmpz p;
+    flint::fmpz_set_ui(flint::FmpzRef(p), 2);
+    while (flint::fmpz_cmp(flint::FmpzConstRef(p), bound) <= 0) {
+        PrimeIdeal prime;
+        if (!detail::PrimeIdealAccess::set_degree_one_order_prime(
+                    prime, parent_, flint::FmpzConstRef(p)) ||
+            !base.append_prime(std::move(prime))) {
+            return false;
+        }
+        fmpz_nextprime(p.raw(), p.raw(), 1);
+    }
+    base.complete_rational_prime_blocks_ = true;
+
+    // The rest of build_factor_base on that base.
+    const slong base_length = base.length();
+    relations_ = RelationMatrix(base_);
+    if (!relations_.is_defined() ||
+        !reset_relation_modules(row_module_, relation_module_, base_length,
+                                diagnostics_, nullptr)) {
+        return false;
+    }
+    has_base_ = true;
+    flint::Fmpz one;
+    flint::fmpz_one(flint::FmpzRef(one));
+    if (!record_factor_base_generation_(bound) ||
+        factor_base_generation_status_ != ProofState::verified ||
+        !check_factor_base_generation_bound(flint::FmpzConstRef(one))) {
+        return false;
+    }
+
+    // The relation (p) = p of the i-th prime has exponent row e_i.  Each
+    // row is appended as append_relation_with_outcome_ appends a row that
+    // raises the rank (source Supplied, the native dependent policy, no
+    // presentation yet, so the exact decision): the row module takes the
+    // row in a copy that replaces it, the relation module retains it as a
+    // basis row, and the relation matrix stores the row and the generator.
+    flint::FmpzMat row(1, base_length);
+    for (slong i = 0; i < base_length; ++i) {
+        const PrimeIdeal* prime = base.prime_at(i);
+        if (prime == nullptr || !prime->rational_prime(flint::FmpzRef(p))) {
+            return false;
+        }
+        if (i > 0) {
+            fmpz_zero(fmpz_mat_entry(row.raw(), 0, i - 1));
+        }
+        fmpz_one(fmpz_mat_entry(row.raw(), 0, i));
+
+        detail::ClassRelationModuleAddResult add_result;
+        if (!relation_module_.classify_fmpz_mat_row(
+                    add_result, flint::FmpzMatConstRef(row), 0, false) ||
+            add_result.duplicate || !add_result.modular_independent) {
+            return false;
+        }
+        RowModuleAddResult exact_add_result;
+        fmpz_smat::HnfContext exact_module_candidate;
+        exact_module_candidate.set_diagnostics(diagnostics_);
+        if (!exact_module_candidate.set(row_module_) ||
+            !row_module_add_with_result(exact_add_result,
+                                        exact_module_candidate,
+                                        flint::FmpzMatConstRef(row),
+                                        diagnostics_) ||
+            !exact_add_result.rank_increased) {
+            return false;
+        }
+        detail::ClassRelationModuleAddUndo module_undo;
+        if (!relation_module_.add_fmpz_mat_row(
+                    module_undo, add_result, flint::FmpzMatConstRef(row), 0,
+                    i, false) ||
+            !add_result.retained || add_result.duplicate) {
+            return false;
+        }
+        Element generator(*parent_.parent());
+        if (!generator.set_fmpz(flint::FmpzConstRef(p)) ||
+            !relations_.rows_.append_fmpz_mat_row(
+                    flint::FmpzMatConstRef(row), 0)) {
+            return false;
+        }
+        relations_.generators_.emplace_back(std::move(generator));
+        relation_sources_.push_back(ClassGroupRelationSource::Supplied);
+        relation_basis_flags_.push_back(add_result.modular_independent ? 1
+                                                                       : 0);
+        relation_module_.restore_checkpoint_context(row_module_);
+        row_module_.swap(exact_module_candidate);
+        row_module_.set_diagnostics(diagnostics_);
+        relation_rank_ = row_module_.rank();
+        row_module_synced_ = true;
+    }
+    quotient_.clear();
+    private_storage_->invalidate_reduced_relation_kernel();
+    reset_certification_metadata_();
+
+    return relation_rank() == base_length && publish_presentation();
 }
 
 bool ClassGroupContext::build_relation_factor_base_(

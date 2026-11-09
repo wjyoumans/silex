@@ -274,6 +274,20 @@ public:
             flint::FmpzConstRef p,
             flint::FmpzConstRef root) noexcept;
 
+    // Builds into `out` the prime (p) of a degree-one order with the data
+    // decompose_prime(.., order, p, 0) records for it on its degree_one
+    // route: e = f = 1, residue polynomial x, and the principal ideal pO
+    // with generator p.  Refuses (leaving `out` unchanged) every order and
+    // p that decompose_prime refuses or does not route to degree_one.  The
+    // ideal's HNF is the determinant-modular HNF of the known norm |N(p)| =
+    // p (detail::set_principal_ideal_known_norm), equal to the full HNF
+    // decompose_prime stores; with an identity order basis the generator
+    // is set from its coordinate row [p], the coordinates set_element
+    // computes.
+    static bool set_degree_one_order_prime(PrimeIdeal& out,
+                                           const Order& order,
+                                           flint::FmpzConstRef p) noexcept;
+
     // Builds into `out` (defined over `order`) the prime ideal
     // (p, g(theta)) of the irreducible factor `factor` of the defining
     // polynomial modulo p with multiplicity `ramification_index`, as

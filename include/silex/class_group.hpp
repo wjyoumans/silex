@@ -610,6 +610,12 @@ private:
             const detail::ClassGroupRelationOptions& options,
             bool initial) noexcept;
     bool build_relation_factor_base_(flint::FmpzConstRef bound) noexcept;
+    // On a context just defined on a maximal order of degree one, builds the
+    // prime base up to `bound` (at least 2), its principal relations
+    // (p) = p and the presentation, in the state build_factor_base, those
+    // appends and publish_presentation leave (see the definition).  Used by
+    // the degree-one class/unit shortcut.
+    bool build_degree_one_presentation_(flint::FmpzConstRef bound) noexcept;
     bool build_search_factor_base_(
             flint::FmpzConstRef bound,
             bool incomplete = false,

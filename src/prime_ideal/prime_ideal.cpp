@@ -5560,6 +5560,54 @@ DecomposePrimeRoute PrimeIdealAccess::decompose_prime_route_for_max_degree(
             });
 }
 
+bool PrimeIdealAccess::set_degree_one_order_prime(
+        PrimeIdeal& out,
+        const Order& order,
+        flint::FmpzConstRef p) noexcept {
+    // decompose_prime's refusals and its degree_one route test.
+    if (decompose_prime_route(order, p) != DecomposePrimeRoute::degree_one) {
+        return false;
+    }
+
+    // The generator p of pO, as order_element_set_fmpz sets it there.  On
+    // an identity order basis the coordinate row of p is [p] itself.
+    OrderElement generator(order);
+    if (!generator.is_defined()) {
+        return false;
+    }
+    if (OrderAccess::basis_is_identity(order)) {
+        flint::FmpzMat coordinates(1, 1);
+        fmpz_set(fmpz_mat_entry(coordinates.raw(), 0, 0), p.raw());
+        if (!generator.set_coordinates(
+                    flint::FmpzMatConstRef(coordinates))) {
+            return false;
+        }
+    } else if (!order_element_set_fmpz(generator, order, p)) {
+        return false;
+    }
+
+    // pO, with the norm N(p) = p of the degree-one generator.
+    flint::Fmpq norm;
+    fmpq_set_fmpz(norm.raw(), p.raw());
+    Ideal ideal(order);
+    if (!ideal.is_defined() ||
+        !set_principal_ideal_known_norm(ideal, generator,
+                                        flint::FmpqConstRef(norm))) {
+        return false;
+    }
+
+    flint::FmpzPoly residue_polynomial;
+    fmpz_poly_set_coeff_si(residue_polynomial.raw(), 1, 1);
+    PrimeIdeal prime(order);
+    if (!prime.is_defined()) {
+        return false;
+    }
+    prime.store_data(p, 1, 1, ideal, nullptr,
+                     flint::FmpzPolyConstRef(residue_polynomial), true, false);
+    out.swap(prime);
+    return true;
+}
+
 namespace {
 
 // Whether decompose_prime_containing(.., element, p) takes its
