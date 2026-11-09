@@ -302,9 +302,16 @@ bool select_policy(
     Signature signature_value;
     flint::Fmpz discriminant;
     if (!signature(signature_value, *order.parent()) ||
-        signature_value.degree() != order.degree() ||
-        !order.discriminant(flint::FmpzRef(discriminant)) ||
-        flint::fmpz_is_zero(flint::FmpzConstRef(discriminant))) {
+        signature_value.degree() != order.degree()) {
+        return false;
+    }
+    if (order.degree() == 1 && order.is_equation_order()) {
+        // The basis of a degree-one equation order is {1}, so its trace
+        // matrix is [Tr(1)] = [1] and Order::discriminant returns 1; set it
+        // without building that matrix.
+        flint::fmpz_one(flint::FmpzRef(discriminant));
+    } else if (!order.discriminant(flint::FmpzRef(discriminant)) ||
+               flint::fmpz_is_zero(flint::FmpzConstRef(discriminant))) {
         return false;
     }
 

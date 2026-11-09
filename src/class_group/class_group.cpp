@@ -12785,8 +12785,17 @@ bool ClassGroupContext::build_degree_one_presentation_(
     // row is appended as append_relation_with_outcome_ appends a row that
     // raises the rank (source Supplied, the native dependent policy, no
     // presentation yet, so the exact decision): the row module takes the
-    // row in a copy that replaces it, the relation module retains it as a
-    // basis row, and the relation matrix stores the row and the generator.
+    // row, the relation module retains it as a basis row, and the relation
+    // matrix stores the row and the generator.  That route adds the row to
+    // a copy of the row module (HnfContext::set copies every member) and
+    // swaps the copy in after handing back a checkpoint the relation module
+    // lent it; no checkpoint is lent between the reset above and
+    // publish_presentation, so the row is added to the module itself.  The
+    // route classifies the row in the relation module before adding it;
+    // the add records the same classification.
+    if (relation_module_.checkpoint_lent()) {
+        return false;
+    }
     flint::FmpzMat row(1, base_length);
     for (slong i = 0; i < base_length; ++i) {
         const PrimeIdeal* prime = base.prime_at(i);
@@ -12798,28 +12807,20 @@ bool ClassGroupContext::build_degree_one_presentation_(
         }
         fmpz_one(fmpz_mat_entry(row.raw(), 0, i));
 
-        detail::ClassRelationModuleAddResult add_result;
-        if (!relation_module_.classify_fmpz_mat_row(
-                    add_result, flint::FmpzMatConstRef(row), 0, false) ||
-            add_result.duplicate || !add_result.modular_independent) {
-            return false;
-        }
         RowModuleAddResult exact_add_result;
-        fmpz_smat::HnfContext exact_module_candidate;
-        exact_module_candidate.set_diagnostics(diagnostics_);
-        if (!exact_module_candidate.set(row_module_) ||
-            !row_module_add_with_result(exact_add_result,
-                                        exact_module_candidate,
+        if (!row_module_add_with_result(exact_add_result, row_module_,
                                         flint::FmpzMatConstRef(row),
                                         diagnostics_) ||
             !exact_add_result.rank_increased) {
             return false;
         }
+        detail::ClassRelationModuleAddResult add_result;
         detail::ClassRelationModuleAddUndo module_undo;
         if (!relation_module_.add_fmpz_mat_row(
                     module_undo, add_result, flint::FmpzMatConstRef(row), 0,
                     i, false) ||
-            !add_result.retained || add_result.duplicate) {
+            !add_result.retained || add_result.duplicate ||
+            !add_result.modular_independent) {
             return false;
         }
         Element generator(*parent_.parent());
@@ -12830,10 +12831,7 @@ bool ClassGroupContext::build_degree_one_presentation_(
         }
         relations_.generators_.emplace_back(std::move(generator));
         relation_sources_.push_back(ClassGroupRelationSource::Supplied);
-        relation_basis_flags_.push_back(add_result.modular_independent ? 1
-                                                                       : 0);
-        relation_module_.restore_checkpoint_context(row_module_);
-        row_module_.swap(exact_module_candidate);
+        relation_basis_flags_.push_back(1);
         row_module_.set_diagnostics(diagnostics_);
         relation_rank_ = row_module_.rank();
         row_module_synced_ = true;

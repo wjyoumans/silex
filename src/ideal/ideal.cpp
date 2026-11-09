@@ -1380,6 +1380,34 @@ bool IdealAccess::set_principal(Ideal& ideal, const OrderElement& generator,
     return true;
 }
 
+bool IdealAccess::set_degree_one_principal(Ideal& ideal,
+                                           flint::FmpzConstRef p) noexcept {
+    if (!ideal.is_defined() || ideal.parent_.degree() != 1 ||
+        !OrderAccess::basis_is_identity(ideal.parent_) ||
+        fmpz_sgn(p.raw()) <= 0) {
+        return false;
+    }
+
+    // With the basis {1}, the generator p has coordinate row [p] and its
+    // multiplication matrix, the rows set_principal reduces, is [[p]]: for
+    // p > 0 already the HNF fmpz_mat_hnf and fmpz_mat_hnf_modular return
+    // and set_principal stores.
+    flint::FmpzMat hnf(1, 1);
+    fmpz_set(fmpz_mat_entry(hnf.raw(), 0, 0), p.raw());
+    flint::FmpzMat coordinates(1, 1);
+    fmpz_set(fmpz_mat_entry(coordinates.raw(), 0, 0), p.raw());
+    Ideal candidate(ideal.parent_);
+    if (!candidate.set_hnf_direct(flint::FmpzMatConstRef(hnf)) ||
+        !candidate.principal_generator_.define(ideal.parent_) ||
+        !candidate.principal_generator_.set_coordinates(
+                flint::FmpzMatConstRef(coordinates))) {
+        return false;
+    }
+    candidate.has_principal_generator_ = true;
+    ideal.swap(candidate);
+    return true;
+}
+
 bool IdealAccess::set_known_ideal_hnf(Ideal& ideal,
                                       flint::FmpzMatConstRef hnf) noexcept {
     // As Ideal::set_hnf, minus the release-build hnf_is_ideal test: the caller

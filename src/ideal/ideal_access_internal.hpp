@@ -42,6 +42,14 @@ public:
     // ideal.cpp.
     static bool set_principal(Ideal& ideal, const OrderElement& generator,
                               const fmpq* norm) noexcept;
+    // Sets `ideal`, defined over a degree-one order whose basis is the
+    // identity {1}, to the principal ideal pO of the positive integer `p`, in
+    // the state set_principal leaves for the generator p (coordinate row
+    // [p]): HNF [[p]], principal generator p, no stored norm.  Fails, leaving
+    // `ideal` unchanged, on any other order or a nonpositive `p`.  See the
+    // definition in ideal.cpp.
+    static bool set_degree_one_principal(Ideal& ideal,
+                                         flint::FmpzConstRef p) noexcept;
 
     // Implementations of detail::set_known_two_generator_ideal and
     // detail::set_integral_ideal_known_hnf, defined in ideal.cpp.
