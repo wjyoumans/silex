@@ -181,6 +181,22 @@ Changed
   ``x^2 - 31333`` control is unchanged.  A direct call on a quadratic
   candidate that is unsaturated now scans up to 2048 before it fails.
   ``Ir`` only; no wall-time claim.
+- The relation-completion prepass of a ``proven`` class/unit computation on
+  a Galois field of degree 4 switches, after four failed analytic finish
+  checks, to the Galois-orbit search of PARI's ``Buchall_param``: its
+  ``small_norm`` and random ideal lists keep one prime per Galois orbit
+  (``trim_list``), every stored relation brings its Galois images
+  (``add_rel``), a ``small_norm`` candidate is divided by its rational
+  content before it is factored (``Fincke_Pohst_ideal``), and the
+  ``small_norm`` schedule starts again.  The field automorphisms are found
+  only then.  Class group, invariants, unit rank, regulator, certification
+  and generation labels are unchanged on the 179 proven corpus rows; only
+  ``simplest_quartic_t10`` and ``simplest_quartic_t6`` reach the switch, and
+  they publish other relation sets (``t10``: 26 relations instead of 88).
+  Warm callgrind ``Ir`` per transaction: ``simplest_quartic_t10`` -71.7%,
+  ``simplest_quartic_t6`` -2.7%; the other 13 degree-4 Galois rows and the
+  simplest cubics ``a1``, ``a4``, ``a10``, ``a12`` move by at most 0.1%.  No
+  wall-time claim.
 
 - ``ResidueFieldElement::quotient_log_mod_prime`` with ``ell = 2`` on a
   degree-one residue field returns the Legendre symbol of the residue (0 for

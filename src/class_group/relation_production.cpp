@@ -59,6 +59,50 @@ bool standalone_candidate_policy(
     return true;
 }
 
+// Switches the relation-completion prepass of a proven degree-4 Galois
+// order to the Galois-orbit search (see
+// ClassGroupContext::run_relation_production_prepass_route_): finds the
+// automorphisms of `order` into `images` on first use, sets the orbit labels
+// of `schedule` from them and hands them to the relation search's
+// Galois-image step.  An order whose automorphisms are not all found, or
+// whose orbit labels cannot be built, keeps the plain prepass (the labels
+// stay empty and no images are set); that is not a failure.  Fails only
+// when the relation search cannot take the images.
+bool activate_proven_galois_images(ClassGroupContext& context,
+                                   detail::SubfactorBaseSchedule& schedule,
+                                   const FactorBase& base,
+                                   const Order& order,
+                                   detail::CyclotomicGaloisImages& images,
+                                   const DiagnosticsContext* diagnostics)
+        noexcept {
+    if (!images.initialized &&
+        !detail::prepare_field_automorphism_images(images, order)) {
+        images.clear();
+        images.initialized = true;
+    }
+    if (!images.available ||
+        static_cast<slong>(images.image_matrices.size()) !=
+                order.degree() - 1) {
+        return true;
+    }
+    if (!detail::relation_search::build_factor_base_galois_orbit_labels(
+                schedule, base, images)) {
+        schedule.galois_orbit_labels.clear();
+        return true;
+    }
+    if (schedule.galois_orbit_labels.empty()) {
+        return true;
+    }
+    if (!detail::ClassGroupRelationSearchAccess::
+                set_small_field_galois_images(context, &images)) {
+        schedule.galois_orbit_labels.clear();
+        return false;
+    }
+    SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::class_group,
+                        "class_group.proven_galois_crossover");
+    return true;
+}
+
 }  // namespace
 
 namespace detail::relation_search {
@@ -103,14 +147,16 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
     if (private_storage_ == nullptr) {
         return false;
     }
-    // The automorphisms of a proven degree-4 Galois order
+    // The automorphism storage of a proven degree-4 Galois order
     // (ClassUnitTransactionContext::proven_prepass_galois_images, set by
-    // compute_class_unit_transaction).  Reference buch2.c 2.17.3 on a field
-    // with automorphisms: Buchall_param trims the ideal lists of small_norm
-    // and rnd_rel to one prime per Galois orbit (trim_list, lines 3640-3653;
-    // the orbits from FB_aut_perm, lines 197-247), and add_rel (lines
-    // 2380-2410) adds the images of every relation it stores.  Only the
-    // relation set changes; nothing that certifies the result does.
+    // compute_class_unit_transaction), used only after the finish loop
+    // below has stalled (kProvenGaloisImageStallStart).  Reference buch2.c
+    // 2.17.3 on a field with automorphisms: Buchall_param trims the ideal
+    // lists of small_norm and rnd_rel to one prime per Galois orbit
+    // (trim_list, lines 3640-3653; the orbits from FB_aut_perm, lines
+    // 197-247), and add_rel (lines 2380-2410) adds the images of every
+    // relation it stores.  Only the relation set changes; nothing that
+    // certifies the result does.
     struct ProvenGaloisImageGuard {
         ClassGroupContext& context;
         ~ProvenGaloisImageGuard() noexcept {
@@ -124,12 +170,6 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                     detail::ClassUnitTransactionAccess::proven_run(*this)
             ? class_unit_transaction_context_->proven_prepass_galois_images
             : nullptr;
-    if (proven_galois_images != nullptr &&
-        !detail::ClassGroupRelationSearchAccess::
-                set_small_field_galois_images(*this,
-                                              proven_galois_images)) {
-        return false;
-    }
     // A factor-base restart (rebuild_relation_factor_base_and_replay)
     // swaps in the rebuilt context's private storage, so the storage and
     // the finish workspace are read again after every restart.
@@ -179,11 +219,7 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         "class_group.contract_prepass_subfactor_base");
                 prepass_ready = build_initial_subfactor_base(
                         subfactor_base_schedule, *base,
-                        flint::FmpzConstRef(active_factor_base_bound)) &&
-                        (proven_galois_images == nullptr ||
-                         build_factor_base_galois_orbit_labels(
-                                 subfactor_base_schedule, *base,
-                                 *proven_galois_images));
+                        flint::FmpzConstRef(active_factor_base_bound));
             }
             // The admission cache has its own scope inside.
             prepass_ready =
@@ -227,13 +263,6 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         break;
                     }
                     execution_storage = private_storage_.get();
-                    if (proven_galois_images != nullptr &&
-                        !detail::ClassGroupRelationSearchAccess::
-                                set_small_field_galois_images(
-                                        *this, proven_galois_images)) {
-                        prepass_ready = false;
-                        break;
-                    }
                     finish_workspace =
                             native_hnf_finish
                                     ? &execution_storage->hnf_finish_workspace
@@ -251,11 +280,7 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                             build_initial_subfactor_base(
                                     subfactor_base_schedule, *base,
                                     flint::FmpzConstRef(
-                                            active_factor_base_bound)) &&
-                            (proven_galois_images == nullptr ||
-                             build_factor_base_galois_orbit_labels(
-                                     subfactor_base_schedule, *base,
-                                     *proven_galois_images));
+                                            active_factor_base_bound));
                 }
             }
             if (prepass_ready) {
@@ -572,6 +597,40 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                                     *this, options, route_state.completion);
                     if (finish_stall_checks < WORD_MAX) {
                         ++finish_stall_checks;
+                    }
+                    // Crossover to the Galois-orbit prepass: from the
+                    // kProvenGaloisImageStallStart-th failed check on, a
+                    // proven degree-4 Galois order searches one prime per
+                    // Galois orbit and adds the Galois images of the
+                    // relations it stores (see proven_galois_images above).
+                    // An order whose automorphisms are not all found keeps
+                    // the plain prepass.
+                    if (proven_galois_images != nullptr &&
+                        subfactor_base_schedule.galois_orbit_labels.empty() &&
+                        finish_stall_checks >=
+                                detail::kProvenGaloisImageStallStart &&
+                        !detail::ComputeTestSeams::
+                                proven_galois_crossover_disabled()) {
+                        prepass_ok = activate_proven_galois_images(
+                                *this, subfactor_base_schedule, *base, order,
+                                *proven_galois_images, active_diagnostics);
+                        if (!prepass_ok) {
+                            break;
+                        }
+                        // The switched prepass searches as the
+                        // reference's Galois-orbit prepass does from its
+                        // start: the small_norm schedule (done_small,
+                        // small_fail; Buchall_param lines 3922-3936)
+                        // starts again over the trimmed ideal list, so
+                        // that each orbit representative is searched with
+                        // the Galois images and the content removal of
+                        // relation_search.cpp.  The relations found so far
+                        // are kept.
+                        if (!subfactor_base_schedule.galois_orbit_labels
+                                     .empty()) {
+                            route_state.done_small = 0;
+                            route_state.small_fail = 0;
+                        }
                     }
                     // From the detail::kFinishRefinementStallStart-th failed
                     // check on, a random-relation refinement asks for a

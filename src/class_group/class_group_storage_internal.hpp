@@ -63,13 +63,22 @@ inline constexpr slong kCappedGaloisImageMaxDegree = 20;
 // (ClassGroupRelationSearchAccess::small_field_galois_images), the same
 // floor as the Phi_n and psi_n route (prepare_cyclotomic_galois_images).
 inline constexpr slong kSmallFieldGaloisImageMinDegree = 4;
-// Field degree on which a proven class/unit transaction of a Galois field
-// hands its automorphisms to the relation-completion prepass, which then
-// searches one prime per Galois orbit and adds the Galois images of its
-// relations (reference buch2.c 2.17.3, trim_list lines 3640-3653 and
-// add_rel lines 2380-2410).  Degree 4 only: on the cyclic cubics measured
-// the automorphism preparation cost more than the images saved.
+// Field degree on which the relation-completion prepass of a proven
+// class/unit transaction may switch to searching one prime per Galois orbit
+// and adding the Galois images of its relations (reference buch2.c 2.17.3,
+// trim_list lines 3640-3653 and add_rel lines 2380-2410).  Degree 4 only:
+// on the cyclic cubics measured the automorphism preparation cost more than
+// the images saved.
 inline constexpr slong kProvenGaloisImageDegree = 4;
+// Failed analytic finish checks of that prepass after which it switches
+// (ClassGroupContext::run_relation_production_prepass_route_), the same
+// count as kFinishRefinementStallStart.  A Silex crossover, not a reference
+// rule: the reference trims and adds images from the start, which on most
+// degree-4 Galois rows measured cost more (the automorphisms, the orbit
+// labels and the image relations) than it saved; switching after 3 failed
+// checks slowed a row whose plain prepass stalls through 7, while after 4
+// it saved most of the relation search of a row that stalls through 12.
+inline constexpr slong kProvenGaloisImageStallStart = 4;
 inline constexpr slong kCappedRealCyclotomicGaloisImageMaxDegree = 18;
 inline constexpr ulong kCappedGaloisImageMinFactorBaseBound = 300;
 

@@ -3500,10 +3500,31 @@ int test_grh_rank_stall_refill_growth() {
 // 88 relations (82 kernel units).
 // The relation counts are the published class_group relation_count and
 // relation_kernel_unit_count; they change with any change to the
-// refinement schedule or the relation search.
+// refinement schedule or the relation search.  The field is Galois of
+// degree 4, so its prepass would switch to the Galois-orbit search at the
+// fourth failed check (kProvenGaloisImageStallStart, see
+// test_proven_galois_crossover); the test keeps the plain prepass
+// (TestHookAccess::set_proven_galois_crossover_disabled), whose long finish
+// stall it is written against.  No other proven row of the measured corpus
+// repeats a grown sweep.
+struct ProvenGaloisCrossoverOff {
+    ProvenGaloisCrossoverOff() noexcept {
+        silex::detail::TestHookAccess::set_proven_galois_crossover_disabled(
+                true);
+    }
+    ~ProvenGaloisCrossoverOff() noexcept {
+        silex::detail::TestHookAccess::set_proven_galois_crossover_disabled(
+                false);
+    }
+    ProvenGaloisCrossoverOff(const ProvenGaloisCrossoverOff&) = delete;
+    ProvenGaloisCrossoverOff& operator=(const ProvenGaloisCrossoverOff&) =
+            delete;
+};
+
 int test_proven_finish_refinement_growth() {
     namespace detail = silex::detail;
     using detail::TestHookAccess;
+    const ProvenGaloisCrossoverOff crossover_off;
     const slong t10[] = {1, 10, -6, -10};
     const char* const t10_regulator =
             "18.307001405872469213932667499922795904247568956747 +/- 1e-45";
@@ -3606,10 +3627,13 @@ int test_proven_finish_refinement_growth() {
 // so the scheduler's unmet request stays; dropping that request too would
 // send the prepass back to the same failed finish check with the same
 // random search.  x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic, t = 10)
-// reaches a growing refinement after four failed finish checks.
+// reaches a growing refinement after four failed finish checks of the plain
+// prepass (the Galois-orbit crossover kept off, as in
+// test_proven_finish_refinement_growth).
 int test_proven_finish_refinement_empty_pass() {
     namespace detail = silex::detail;
     using detail::TestHookAccess;
+    const ProvenGaloisCrossoverOff crossover_off;
     const slong t10[] = {1, 10, -6, -10};
     FieldSetup setup = setup_from_coefficients(t10, 4);
     sflint::Fmpz factor_base_bound;
@@ -3640,6 +3664,69 @@ int test_proven_finish_refinement_empty_pass() {
                      "after a growing refinement that found no relation ("
                   << class_group.relation_count()
                   << " relations); the prepass should end there\n";
+        return 1;
+    }
+    return 0;
+}
+
+// The proven prepass crossover to the Galois-orbit search
+// (kProvenGaloisImageStallStart, run_relation_production_prepass_route_):
+// after four failed analytic finish checks, the prepass of a degree-4
+// Galois order trims its ideal lists to one prime per Galois orbit, adds
+// the Galois images of its relations and divides candidates by their
+// content (reference buch2.c 2.17.3: trim_list lines 3640-3653, add_rel
+// lines 2380-2410, Fincke_Pohst_ideal lines 2540-2557), with the small_norm
+// schedule started again.  x^4 - 10x^3 - 6x^2 + 10x + 1 (simplest quartic,
+// t = 10) publishes the same class group and regulator as the plain
+// prepass (88 relations, test_proven_finish_refinement_growth) with
+// 26 relations (20 kernel units).  The counts change with any
+// change to the relation search.
+int test_proven_galois_crossover() {
+    namespace detail = silex::detail;
+    const slong t10[] = {1, 10, -6, -10};
+    const char* const t10_regulator =
+            "18.307001405872469213932667499922795904247568956747 +/- 1e-45";
+    const slong expected_relations = 26;
+    const slong expected_kernel_units = 20;
+    FieldSetup setup = setup_from_coefficients(t10, 4);
+    sflint::Fmpz factor_base_bound;
+    silex::ClassGroupComputeOptions options;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::proven)) {
+        std::cerr << "proven Galois crossover: options unavailable\n";
+        return 1;
+    }
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    detail::ClassUnitTransactionReport audit;
+    const bool published = detail::compute_class_unit_transaction(
+            units, class_group, setup.maximal_order,
+            sflint::FmpzConstRef(factor_base_bound), options, 128, audit);
+    sflint::Fmpz class_order;
+    sflint::Arb reference;
+    const auto regulator = units.regulator();
+    if (!published || !audit.final_result_published ||
+        class_group.certification_status() !=
+                silex::CertificationMode::proven ||
+        units.certification_status() != silex::CertificationMode::proven ||
+        !class_group.order(sflint::FmpzRef(class_order)) ||
+        !sflint::fmpz_is_one(sflint::FmpzConstRef(class_order)) ||
+        units.free_rank() != 3 ||
+        ::arb_set_str(reference.raw(), t10_regulator, 128) != 0 ||
+        !regulator.has_value() ||
+        ::arb_overlaps(regulator->raw(), reference.raw()) == 0) {
+        std::cerr << "proven Galois crossover: t = 10 not published as "
+                     "proven with h = 1, unit rank 3\n";
+        return 1;
+    }
+    if (class_group.relation_count() != expected_relations ||
+        class_group.relation_kernel_unit_count() != expected_kernel_units) {
+        std::cerr << "proven Galois crossover: t = 10 published "
+                  << class_group.relation_count() << " relations and "
+                  << class_group.relation_kernel_unit_count()
+                  << " kernel units, expected " << expected_relations
+                  << " and " << expected_kernel_units << "\n";
         return 1;
     }
     return 0;
@@ -5221,6 +5308,7 @@ int main() {
             test_grh_rank_stall_refill_growth);
     status |= test_proven_finish_refinement_growth();
     status |= test_proven_finish_refinement_empty_pass();
+    status |= test_proven_galois_crossover();
     // Assumes the floored grh base (floor forced).
     status |= with_grh_small_field_floor_forced(
             test_grh_small_field_rank_neutral_relation_limit);

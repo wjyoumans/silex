@@ -531,19 +531,16 @@ def assert_relation_search_budget_exhausted(exe: Path, root: Path) -> None:
     # - x^2 - 146 (the relation-search driver): seven relations;
     # - x^2 + 23 (the imaginary-quadratic backend): one relation, or one
     #   candidate;
-    # - x^4 - 10x^2 + 1 with fourteen relations: the relation search stops
+    # - x^4 - 10x^2 + 1 with twelve relations: the relation search stops
     #   at the cap, and the unit step then finds a unit rank defect (with
-    #   fifteen relations the run succeeds).  The field is Galois of degree
-    #   4, so its proven prepass searches one prime per Galois orbit and
-    #   adds Galois images; that relation set needs fifteen relations where
-    #   the search without automorphisms needed thirteen.
+    #   thirteen relations the run succeeds).
     for coeffs, flag, value, cap in (
         ("-1,-9,-6,1", "--max-relations", "1", "max_relations"),
         ("-1,-9,-6,1", "--max-candidates", "1", "max_candidates"),
         ("-146,0,1", "--max-relations", "7", "max_relations"),
         ("23,0,1", "--max-relations", "1", "max_relations"),
         ("23,0,1", "--max-candidates", "1", "max_candidates"),
-        ("1,0,-10,0,1", "--max-relations", "14", "max_relations"),
+        ("1,0,-10,0,1", "--max-relations", "12", "max_relations"),
     ):
         instance = run_json(
             [str(exe), "--coeffs", coeffs, "--mode", "proven", flag, value],
@@ -562,7 +559,7 @@ def assert_relation_search_budget_exhausted(exe: Path, root: Path) -> None:
             "--mode",
             "proven",
             "--max-relations",
-            "15",
+            "13",
         ],
         root,
     )

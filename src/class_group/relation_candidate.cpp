@@ -2441,8 +2441,8 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
     // the capped rule too (ClassGroupRelationSearchAccess::
     // small_field_galois_images; set by the LLL route only there).  A
     // proven degree-4 Galois order gets them in the relation-completion
-    // prepass, which alone sets that data on a proven run
-    // (ClassUnitTransactionContext::proven_prepass_galois_images).
+    // prepass once its finish checks stall, which alone sets that data on a
+    // proven run (ClassUnitTransactionContext::proven_prepass_galois_images).
     detail::CyclotomicGaloisImages* const small_field_images =
             !galois_image && !large_image_field && !capped_images &&
                     (grh_image_request ||
@@ -2623,7 +2623,8 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
     // that carries the GRH generation record, which only a grh class/unit
     // request writes (record_grh_factor_base_generation).  Proven requests
     // add images only in the relation-completion prepass of a degree-4
-    // Galois order (small_field_images above).  Images are added only on fields of degree at least
+    // Galois order once its finish checks stall (small_field_images above).
+    // Otherwise images are added only on fields of degree at least
     // kLargeFieldRelationSearchMinDegree (galois_image_route above): below
     // it they cost more relation work than they save.  See
     // cyclotomic_galois_images_internal.hpp for the sources and the

@@ -863,8 +863,8 @@ struct SmallFieldAttemptStall {
 // small-field base (ClassUnitTransactionContext::grh_small_field_attempt).
 // `galois_images`, when given, is the automorphism data of the Galois-image
 // retry (ClassUnitTransactionContext::grh_small_field_galois_images).
-// `proven_prepass_images`, when given, is the automorphism data of a proven
-// degree-4 Galois order for the relation-completion prepass
+// `proven_prepass_images`, when given, is the automorphism storage of a
+// proven degree-4 order for the relation-completion prepass
 // (ClassUnitTransactionContext::proven_prepass_galois_images).
 // `stall`, when given, seeds the run context's early-stall storage
 // (ClassUnitTransactionContext::grh_small_field_early_stall_images) and
@@ -1282,18 +1282,16 @@ bool compute_class_unit_transaction_impl(
     }
     if (!grh_small_field.selected ||
         outcome != ClassUnitAttemptOutcome::published) {
-        // A proven request on a Galois field of degree
-        // kProvenGaloisImageDegree hands its automorphisms to the
-        // relation-completion prepass (reference buch2.c 2.17.3: trim_list
-        // and the Galois images of add_rel); only the relation set changes.
+        // A proven request on a field of degree kProvenGaloisImageDegree
+        // gives the relation-completion prepass storage for the field
+        // automorphisms, which it finds and uses only after its finish
+        // checks stall (kProvenGaloisImageStallStart; reference buch2.c
+        // 2.17.3: trim_list and the Galois images of add_rel); only the
+        // relation set changes.
         CyclotomicGaloisImages proven_galois_images;
         CyclotomicGaloisImages* proven_images = nullptr;
         if (options.requested_certification == CertificationMode::proven &&
-            order.degree() == kProvenGaloisImageDegree &&
-            prepare_field_automorphism_images(proven_galois_images, order) &&
-            proven_galois_images.available &&
-            static_cast<slong>(proven_galois_images.image_matrices.size()) ==
-                    order.degree() - 1) {
+            order.degree() == kProvenGaloisImageDegree) {
             proven_images = &proven_galois_images;
         }
         outcome = run_class_unit_attempt(

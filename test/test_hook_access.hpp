@@ -541,6 +541,16 @@ public:
         ComputeTestSeams::finish_refinement_growth_disabled_.store(
                 on, std::memory_order_relaxed);
     }
+    // While on, the proven prepass of a degree-4 Galois order keeps the
+    // plain search after kProvenGaloisImageStallStart failed analytic finish
+    // checks instead of switching to the Galois-orbit search, so a test
+    // written against a long finish stall of the plain prepass keeps
+    // reaching it.  Skips no invariant: either search only adds relations,
+    // and every finish check still runs.
+    static void set_proven_galois_crossover_disabled(bool on) noexcept {
+        ComputeTestSeams::proven_galois_crossover_disabled_.store(
+                on, std::memory_order_relaxed);
+    }
     // The next `count` proven prepass random-relation refinements that grow
     // their batch skip their random pass, as a pass that finds no relation
     // would.  Skips no invariant: such a pass is a possible search outcome,

@@ -407,6 +407,17 @@ public:
                 std::memory_order_relaxed);
     }
 
+    // run_relation_production_prepass_route_: true while the proven
+    // prepass of a degree-4 Galois order should keep the plain search after
+    // kProvenGaloisImageStallStart failed analytic finish checks instead of
+    // switching to the Galois-orbit search, so a test keeps reaching the
+    // longer finish stalls of the plain prepass.  Read once per refinement
+    // round.
+    static bool proven_galois_crossover_disabled() noexcept {
+        return proven_galois_crossover_disabled_.load(
+                std::memory_order_relaxed);
+    }
+
     // run_relation_production_prepass_route_: while positive, the next
     // random-relation refinement that grows its batch
     // (next_finish_refinement_batch) does not run its random pass, as if it
@@ -460,6 +471,7 @@ private:
     inline static std::atomic<unsigned long>
             unit_rank_precheck_late_extractions_{0};
     inline static std::atomic<bool> finish_refinement_growth_disabled_{false};
+    inline static std::atomic<bool> proven_galois_crossover_disabled_{false};
     inline static std::atomic<slong> finish_refinement_empty_passes_{0};
     inline static std::atomic<unsigned long>
             finish_refinement_repeat_sweeps_{0};
