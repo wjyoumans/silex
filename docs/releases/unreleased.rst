@@ -5209,6 +5209,31 @@ Changed
   ``cubic_disc1080004_proven`` -1.73% and ``quartic_disc1412343_proven``
   -1.41%.  No timing has been measured.
 
+- In cubic fields whose class-group zeta term finds the residue degrees of an
+  odd prime ``p`` through the monic defining polynomial, ``p`` dividing
+  neither the order discriminant nor the equation-order index, and the
+  discriminant ``d`` of the order a non-square modulo ``p``
+  (Jacobi symbol ``(d/p) = -1``), the residue degrees ``{1, 2}`` now come
+  from Stickelberger's theorem instead of ``x^p mod f``: for ``f`` monic and
+  squarefree modulo ``p``, the number ``r`` of irreducible factors satisfies
+  ``(disc(f)/p) = (-1)^(3 - r)`` (R. G. Swan, Pacific J. Math. 12 (1962),
+  Theorem 1), so ``r = 2``, and the only splitting of 3 into two parts is
+  ``1 + 2``.  Primes with ``(d/p) = 1``, ``p = 2`` and the primes dividing
+  the discriminant or the index keep the root count; a cyclic cubic, whose
+  discriminant is a square, skips the Jacobi symbol.  The degrees are the
+  ones the root count gives, so ``proven`` and ``grh`` outputs are unchanged:
+  the corpus comparison covers 164 runs, and the unit test compares the
+  route with the reference at every prime below 20000 on nine S3 and three
+  cyclic cubic fields.  Callgrind warm-repeat instruction counts per
+  transaction, ``proven`` mode: ``pure_x3_minus_7`` 7.14% fewer (7.174e6 to
+  6.662e6), ``pure_x3_minus_10`` 5.79% fewer, ``cubic_x3_minus_2_proven``
+  5.56% fewer, ``random_d3_h16_s48_proven`` 4.14% fewer,
+  ``cubic_disc2213_proven`` 4.06% fewer, ``cubic_disc23_analytic_grh``
+  3.71% fewer, ``random_cubic_proven`` 3.67% fewer and
+  ``cubic_disc1080004_proven`` 3.19% fewer; controls ``simplest_cubic_a1``,
+  ``a8``, ``a10`` and ``a12`` (cyclic) and ``real_quadratic_d100000005``
+  change by 0.01% or less.  No timing has been measured.
+
 Fixed
 -----
 

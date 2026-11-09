@@ -440,6 +440,24 @@ roots of an irreducible polynomial of degree ``m`` over ``F_q`` are
 the linear count above.  Primes dividing ``n`` keep the factorisation.
 Every factor has the same degree, so the degree list is the one the
 factorisation gives.
+For a cubic defining polynomial ``f`` the defining-polynomial route also
+takes the residue degrees at an odd prime ``p`` without ``x^p mod f`` when
+the order discriminant is a non-square modulo ``p``.  Stickelberger's
+theorem (Swan, Pacific J. Math. 12 (1962), 1099--1106, Theorem 1): for ``f``
+monic with ``p``-adic integral coefficients, of degree ``n``, squarefree
+modulo ``p``, with ``r`` irreducible factors modulo ``p``, ``r = n mod 2``
+exactly when ``disc(f)`` is a square in ``Q_p``.  For odd ``p`` prime to
+``disc(f)`` that is the same as ``disc(f)`` a square modulo ``p`` (Hensel's
+lemma).  The route's gate excludes ``p`` dividing the order discriminant
+``disc(O)`` or the equation-order index, so ``disc(f) = [O : Z[theta]]^2
+disc(O)`` (Cohen, GTM 138, Proposition 4.4.4) is prime to ``p``, ``f`` is
+squarefree modulo ``p``, and ``(disc(f)/p) = (disc(O)/p)``.  With ``n = 3``,
+``(disc(O)/p) = -1`` gives ``r = 2``, and the only splitting of 3 into two
+parts is ``1 + 2``, so the degrees are ``{1, 2}``, as the root count gives.
+The prime ``p = 2``, the primes dividing ``disc(O)`` or the index, and the
+primes with ``(disc(O)/p) = 1`` keep the root count; an order discriminant
+that is an integer square (a cyclic cubic) is a square modulo every ``p``
+and skips the Jacobi symbol.  No value or proof input changes.
 The split-prime search applies a closed-form criterion for ``Phi_n`` and
 for its real-subfield polynomial ``psi_n``: with ``p`` not dividing ``n``,
 ``Phi_n`` splits into distinct linear factors modulo ``p`` exactly when
