@@ -1208,6 +1208,11 @@ if(SILEX_BUILD_TESTS)
 
     set_tests_properties(${SILEX_TEST_NAMES}
         PROPERTIES TIMEOUT ${SILEX_TEST_TIMEOUT_SECONDS})
+    # t-factor-base-honesty alone takes 37-40 s in Debug and about 152 s under
+    # asan-ubsan; on a loaded machine that exceeds the default limit.  The
+    # test runs in every preset, so it gets a longer timeout rather than
+    # the `slow` label (which is for env-gated cases that skip by default).
+    set_tests_properties(silex-factor-base-honesty PROPERTIES TIMEOUT 600)
     if(SILEX_RELEASE_TEST_NAMES)
         set_tests_properties(${SILEX_RELEASE_TEST_NAMES}
             PROPERTIES TIMEOUT 300)
