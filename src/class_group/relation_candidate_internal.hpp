@@ -223,6 +223,23 @@ void degree_two_resultant(bool& handled,
                           const fmpz_poly_struct* f,
                           const fmpz_poly_struct* g) noexcept;
 
+// Sets out = Res(f, g), the value fmpz_poly_resultant(out, f, g) returns,
+// and handled = true when f is monic of degree 3 and g has length at most
+// 3; otherwise handled = false and out is unchanged.  out must not alias a
+// coefficient of f or g.  FLINT defines the resultant of nonzero f and g
+// as a_m^n b_n^m prod (x - y) over the roots x of f and y of g, and as 0
+// when g is zero (FLINT 3.6.0 doc/source/fmpz_poly.rst, lines 1424-1437,
+// fmpz_poly_resultant).  For monic f this is prod_i g(alpha_i) over the
+// roots alpha_i of f, the norm of g(theta) (Cohen, GTM 138, Proposition
+// 4.3.4).  The value is the determinant of the matrix of multiplication by
+// g(x) on Q[x]/(f) in the basis 1, x, x^2: that matrix is g(C), C the
+// companion matrix of f, whose eigenvalues are the alpha_i with
+// multiplicity, so the eigenvalues of g(C) are the g(alpha_i).
+void degree_three_resultant(bool& handled,
+                            fmpz_t out,
+                            const fmpz_poly_struct* f,
+                            const fmpz_poly_struct* g) noexcept;
+
 // Scratch and row copy of the certified Arb norm route of the prefilter
 // (norm_prefilter_arb_coordinate_norm).  rows holds the order's cached
 // weighted Minkowski rows rounded to kArbCoordinateNormRowPrecision bits;

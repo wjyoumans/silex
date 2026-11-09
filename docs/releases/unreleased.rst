@@ -2712,6 +2712,25 @@ Changed
   ``real_quadratic_d100000001`` 0.1% fewer, control
   ``simplest_quartic_t10`` unchanged.
 
+- In cubic fields with a monic defining polynomial
+  ``f = x^3 + f2 x^2 + f1 x + f0``, the same prefilter computes the norm of
+  a candidate ``g(theta)``, ``deg g <= 2``, as the determinant of the 3 x 3
+  matrix of multiplication by ``g(theta)`` in the basis ``1, theta,
+  theta^2`` instead of calling FLINT's ``fmpz_poly_resultant``.  FLINT
+  defines ``Res(f, g)`` for monic ``f`` as the product of ``g(alpha)`` over
+  the roots ``alpha`` of ``f`` (FLINT 3.6.0 ``doc/source/fmpz_poly.rst``,
+  ``fmpz_poly_resultant``); that matrix is ``g(C)`` for the companion matrix
+  ``C`` of ``f``, whose eigenvalues are the ``g(alpha)``, and the norm is
+  this resultant (Cohen, GTM 138, Proposition 4.3.4).  The value is the
+  same integer, so the prefilter's decisions and published results are
+  unchanged: ``proven`` and ``grh`` outputs are identical on the corpus and
+  test fixture (185 rows, 370 runs; 7 runs of degree-32 to degree-81 rows
+  timed out at 60 s on both builds).  Callgrind warm-repeat
+  instruction counts per transaction, ``proven`` mode:
+  ``simplest_cubic_a10`` 3.9% fewer (11.25e6 to 10.81e6),
+  ``simplest_cubic_a8`` 4.5% fewer (11.09e6 to 10.60e6), other cubic rows
+  0.2-1.1% fewer, control ``real_quadratic_d100000005`` unchanged.
+
 - ``FiniteAbelianGroup`` takes the Smith form of its Hermite normal form
   basis after splitting off the unit pivots (Cohen, Algorithm 5.5.2, steps
   10 and 12): the rows of the pivots with diagonal entry 1 are cleared by

@@ -809,6 +809,67 @@ void degree_two_resultant(bool& handled,
     fmpz_addmul(out, t.raw(), g1);
 }
 
+void degree_three_resultant(bool& handled,
+                            fmpz_t out,
+                            const fmpz_poly_struct* f,
+                            const fmpz_poly_struct* g) noexcept {
+    handled = false;
+    if (f == nullptr || g == nullptr || f->length != 4 ||
+        fmpz_is_one(f->coeffs + 3) == 0 || g->length > 3) {
+        return;
+    }
+    handled = true;
+    if (g->length == 0) {
+        fmpz_zero(out);
+        return;
+    }
+    // Missing coefficients of g are 0; a zero fmpz is the word 0.
+    const fmpz zero = 0;
+    const fmpz* g0 = g->coeffs;
+    const fmpz* g1 = g->length > 1 ? g->coeffs + 1 : &zero;
+    const fmpz* g2 = g->length > 2 ? g->coeffs + 2 : &zero;
+    const fmpz* f0 = f->coeffs;
+    const fmpz* f1 = f->coeffs + 1;
+    const fmpz* f2 = f->coeffs + 2;
+    // Columns of the multiplication matrix of g(theta) in the basis
+    // 1, theta, theta^2, with theta^3 = -f0 - f1 theta - f2 theta^2:
+    //   v0 = g = (g0, g1, g2),
+    //   v1 = theta v0 = (-f0 g2, g0 - f1 g2, g1 - f2 g2),
+    //   v2 = theta v1 = (-f0 v1_2, v1_0 - f1 v1_2, v1_1 - f2 v1_2).
+    // The determinant is v0 . (v1 x v2).
+    flint::Fmpz v10;
+    flint::Fmpz v11;
+    flint::Fmpz v12;
+    flint::Fmpz v20;
+    flint::Fmpz v21;
+    flint::Fmpz v22;
+    flint::Fmpz t;
+    fmpz_mul(v10.raw(), f0, g2);
+    fmpz_neg(v10.raw(), v10.raw());
+    fmpz_set(v11.raw(), g0);
+    fmpz_submul(v11.raw(), f1, g2);
+    fmpz_set(v12.raw(), g1);
+    fmpz_submul(v12.raw(), f2, g2);
+    fmpz_mul(v20.raw(), f0, v12.raw());
+    fmpz_neg(v20.raw(), v20.raw());
+    fmpz_set(v21.raw(), v10.raw());
+    fmpz_submul(v21.raw(), f1, v12.raw());
+    fmpz_set(v22.raw(), v11.raw());
+    fmpz_submul(v22.raw(), f2, v12.raw());
+    // g0 (v11 v22 - v12 v21)
+    fmpz_mul(t.raw(), v11.raw(), v22.raw());
+    fmpz_submul(t.raw(), v12.raw(), v21.raw());
+    fmpz_mul(out, g0, t.raw());
+    // + g1 (v12 v20 - v10 v22)
+    fmpz_mul(t.raw(), v12.raw(), v20.raw());
+    fmpz_submul(t.raw(), v10.raw(), v22.raw());
+    fmpz_addmul(out, g1, t.raw());
+    // + g2 (v10 v21 - v11 v20)
+    fmpz_mul(t.raw(), v10.raw(), v21.raw());
+    fmpz_submul(t.raw(), v11.raw(), v20.raw());
+    fmpz_addmul(out, g2, t.raw());
+}
+
 namespace {
 
 // a(r) mod p = sum_j r^j a_j for the powers r^j of one root and the
@@ -1568,6 +1629,13 @@ bool norm_prefilter_accepts_integral_equation_coordinates(
                              prefilter->norm_resultant_scratch.raw(),
                              prefilter->field_polynomial.raw(),
                              prefilter->coordinate_polynomial.raw());
+        // Cubic fields: the closed-form multiplication-matrix determinant.
+        if (!resultant_handled) {
+            degree_three_resultant(resultant_handled,
+                                   prefilter->norm_resultant_scratch.raw(),
+                                   prefilter->field_polynomial.raw(),
+                                   prefilter->coordinate_polynomial.raw());
+        }
         if (!resultant_handled) {
             prefilter->split_prime_resultant.resultant(
                     resultant_handled,
@@ -1665,6 +1733,12 @@ void norm_prefilter_order_basis_norm(
     degree_two_resultant(resultant_handled,
                          prefilter.norm_resultant_scratch.raw(),
                          prefilter.field_polynomial.raw(), a);
+    // Cubic fields: the closed-form multiplication-matrix determinant.
+    if (!resultant_handled) {
+        degree_three_resultant(resultant_handled,
+                               prefilter.norm_resultant_scratch.raw(),
+                               prefilter.field_polynomial.raw(), a);
+    }
     if (!resultant_handled) {
         fmpz_poly_resultant(prefilter.norm_resultant_scratch.raw(),
                             prefilter.field_polynomial.raw(), a);

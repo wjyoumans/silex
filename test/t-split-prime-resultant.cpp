@@ -848,6 +848,202 @@ int test_degree_two_resultant_matches_flint() {
     return handled || !fmpz_equal_si(actual.raw(), 99) ? 1 : 0;
 }
 
+// Compares degree_three_resultant(f, g) with fmpz_poly_resultant(f, g);
+// returns 1 and prints label on a mismatch or when the input is not handled.
+int check_degree_three_resultant(const sflint::FmpzPoly& field,
+                                 const sflint::FmpzPoly& coordinate,
+                                 const char* label,
+                                 slong index) noexcept {
+    sflint::Fmpz expected;
+    sflint::Fmpz actual;
+    fmpz_poly_resultant(expected.raw(), field.raw(), coordinate.raw());
+    bool handled = false;
+    relation_search::degree_three_resultant(handled, actual.raw(), field.raw(),
+                                            coordinate.raw());
+    if (!handled || !fmpz_equal(expected.raw(), actual.raw())) {
+        std::fprintf(stderr, "degree-3 resultant mismatch: %s %ld\n", label,
+                     static_cast<long>(index));
+        return 1;
+    }
+    return 0;
+}
+
+// Sets out = (x - r)(x - s)(x - t), for the repeated-root and shared-root
+// cases.
+void set_cubic_from_roots(sflint::FmpzPoly& out,
+                          slong r,
+                          slong s,
+                          slong t) noexcept {
+    sflint::FmpzPoly factor;
+    fmpz_poly_set_si(out.raw(), 1);
+    const slong roots[3] = {r, s, t};
+    for (slong root : roots) {
+        fmpz_poly_zero(factor.raw());
+        fmpz_poly_set_coeff_si(factor.raw(), 1, 1);
+        fmpz_poly_set_coeff_si(factor.raw(), 0, -root);
+        fmpz_poly_mul(out.raw(), out.raw(), factor.raw());
+    }
+}
+
+// The closed-form degree-3 resultant equals fmpz_poly_resultant on random
+// monic f of degree 3 and g of length 0 to 3 (coefficients up to 300
+// bits, some set to zero), on f with repeated roots and g sharing a root
+// with f, on zero, constant and +-1-leading g, on coefficients at the
+// small-fmpz boundary, and it leaves non-monic f, other degrees of f and
+// g of length 4 to the caller with out unchanged.
+int test_degree_three_resultant_matches_flint() {
+    ulong state = 3301;
+    sflint::FmpzPoly field;
+    sflint::FmpzPoly coordinate;
+    int failures = 0;
+    for (slong k = 0; k < 6000 && failures == 0; ++k) {
+        const flint_bitcnt_t field_bits =
+                static_cast<flint_bitcnt_t>(next_random(state) % 301);
+        set_random_polynomial(field, state, 4, field_bits);
+        fmpz_poly_set_coeff_si(field.raw(), 3, 1);
+        const slong length = static_cast<slong>(next_random(state) % 4);
+        const flint_bitcnt_t bits =
+                static_cast<flint_bitcnt_t>(next_random(state) % 301);
+        set_random_polynomial(coordinate, state, length, bits);
+        // Zero some lower coefficients so sparse inputs are covered.
+        for (slong i = 0; i + 1 < length; ++i) {
+            if (next_random(state) % 5 == 0) {
+                fmpz_poly_set_coeff_si(coordinate.raw(), i, 0);
+            }
+        }
+        if (length > 0 && next_random(state) % 6 == 0) {
+            fmpz_poly_set_coeff_si(coordinate.raw(), length - 1,
+                                   (next_random(state) & 1) != 0 ? 1 : -1);
+        }
+        for (slong i = 0; i < 3; ++i) {
+            if (next_random(state) % 7 == 0) {
+                fmpz_poly_set_coeff_si(field.raw(), i, 0);
+            }
+        }
+        failures += check_degree_three_resultant(field, coordinate, "random",
+                                                 k);
+    }
+    if (failures != 0) {
+        return 1;
+    }
+
+    // Repeated roots of f, and g sharing a root with f (resultant 0).
+    const slong root_sets[4][3] = {{2, 2, 2}, {-3, -3, 5}, {0, 0, 7},
+                                   {1, -1, 4}};
+    for (slong k = 0; k < 4; ++k) {
+        set_cubic_from_roots(field, root_sets[k][0], root_sets[k][1],
+                             root_sets[k][2]);
+        fmpz_poly_zero(coordinate.raw());
+        fmpz_poly_set_coeff_si(coordinate.raw(), 1, 1);
+        fmpz_poly_set_coeff_si(coordinate.raw(), 0, -root_sets[k][0]);
+        failures += check_degree_three_resultant(field, coordinate,
+                                                 "repeated root linear", k);
+        fmpz_poly_set_coeff_si(coordinate.raw(), 2, 3);
+        failures += check_degree_three_resultant(field, coordinate,
+                                                 "quadratic g", k);
+        sflint::FmpzPoly shared;
+        fmpz_poly_zero(shared.raw());
+        fmpz_poly_set_coeff_si(shared.raw(), 1, -2);
+        fmpz_poly_set_coeff_si(shared.raw(), 0, 2 * root_sets[k][2]);
+        failures += check_degree_three_resultant(field, shared,
+                                                 "shared root", k);
+    }
+
+    // f = x^3 + 5x + 1, zero g, constant g (Res = c^3), and +-1 leading g.
+    fmpz_poly_zero(field.raw());
+    fmpz_poly_set_coeff_si(field.raw(), 0, 1);
+    fmpz_poly_set_coeff_si(field.raw(), 1, 5);
+    fmpz_poly_set_coeff_si(field.raw(), 3, 1);
+    sflint::Fmpz actual;
+    bool handled = false;
+    fmpz_poly_zero(coordinate.raw());
+    fmpz_set_si(actual.raw(), 99);
+    relation_search::degree_three_resultant(handled, actual.raw(),
+                                            field.raw(), coordinate.raw());
+    if (!handled || !fmpz_is_zero(actual.raw())) {
+        return 1;
+    }
+    fmpz_poly_set_si(coordinate.raw(), -7);
+    relation_search::degree_three_resultant(handled, actual.raw(),
+                                            field.raw(), coordinate.raw());
+    if (!handled || !fmpz_equal_si(actual.raw(), -343)) {
+        return 1;
+    }
+    fmpz_poly_set_coeff_si(coordinate.raw(), 1, -1);
+    failures += check_degree_three_resultant(field, coordinate, "lc -1", 1);
+    fmpz_poly_set_coeff_si(coordinate.raw(), 2, 1);
+    failures += check_degree_three_resultant(field, coordinate, "lc 1", 2);
+
+    // Coefficients at and past the small-fmpz boundary (COEFF_MAX = 2^62 - 1)
+    // and large multi-limb values in f and g.
+    const slong boundary[4] = {COEFF_MAX, COEFF_MIN, COEFF_MAX - 1,
+                               -(COEFF_MAX - 1)};
+    for (slong k = 0; k < 4; ++k) {
+        fmpz_poly_zero(field.raw());
+        fmpz_poly_set_coeff_si(field.raw(), 3, 1);
+        fmpz_poly_set_coeff_si(field.raw(), 2, boundary[k]);
+        fmpz_poly_set_coeff_si(field.raw(), 1, boundary[(k + 1) % 4]);
+        fmpz_poly_set_coeff_si(field.raw(), 0, boundary[(k + 2) % 4]);
+        fmpz_poly_zero(coordinate.raw());
+        fmpz_poly_set_coeff_si(coordinate.raw(), 2, boundary[(k + 3) % 4]);
+        fmpz_poly_set_coeff_si(coordinate.raw(), 1, boundary[k]);
+        fmpz_poly_set_coeff_si(coordinate.raw(), 0, boundary[(k + 1) % 4]);
+        failures += check_degree_three_resultant(field, coordinate,
+                                                 "boundary", k);
+        sflint::Fmpz big;
+        fmpz_one(big.raw());
+        fmpz_mul_2exp(big.raw(), big.raw(), 200 + 64 * static_cast<ulong>(k));
+        fmpz_sub_ui(big.raw(), big.raw(), 1);
+        fmpz_poly_set_coeff_fmpz(coordinate.raw(), 1, big.raw());
+        fmpz_neg(big.raw(), big.raw());
+        fmpz_poly_set_coeff_fmpz(field.raw(), 0, big.raw());
+        failures += check_degree_three_resultant(field, coordinate, "large",
+                                                 k);
+    }
+    if (failures != 0) {
+        return 1;
+    }
+
+    // Non-monic f, f of degree 2 or 4, and g of length 4 are left to the
+    // caller and leave out unchanged.
+    fmpz_poly_zero(field.raw());
+    fmpz_poly_set_coeff_si(field.raw(), 0, 2);
+    fmpz_poly_set_coeff_si(field.raw(), 3, 3);
+    fmpz_poly_set_si(coordinate.raw(), 2);
+    fmpz_set_si(actual.raw(), 99);
+    relation_search::degree_three_resultant(handled, actual.raw(),
+                                            field.raw(), coordinate.raw());
+    if (handled || !fmpz_equal_si(actual.raw(), 99)) {
+        return 1;
+    }
+    fmpz_poly_set_coeff_si(field.raw(), 3, -1);
+    relation_search::degree_three_resultant(handled, actual.raw(),
+                                            field.raw(), coordinate.raw());
+    if (handled || !fmpz_equal_si(actual.raw(), 99)) {
+        return 1;
+    }
+    fmpz_poly_set_coeff_si(field.raw(), 3, 0);
+    fmpz_poly_set_coeff_si(field.raw(), 2, 1);
+    relation_search::degree_three_resultant(handled, actual.raw(),
+                                            field.raw(), coordinate.raw());
+    if (handled || !fmpz_equal_si(actual.raw(), 99)) {
+        return 1;
+    }
+    fmpz_poly_set_coeff_si(field.raw(), 4, 1);
+    relation_search::degree_three_resultant(handled, actual.raw(),
+                                            field.raw(), coordinate.raw());
+    if (handled || !fmpz_equal_si(actual.raw(), 99)) {
+        return 1;
+    }
+    fmpz_poly_zero(field.raw());
+    fmpz_poly_set_coeff_si(field.raw(), 0, 2);
+    fmpz_poly_set_coeff_si(field.raw(), 3, 1);
+    fmpz_poly_set_coeff_si(coordinate.raw(), 3, 1);
+    relation_search::degree_three_resultant(handled, actual.raw(),
+                                            field.raw(), coordinate.raw());
+    return handled || !fmpz_equal_si(actual.raw(), 99) ? 1 : 0;
+}
+
 // Sets out to row left of basis, or to row left + sign * row right.
 void set_row_combination_polynomial(sflint::FmpzPoly& out,
                                     const sflint::FmpzMat& basis,
@@ -1478,6 +1674,7 @@ int main() {
                            0 ||
                    test_t2_bound_for_prime_cyclotomic() != 0 ||
                    test_degree_two_resultant_matches_flint() != 0 ||
+                   test_degree_three_resultant_matches_flint() != 0 ||
                    test_row_combinations_match_direct() != 0 ||
                    test_row_values_invalidated() != 0 ||
                    test_split_prime_crt_matches_fmpz_crt() != 0
