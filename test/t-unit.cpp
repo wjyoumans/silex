@@ -2008,11 +2008,14 @@ bool same_ball(const sflint::Arb& a, const sflint::Arb& b) noexcept {
 // The memoized log Gamma and digamma values of Satz 3 give the same balls as
 // evaluating them directly.  Every (signature, gamma, precision) is first
 // evaluated alone on a fresh thread, where the memo is empty, as the
-// reference.  One thread then runs all 15 gammas at three precisions (45
-// keys, more than the memo holds, so entries are replaced round-robin) for
-// (3,0), again for (2,1) (values served from the other signature's
-// entries), and again for (3,0); every ball must equal its reference.  The
-// fresh-thread values must also equal the values on this thread.
+// reference.  One thread then runs the sequence below; every ball must equal
+// its reference.  The memo key does not contain the signature.  Passes 1-3
+// ask 30 keys (15 gammas at precisions 16 and 64), which fit the 32 entries:
+// pass 1 fills the memo and passes 2 and 3 are served entirely from it, the
+// second for the other signature (2,1).  Passes 4-5 add precision 128 (45
+// keys in all), so entries are replaced round-robin, and pass 6 asks the
+// first keys again after some of them were replaced.  The fresh-thread
+// values must also equal the values on this thread.
 int test_zimmert_satz3_memo_exact() {
     struct Gamma {
         slong numerator;
@@ -2023,15 +2026,21 @@ int test_zimmert_satz3_memo_exact() {
             {1, 10}, {3, 20}, {1, 5}, {3, 10}, {2, 5}, {1, 2}, {3, 5}, {4, 5},
             {1, 1},  {6, 5},  {7, 5}, {8, 5},  {2, 1}, {5, 2}, {3, 1},
     };
-    const slong precisions[] = {16, 64, 128};
-    const slong signatures[][2] = {{3, 0}, {2, 1}, {3, 0}};
+    struct Pass {
+        slong r1;
+        slong r2;
+        std::vector<slong> precisions;
+    };
+    const Pass passes[] = {
+            {3, 0, {16, 64}}, {2, 1, {16, 64}}, {3, 0, {16, 64}},
+            {3, 0, {128}},    {2, 1, {128}},    {3, 0, {16, 64}},
+    };
     std::vector<Satz3Query> queries;
-    for (const auto& signature : signatures) {
-        for (slong precision : precisions) {
+    for (const Pass& pass : passes) {
+        for (slong precision : pass.precisions) {
             for (const Gamma& gamma : gammas) {
-                queries.push_back({signature[0], signature[1],
-                                   gamma.numerator, gamma.denominator,
-                                   precision});
+                queries.push_back({pass.r1, pass.r2, gamma.numerator,
+                                   gamma.denominator, precision});
             }
         }
     }
