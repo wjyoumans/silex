@@ -1738,6 +1738,178 @@ int test_set_ell_screen_matches_unscreened_scan() {
     return 0;
 }
 
+// The stateless log quotient_log_mod_prime is defined to return, computed
+// independently here: the i in [0, ell) with zeta^i = x^((q - 1)/ell), where
+// zeta = g^((q - 1)/ell) for the field's multiplicative generator g.
+slong stateless_reference_log(const silex::ResidueField& residue_field,
+                              const silex::ResidueFieldElement& element,
+                              slong ell_value) noexcept {
+    sflint::Fmpz exponent;
+    assert(residue_field.cardinality(sflint::FmpzRef(exponent)));
+    fmpz_sub_ui(exponent.raw(), exponent.raw(), 1);
+    assert(fmpz_divisible_si(exponent.raw(), ell_value) != 0);
+    fmpz_divexact_si(exponent.raw(), exponent.raw(), ell_value);
+    silex::ResidueFieldElement generator(residue_field);
+    silex::ResidueFieldElement zeta(residue_field);
+    silex::ResidueFieldElement image(residue_field);
+    silex::ResidueFieldElement current(residue_field);
+    assert(residue_field.multiplicative_generator(generator));
+    assert(zeta.pow_fmpz(generator, sflint::FmpzConstRef(exponent)));
+    assert(image.pow_fmpz(element, sflint::FmpzConstRef(exponent)));
+    assert(current.one());
+    for (slong i = 0; i < ell_value; ++i) {
+        if (current.equal(image)) {
+            return i;
+        }
+        assert(current.multiply(current, zeta));
+    }
+    assert(false);
+    return -1;
+}
+
+// The two logs a saturation dlog column uses at a degree-one prime.  ell = 2:
+// quotient_log_mod_prime (now the Legendre symbol) equals the stateless
+// reference on every nonzero residue.  ell > 2: ResidueFieldQuotientLog::apply
+// after one set_ell agrees with the stateless reference up to one unit c mod
+// ell for the whole field (reference = c * apply mod ell), which leaves the
+// rank of a column matrix mod ell unchanged; quotient_log_mod_prime itself
+// still equals the reference.  The quadratic field F_25 checks that ell = 2
+// above degree one keeps the generic route.
+int test_saturation_column_logs_match_stateless() {
+    const slong characteristics[] = {3, 5, 7, 11, 13, 31, 37, 43};
+    for (slong p : characteristics) {
+        silex::ResidueField residue_field = degree_one_residue_field(p);
+        assert(residue_field.degree() == 1);
+        silex::ResidueFieldElement x(residue_field);
+        sflint::FmpzPoly input;
+        sflint::Fmpz ell;
+        sflint::Fmpz log;
+        const slong ells[] = {2, 3, 5, 7, 11, 13};
+        for (slong ell_value : ells) {
+            if ((p - 1) % ell_value != 0) {
+                continue;
+            }
+            fmpz_set_si(ell, ell_value);
+            silex::ResidueFieldQuotientLog cache(residue_field);
+            assert(cache.set_ell(sflint::FmpzConstRef(ell)));
+            slong unit = 0;
+            std::vector<bool> seen(static_cast<std::size_t>(ell_value), false);
+            for (slong value = 1; value < p; ++value) {
+                fmpz_poly_zero(input.raw());
+                zpoly_set_coeff_si(input, 0, value);
+                assert(x.set_polynomial(sflint::FmpzPolyConstRef(input)));
+                const slong expected =
+                        stateless_reference_log(residue_field, x, ell_value);
+                assert(x.quotient_log_mod_prime(sflint::FmpzRef(log),
+                                                sflint::FmpzConstRef(ell)));
+                assert(sflint::fmpz_equal_si(log, expected));
+                if (ell_value == 2) {
+                    continue;
+                }
+                assert(cache.apply(sflint::FmpzRef(log), x));
+                const slong cached = sflint::fmpz_get_si(log);
+                assert(cached >= 0 && cached < ell_value);
+                seen[static_cast<std::size_t>(cached)] = true;
+                assert((cached == 0) == (expected == 0));
+                if (cached == 0) {
+                    continue;
+                }
+                if (unit == 0) {
+                    for (slong c = 1; c < ell_value; ++c) {
+                        if (c * cached % ell_value == expected) {
+                            unit = c;
+                            break;
+                        }
+                    }
+                    assert(unit != 0);
+                }
+                assert(unit * cached % ell_value == expected);
+            }
+            if (ell_value > 2) {
+                assert(unit != 0);
+                for (bool hit : seen) {
+                    assert(hit);
+                }
+            }
+        }
+
+        silex::ResidueFieldElement zero(residue_field);
+        assert(zero.zero());
+        fmpz_set_si(ell, 2);
+        fmpz_set_si(log, 77);
+        assert(!zero.quotient_log_mod_prime(sflint::FmpzRef(log),
+                                            sflint::FmpzConstRef(ell)));
+        assert(sflint::fmpz_equal_si(log, 77));
+    }
+
+    // p = 2: ell = 2 does not divide p - 1, so there is no log.
+    {
+        silex::ResidueField residue_field = degree_one_residue_field(2);
+        silex::ResidueFieldElement one(residue_field);
+        assert(one.one());
+        sflint::Fmpz ell;
+        sflint::Fmpz log;
+        fmpz_set_si(ell, 2);
+        fmpz_set_si(log, 77);
+        assert(!one.quotient_log_mod_prime(sflint::FmpzRef(log),
+                                           sflint::FmpzConstRef(ell)));
+        assert(sflint::fmpz_equal_si(log, 77));
+    }
+
+    // Multiword p = 2^89 - 1, which is 7 mod 8: 2 is a square and -1 is not.
+    {
+        sflint::Fmpz p;
+        fmpz_one(p.raw());
+        fmpz_mul_2exp(p.raw(), p.raw(), 89);
+        fmpz_sub_ui(p.raw(), p.raw(), 1);
+        sflint::FmpqPoly polynomial;
+        poly_x(polynomial);
+        silex::NumberField field;
+        silex::Order order = order_by_polynomial(field, polynomial);
+        silex::PrimeIdealList primes;
+        assert(silex::decompose_prime(primes, order, sflint::FmpzConstRef(p)));
+        assert(primes.size() == 1);
+        silex::ResidueField residue_field;
+        assert(residue_field.set_prime(*primes.at(0)));
+        silex::ResidueFieldElement x(residue_field);
+        sflint::FmpzPoly input;
+        sflint::Fmpz ell;
+        sflint::Fmpz log;
+        fmpz_set_si(ell, 2);
+        const slong values[] = {2, -1, -2, 3};
+        const slong expected[] = {0, 1, 1, 1};
+        for (std::size_t i = 0; i < 4; ++i) {
+            fmpz_poly_zero(input.raw());
+            zpoly_set_coeff_si(input, 0, values[i]);
+            assert(x.set_polynomial(sflint::FmpzPolyConstRef(input)));
+            assert(x.quotient_log_mod_prime(sflint::FmpzRef(log),
+                                            sflint::FmpzConstRef(ell)));
+            assert(sflint::fmpz_equal_si(log, expected[i]));
+        }
+    }
+
+    // Degree two (F_25): ell = 2 takes the generic route; compare all of it.
+    {
+        silex::ResidueField residue_field = quadratic_residue_field_25();
+        silex::ResidueFieldElement x(residue_field);
+        sflint::FmpzPoly input;
+        sflint::Fmpz ell;
+        sflint::Fmpz log;
+        fmpz_set_si(ell, 2);
+        for (slong index = 1; index < 25; ++index) {
+            fmpz_poly_zero(input.raw());
+            zpoly_set_coeff_si(input, 0, index % 5);
+            zpoly_set_coeff_si(input, 1, index / 5);
+            assert(x.set_polynomial(sflint::FmpzPolyConstRef(input)));
+            assert(x.quotient_log_mod_prime(sflint::FmpzRef(log),
+                                            sflint::FmpzConstRef(ell)));
+            assert(sflint::fmpz_equal_si(
+                    log, stateless_reference_log(residue_field, x, 2)));
+        }
+    }
+    return 0;
+}
+
 int main() {
     assert(test_degree_one() == 0);
     assert(test_field_element_keeps_parent_alive() == 0);
@@ -1754,5 +1926,6 @@ int main() {
     assert(test_generic_nonpower_basis_set_element() == 0);
     assert(test_set_element_homomorphism_on_index_maximal_order() == 0);
     assert(test_set_factored_element_matches_factorwise_product() == 0);
+    assert(test_saturation_column_logs_match_stateless() == 0);
     return 0;
 }

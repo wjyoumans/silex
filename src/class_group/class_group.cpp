@@ -12078,6 +12078,32 @@ bool relation_saturation_torsion_needed(bool& out,
     return true;
 }
 
+// One entry of a saturation dlog column: the log of `image` mod ell.  For
+// ell > 2 the first entry of the column sets up `column_log` on the image's
+// residue field (`column_log_tried` records the attempt), and every entry of
+// the column then uses it, or, if the setup failed, the stateless
+// ResidueFieldElement::quotient_log_mod_prime.  The setup waits for the
+// first entry so that a column skipped because a beta row does not reduce
+// at the prime costs no setup.  ell = 2 always uses quotient_log_mod_prime.
+bool relation_saturation_dlog_entry(flint::FmpzRef out,
+                                    const ResidueFieldElement& image,
+                                    ResidueFieldQuotientLog& column_log,
+                                    bool& column_log_tried,
+                                    flint::FmpzConstRef ell) noexcept {
+    if (::fmpz_equal_ui(ell.raw(), 2) == 0 && !column_log_tried) {
+        column_log_tried = true;
+        const ResidueField* residue_field = image.parent();
+        if (residue_field != nullptr) {
+            ResidueFieldQuotientLog setup(*residue_field);
+            if (setup.is_defined() && setup.set_ell(ell)) {
+                column_log = std::move(setup);
+            }
+        }
+    }
+    return column_log.is_set() ? column_log.apply(out, image)
+                               : image.quotient_log_mod_prime(out, ell);
+}
+
 bool relation_saturation_beta_dlog_column(
         flint::FmpzMat& out,
         const std::vector<FactoredElement>& beta_rows,
@@ -12113,13 +12139,39 @@ bool relation_saturation_beta_dlog_column(
         return false;
     }
 
+    // For ell > 2 the column takes one quotient-log setup for the prime and
+    // a log per entry (ResidueFieldQuotientLog, as local_saturation_dlog_entry
+    // does) instead of the stateless quotient_log_mod_prime, which searches
+    // for a multiplicative generator again for every entry.  The two maps use
+    // different primitive ell-th roots of unity: the stateless one
+    // zeta = g^((q - 1)/ell) for its generator g, the setup one the zeta' it
+    // stores.  Both generate the same cyclic group of order ell, so
+    // zeta' = zeta^c with c a unit mod ell, and every entry of this column is
+    // c^-1 times the stateless entry mod ell, with the same c for the whole
+    // column.  Multiplying one column by a unit mod ell does not change the
+    // rank over F_ell of any matrix containing it, and
+    // verify_dlog_full_rank_mod_ell reduces the entries mod ell, so the walk
+    // in prove_relation_saturation_dlog_ell_ gets the same rank after every
+    // appended column: it visits the same primes, stops at the same one and
+    // records the same ell, state, rank, target rank and column count.  The
+    // column values are not recorded.  A zero image fails in both maps, so
+    // the same columns are skipped.  If the setup fails, every entry of the
+    // column uses the stateless map, which keeps one zeta per column.
+    //
+    // ell = 2 keeps quotient_log_mod_prime: its degree-one shortcut (the
+    // Legendre symbol) is exact, since -1 is the only primitive square root
+    // of unity, and cheaper than the setup.
+    ResidueFieldQuotientLog column_log;
+    bool column_log_tried = false;
+
     flint::FmpzMat candidate(rows, 1);
     ResidueFieldElement image(residue_field);
     for (slong i = 0; i < beta_len; ++i) {
         if (!image.set_factored_element(
                     beta_rows[static_cast<std::size_t>(i)]) ||
-            !image.quotient_log_mod_prime(
-                    flint::fmpz_mat_entry(candidate, i, 0), ell)) {
+            !relation_saturation_dlog_entry(
+                    flint::fmpz_mat_entry(candidate, i, 0), image,
+                    column_log, column_log_tried, ell)) {
             return false;
         }
     }
@@ -12129,8 +12181,9 @@ bool relation_saturation_beta_dlog_column(
         const slong row = beta_len + i;
         if (!units.free_generator(generator, i) ||
             !image.set_factored_element(generator) ||
-            !image.quotient_log_mod_prime(
-                    flint::fmpz_mat_entry(candidate, row, 0), ell)) {
+            !relation_saturation_dlog_entry(
+                    flint::fmpz_mat_entry(candidate, row, 0), image,
+                    column_log, column_log_tried, ell)) {
             return false;
         }
     }
@@ -12139,9 +12192,9 @@ bool relation_saturation_beta_dlog_column(
         OrderElement torsion(*order);
         if (!units.torsion_generator(torsion) ||
             !image.set_order_element(torsion) ||
-            !image.quotient_log_mod_prime(
+            !relation_saturation_dlog_entry(
                     flint::fmpz_mat_entry(candidate, beta_len + free_rank, 0),
-                    ell)) {
+                    image, column_log, column_log_tried, ell)) {
             return false;
         }
     }

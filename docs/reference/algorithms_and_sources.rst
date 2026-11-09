@@ -2331,6 +2331,20 @@ lattice in the full one divides ``h_cand``, and the unit index divides ``w``,
 so the ``ell``-part of the S-unit index is trivial.  Silex records a verified
 ``ell``-local proof with rank 0 and target 0 for such a prime.  This rests on
 that index argument, not on a matching upstream routine.
+Otherwise the check appends, for each degree-one prime ``P`` with
+``ell | N(P) - 1``, the column of quotient logarithms mod ``ell`` of the
+rows' residues, and the proof is verified once the columns have rank equal to
+the target mod ``ell``.  For ``ell = 2`` the log of a residue ``x`` mod ``p``
+is 0 or 1 as the Legendre symbol ``(x/p)`` is 1 or -1 (Euler's criterion,
+``x^((p - 1)/2) = (x/p)``, taken with FLINT ``fmpz_jacobi``), the same value
+``ResidueFieldElement::quotient_log_mod_prime`` gives from a generator, since
+``-1`` is the only element of order 2.  For ``ell > 2`` a column uses one
+``ResidueFieldQuotientLog`` for the prime, whose root of unity ``zeta'`` is
+``zeta^c`` for the generator-based ``zeta`` and some ``c`` prime to ``ell``;
+the column is then ``c^-1`` times the generator-based column, and scaling a
+column by a unit mod ``ell`` changes no rank mod ``ell``, so the same primes
+are used and the same rank and column count are recorded.  Both are cost
+choices only.
 Gates that accept a supplied index bound or analytic class-regulator product
 are not installed; public certification uses only values Silex computes or
 verifies itself, and proven unit publication through the class/unit gates

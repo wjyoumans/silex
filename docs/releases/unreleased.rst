@@ -159,6 +159,25 @@ Added
 Changed
 -------
 
+- ``ResidueFieldElement::quotient_log_mod_prime`` with ``ell = 2`` on a
+  degree-one residue field returns the Legendre symbol of the residue (0 for
+  a square, 1 otherwise, by Euler's criterion) without searching for a
+  multiplicative generator; the value is the same as before.  The
+  ``proven`` relation saturation proof uses it for its ``ell = 2`` columns,
+  and for ``ell > 2`` takes each column from one ``ResidueFieldQuotientLog``
+  per prime instead of a generator search per entry.  Those column values can
+  differ from before by one unit mod ``ell`` per prime, which leaves every
+  rank mod ``ell`` unchanged, so the same primes are walked and the same proof
+  record (state, rank, target rank, column count) is published.  The JSON
+  outputs of the 179 ``proven`` corpus rows are identical after removing
+  timing keys, in single and warm runs.  Warm per-repeat callgrind ``Ir`` of
+  the ``proven`` class and unit transaction falls by 15.8% on
+  ``random_d3_h16_s48_proven`` (20.10M to 16.92M), 16.0% on
+  ``random_d3_h16_s42_proven`` (22.02M to 18.49M), 6.6% on
+  ``cubic_disc1080004_proven`` (35.97M to 33.59M), 12.9% on
+  ``pure_x4_minus_7`` (18.83M to 16.41M) and 3.3% on the ``ell = 3`` row
+  ``pure_x3_minus_7`` (7.41M to 7.17M).  ``Ir`` only; no wall-time claim.
+
 - The roots-of-unity search tests whether ``-1`` and ``-3`` are squares (for
   ``zeta_4`` and ``zeta_3``) with the Hensel lift alone first, without the
   Silex pre-lift residue disproof, and calls ``Element::is_square`` when the

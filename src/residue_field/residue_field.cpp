@@ -779,17 +779,36 @@ bool ResidueFieldElement::quotient_log_mod_prime(
     flint::Fmpz group_order;
     flint::Fmpz cofactor;
     flint::Fmpz local_log;
-    ResidueFieldElement generator(parent_);
-    ResidueFieldElement quotient_generator(parent_);
-    ResidueFieldElement image(parent_);
 
     parent_.cardinality(flint::FmpzRef(q));
     fmpz_sub_ui(group_order.raw(), q.raw(), 1);
     if (fmpz_divisible(group_order.raw(), ell.raw()) == 0) {
         return false;
     }
-    fmpz_divexact(cofactor.raw(), group_order.raw(), ell.raw());
 
+    // ell = 2 on a degree-one field F_p: p is odd here (2 | p - 1), and the
+    // only element of order 2 in F_p^* is -1, so for every multiplicative
+    // generator g the quotient generator g^((p - 1)/2) below is -1.  The
+    // image x^((p - 1)/2) is the Legendre symbol (x/p) (Euler's criterion),
+    // and the loop below returns 0 when it is 1 and 1 when it is -1.
+    // fmpz_jacobi with the odd prime p is that Legendre symbol, so this
+    // returns the same log without the generator search or the order
+    // factorizations.  A zero symbol cannot occur (x is nonzero mod p).
+    if (parent_.degree() == 1 && fmpz_equal_ui(ell.raw(), 2) != 0) {
+        flint::Fmpz value;
+        if (degree_one_scalar(flint::FmpzRef(value))) {
+            const int symbol = fmpz_jacobi(value.raw(), parent_.p_.raw());
+            if (symbol == 1 || symbol == -1) {
+                fmpz_set_ui(out.raw(), symbol == 1 ? 0 : 1);
+                return true;
+            }
+        }
+    }
+
+    ResidueFieldElement generator(parent_);
+    ResidueFieldElement quotient_generator(parent_);
+    ResidueFieldElement image(parent_);
+    fmpz_divexact(cofactor.raw(), group_order.raw(), ell.raw());
     if (!parent_.multiplicative_generator(generator) ||
         !quotient_generator.pow_fmpz(generator,
                                      flint::FmpzConstRef(cofactor)) ||
