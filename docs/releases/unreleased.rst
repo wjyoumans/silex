@@ -159,6 +159,28 @@ Added
 Changed
 -------
 
+- On a quadratic order, the saturation proof that ends a ``proven``
+  ``ClassGroupContext::try_certify_with_units`` request scans auxiliary
+  primes up to 2048 instead of 31.  Class and unit validation reaches that
+  call on a real quadratic ``x^2 - x - N`` before any index-one selection;
+  with the old bound the scan never reached the auxiliary primes that decide
+  these fields (107 to 1061 on the ``proven`` rows), so validation went on to
+  a Belabas-Friedman evaluation and repeated the saturation scan with no
+  bound.  The proof now usually completes in the first call, with the same
+  auxiliary primes and the same proof record (state, rank, target rank,
+  column count).  The bound is a cutoff, not a proof parameter: a scan that
+  reaches it fails, leaves the state unchanged, and validation continues
+  exactly as before, so an unsaturated candidate still fails in finite time.
+  Other degrees keep the bound 31.  The JSON outputs and saturation records
+  of the 179 ``proven`` corpus rows are identical after removing timing keys.
+  Warm per-repeat callgrind ``Ir`` of the ``proven`` class and unit
+  transaction falls by 28.4% on ``real_quadratic_d100000001`` (115.01M to
+  82.38M), 22.0% on ``real_quadratic_d100000005`` (148.29M to 115.65M) and
+  5.4% on ``real_quadratic_d10000000005`` (606.48M to 574.02M); the
+  ``x^2 - 31333`` control is unchanged.  A direct call on a quadratic
+  candidate that is unsaturated now scans up to 2048 before it fails.
+  ``Ir`` only; no wall-time claim.
+
 - ``ResidueFieldElement::quotient_log_mod_prime`` with ``ell = 2`` on a
   degree-one residue field returns the Legendre symbol of the residue (0 for
   a square, 1 otherwise, by Euler's criterion) without searching for a
