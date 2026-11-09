@@ -1745,6 +1745,36 @@ bool check_proven_certify_value_shared(const FieldSetup& setup,
         counts.offered_taken != 0) {
         return false;
     }
+    // Positive control: a cubic order, which the first-site shortcut does not
+    // cover, reaches the same counted label through the same transaction.
+    {
+        const silex::Order& cubic_order = cubic.maximal_order;
+        silex::ClassGroupComputeOptions cubic_options;
+        sflint::Fmpz cubic_bound;
+        CertifyProductCounts cubic_counts;
+        silex::DiagnosticsContext cubic_diagnostics;
+        silex::diagnostics_context_init(cubic_diagnostics);
+        silex::diagnostics_set_profiling(
+                cubic_diagnostics, true,
+                silex::diagnostics_module_bit(
+                        silex::DiagnosticsModule::unit_group),
+                count_certify_product_events, &cubic_counts);
+        silex::ClassGroupContext cubic_class_group;
+        silex::OrderUnitGroup cubic_units;
+        silex::detail::ClassUnitTransactionReport cubic_report;
+        if (!configure_native_options(cubic_options, cubic_bound,
+                                      cubic_order)) {
+            return false;
+        }
+        cubic_options.diagnostics = &cubic_diagnostics;
+        if (!silex::detail::compute_class_unit_transaction(
+                    cubic_units, cubic_class_group, cubic_order,
+                    sflint::FmpzConstRef(cubic_bound), cubic_options, 128,
+                    cubic_report) ||
+            cubic_counts.certify_steps == 0) {
+            return false;
+        }
+    }
 #endif
 
     silex::detail::ZetaCertifyProduct product;
