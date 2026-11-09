@@ -167,8 +167,9 @@ Changed
   and for ``ell > 2`` takes each column from one ``ResidueFieldQuotientLog``
   per prime instead of a generator search per entry.  Those column values can
   differ from before by one unit mod ``ell`` per prime, which leaves every
-  rank mod ``ell`` unchanged, so the same primes are walked and the same proof
-  record (state, rank, target rank, column count) is published.  The JSON
+  rank mod ``ell`` unchanged, so the same primes are walked and the same public
+  saturation record (``ell`` and status) is published; the rank, target rank
+  and column count are kept in a private record and are unchanged too.  The JSON
   outputs of the 179 ``proven`` corpus rows are identical after removing
   timing keys, in single and warm runs.  Warm per-repeat callgrind ``Ir`` of
   the ``proven`` class and unit transaction falls by 15.8% on
