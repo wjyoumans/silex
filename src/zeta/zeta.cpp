@@ -2488,13 +2488,54 @@ bool bf_residue_degrees_from_distinct_deg_nmod(
     return !out.empty();
 }
 
+// The residue degrees {1, 2} of a cubic defining polynomial f modulo an odd
+// prime p at which the discriminant is a non-square, without x^p mod f.
+// Returns false, and leaves `out` alone, for any other degree, for p = 2,
+// and when the discriminant is a square or 0 modulo p; those primes keep
+// the root count of bf_residue_degrees_from_small_squarefree_nmod.
+//
+// Stickelberger's theorem (R. G. Swan, Factorization of polynomials over
+// finite fields, Pacific J. Math. 12 (1962), 1099-1106, Theorem 1, there
+// credited to Stickelberger, 1897): for f monic with p-adic integral
+// coefficients, of degree n, squarefree modulo p, with r irreducible
+// factors modulo p, r = n mod 2 exactly when disc(f) is a square in Q_p.
+// For p odd and disc(f) prime to p, disc(f) is a square in Q_p exactly
+// when it is a square modulo p (Hensel's lemma), so
+// (disc(f) / p) = (-1)^(n - r).  Here f is monic integral
+// (bf_init_residue_degree_context) and the route's gate
+// (bf_residue_degree_context_uses_defining_polynomial) has excluded p
+// dividing the order discriminant or the equation-order index, so
+// disc(f) = [O : Z[theta]]^2 disc(O) (Cohen, GTM 138, Proposition 4.4.4)
+// is prime to p, f is squarefree modulo p, and (disc(f) / p) =
+// (disc(O) / p).  With n = 3, (disc(O) / p) = -1 gives r = 2, and the only
+// splitting of 3 into two parts is 1 + 2: one root, as the root count would
+// find, returned as {1, 2} in the order of the root-count path.
+bool bf_cubic_nonsquare_discriminant_residue_degrees_ui(
+        std::vector<slong>& out,
+        const BfResidueDegreeContext& context,
+        ulong p) noexcept {
+    if (context.defining_degree != 3 || !context.has_order_discriminant ||
+        p < 3 || (p & 1) == 0) {
+        return false;
+    }
+    const ulong residue = fmpz_fdiv_ui(context.order_discriminant.raw(), p);
+    if (residue == 0 || n_jacobi_unsigned(residue, p) != -1) {
+        return false;
+    }
+    out.assign({1, 2});
+    return true;
+}
+
+// `discriminant_character` false skips
+// bf_cubic_nonsquare_discriminant_residue_degrees_ui, as a test reference.
 bool bf_residue_degrees_from_equation_order_nmod(
         std::vector<slong>& out,
         const Order& order,
         const BfResidueDegreeContext& context,
         std::vector<slong>& degree_scratch,
         ulong modulus,
-        const DiagnosticsContext* diagnostics) noexcept {
+        const DiagnosticsContext* diagnostics,
+        bool discriminant_character = true) noexcept {
     SILEX_PROFILE_SCOPE(
             diagnostics, DiagnosticsModule::unit_group,
             "unit_group.zeta_bf.term.prime_decomposition_type.nmod");
@@ -2502,6 +2543,11 @@ bool bf_residue_degrees_from_equation_order_nmod(
                 static_cast<std::size_t>(context.defining_degree) ||
         modulus < 2) {
         return false;
+    }
+    if (discriminant_character &&
+        bf_cubic_nonsquare_discriminant_residue_degrees_ui(out, context,
+                                                           modulus)) {
+        return true;
     }
 
     // The degrees depend only on the defining polynomial and p, so each
@@ -6587,6 +6633,57 @@ bool ZetaBfTestEntry::cyclotomic_residue_degrees(
         primes.push_back(p);
         degrees.push_back(std::move(closed_form));
         nmod_degrees.push_back(std::move(nmod));
+    }
+    return true;
+}
+
+bool ZetaBfTestEntry::cubic_residue_degrees(
+        std::vector<ulong>& primes,
+        std::vector<std::vector<slong>>& degrees,
+        std::vector<std::vector<slong>>& reference_degrees,
+        std::vector<std::vector<slong>>& shortcut_degrees,
+        const Order& order,
+        ulong first,
+        ulong end) noexcept {
+    primes.clear();
+    degrees.clear();
+    reference_degrees.clear();
+    shortcut_degrees.clear();
+    if (!order.has_basis() || !order.is_maximal()) {
+        return false;
+    }
+
+    BfResidueDegreeContext context;
+    if (!bf_init_residue_degree_context(context, order) ||
+        !context.has_defining_polynomial_route) {
+        return false;
+    }
+    std::vector<slong> degree_scratch(static_cast<std::size_t>(
+            FLINT_MAX(order.degree(), WORD(1))));
+    for (ulong p = first <= 2 ? UWORD(2) : n_nextprime(first - 1, 1);
+         p < end; p = n_nextprime(p, 1)) {
+        std::vector<slong> route;
+        if (!bf_residue_degrees_from_defining_polynomial_ui(
+                    route, context, order, degree_scratch, p, nullptr)) {
+            route.clear();
+        }
+        std::vector<slong> reference;
+        if (!bf_residue_degree_context_uses_defining_polynomial(context,
+                                                                p) ||
+            !bf_residue_degrees_from_equation_order_nmod(
+                    reference, order, context, degree_scratch, p, nullptr,
+                    false)) {
+            reference.clear();
+        }
+        std::vector<slong> shortcut;
+        if (!bf_cubic_nonsquare_discriminant_residue_degrees_ui(
+                    shortcut, context, p)) {
+            shortcut.clear();
+        }
+        primes.push_back(p);
+        degrees.push_back(std::move(route));
+        reference_degrees.push_back(std::move(reference));
+        shortcut_degrees.push_back(std::move(shortcut));
     }
     return true;
 }

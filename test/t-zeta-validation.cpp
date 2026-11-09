@@ -3146,6 +3146,120 @@ bool check_cyclotomic_residue_degrees() noexcept {
                    kEnd, unused, unused);
 }
 
+// The cubic residue degrees of the defining-polynomial route, with the
+// non-square discriminant shortcut, equal those of the root-count path
+// without it on every prime of [2, end).  The shortcut answers exactly at
+// the odd primes p with (disc(O) / p) = -1, with {1, 2}; at the primes the
+// route covers, the root-count path gives {1, 2} exactly there
+// (Stickelberger's theorem).  `shortcut` counts the primes the shortcut
+// answers within the route.
+bool check_cubic_residue_degree_field(const silex::Order& order,
+                                      ulong end,
+                                      slong& shortcut) noexcept {
+    std::vector<ulong> primes;
+    std::vector<std::vector<slong>> degrees;
+    std::vector<std::vector<slong>> reference;
+    std::vector<std::vector<slong>> shortcut_degrees;
+    sflint::Fmpz discriminant;
+    if (order.degree() != 3 ||
+        !order.discriminant(sflint::FmpzRef(discriminant)) ||
+        !silex::detail::TestHookAccess::zeta_bf_cubic_residue_degrees(
+                primes, degrees, reference, shortcut_degrees, order, 2,
+                end) ||
+        primes.empty() || degrees.size() != primes.size() ||
+        reference.size() != primes.size() ||
+        shortcut_degrees.size() != primes.size()) {
+        return false;
+    }
+    const std::vector<slong> one_two = {1, 2};
+    slong covered = 0;
+    for (std::size_t i = 0; i < primes.size(); ++i) {
+        const ulong p = primes[i];
+        if (degrees[i] != reference[i]) {
+            return false;
+        }
+        const ulong residue = fmpz_fdiv_ui(discriminant.raw(), p);
+        const bool nonsquare = p != 2 && residue != 0 &&
+                               n_jacobi_unsigned(residue, p) == -1;
+        if (nonsquare != !shortcut_degrees[i].empty() ||
+            (nonsquare && shortcut_degrees[i] != one_two)) {
+            return false;
+        }
+        if (reference[i].empty()) {
+            continue;
+        }
+        ++covered;
+        if (p != 2 && nonsquare != (reference[i] == one_two)) {
+            return false;
+        }
+        if (nonsquare) {
+            ++shortcut;
+        }
+    }
+    return covered > 0;
+}
+
+bool check_cubic_residue_degrees() noexcept {
+    // S_3 cubics: x^3 - x - 1 (D = -23), x^3 - x^2 + 2x - 1,
+    // x^3 - 2, x^3 - 7, x^3 - 10 (3 divides the index of Z[x]),
+    // x^3 - 4x^2 - 8x - 1 (D = 2213), x^3 - 11x^2 - 5x + 16 and
+    // x^3 + x + 200, and the Dedekind cubic x^3 - x^2 - 2x - 8 (2
+    // divides the index).  Cyclic cubics, whose discriminant is a square:
+    // the simplest cubics x^3 - a x^2 - (a + 3) x - 1 for a = 1 and 12,
+    // and x^3 - 3x + 1 (psi_9, taken by the real-cyclotomic closed form).
+    const slong s3[][3] = {{-1, -1, 0},  {-1, 2, -1}, {-2, 0, 0},
+                           {-7, 0, 0},   {-10, 0, 0}, {-1, -8, -4},
+                           {16, -5, -11}, {200, 1, 0}, {-8, -2, -1}};
+    const slong cyclic[][3] = {{-1, -4, -1}, {-1, -15, -12}, {1, -3, 0}};
+    constexpr ulong kEnd = 20000;
+    for (const auto& coefficients : s3) {
+        slong shortcut = 0;
+        if (!check_cubic_residue_degree_field(
+                    setup_from_coefficients(coefficients, 3).maximal_order,
+                    kEnd, shortcut) ||
+            shortcut < 500) {
+            return false;
+        }
+    }
+    for (const auto& coefficients : cyclic) {
+        slong shortcut = 0;
+        if (!check_cubic_residue_degree_field(
+                    setup_from_coefficients(coefficients, 3).maximal_order,
+                    kEnd, shortcut) ||
+            shortcut != 0) {
+            return false;
+        }
+    }
+
+    // 2x^3 - 3: not monic, so no defining-polynomial route.  Its maximal
+    // order contains Z[2 beta], beta a root, with basis 1, 2 beta,
+    // 4 beta^2 (2 beta is a root of x^3 - 12).
+    sflint::FmpqPoly non_monic;
+    sflint::fmpq_poly_zero(non_monic);
+    sflint::fmpq_poly_set_coeff_si(non_monic, 3, 2);
+    sflint::fmpq_poly_set_coeff_si(non_monic, 0, -3);
+    FieldSetup non_monic_setup;
+    non_monic_setup.field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(non_monic));
+    sflint::FmpqMat alpha_basis(3, 3);
+    fmpq_set_si(fmpq_mat_entry(alpha_basis.raw(), 0, 0), 1, 1);
+    fmpq_set_si(fmpq_mat_entry(alpha_basis.raw(), 1, 1), 2, 1);
+    fmpq_set_si(fmpq_mat_entry(alpha_basis.raw(), 2, 2), 4, 1);
+    const silex::Order alpha_order = silex::Order::from_basis(
+            non_monic_setup.field, sflint::FmpqMatConstRef(alpha_basis));
+    non_monic_setup.maximal_order = silex::Order(non_monic_setup.field);
+    std::vector<ulong> primes;
+    std::vector<std::vector<slong>> degrees;
+    std::vector<std::vector<slong>> reference;
+    std::vector<std::vector<slong>> shortcut_degrees;
+    return alpha_order.is_defined() &&
+           non_monic_setup.maximal_order.maximal_order(alpha_order) &&
+           !silex::detail::TestHookAccess::zeta_bf_cubic_residue_degrees(
+                   primes, degrees, reference, shortcut_degrees,
+                   non_monic_setup.maximal_order, 2, 100) &&
+           primes.empty();
+}
+
 // The linear-factor counts stored in the residue-degree cache are the
 // number of degree-one primes above p (checked against decompose_prime),
 // a later Belabas-Friedman evaluation consumes them (a wrong count changes
@@ -3379,6 +3493,7 @@ int main() {
                    !check_linear_factor_batches() ||
                    !check_cyclotomic_linear_factor_counts() ||
                    !check_cyclotomic_residue_degrees() ||
+                   !check_cubic_residue_degrees() ||
                    !check_word_kernel_squarings() ||
                    !check_quartic_residue_degrees() ||
                    !check_word_residue_degrees() ||

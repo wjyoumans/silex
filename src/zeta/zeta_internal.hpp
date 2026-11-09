@@ -272,6 +272,24 @@ class ZetaBfTestEntry {
             const Order& order,
             ulong first,
             ulong end) noexcept;
+    // The residue degrees of a cubic defining polynomial from the route,
+    // with the non-square discriminant shortcut
+    // (bf_cubic_nonsquare_discriminant_residue_degrees_ui), against the
+    // route's root-count and distinct-degree path without it.  For each
+    // prime p in [first, end), in increasing order, `primes` receives p,
+    // `degrees` the route's degrees, `reference_degrees` those of the path
+    // without the shortcut, and `shortcut_degrees` the shortcut's alone,
+    // each empty where it does not apply to p (the shortcut also where the
+    // route's gate excludes p).  Returns false when `order` is not a
+    // maximal order with a basis or has no defining-polynomial route.
+    static bool cubic_residue_degrees(
+            std::vector<ulong>& primes,
+            std::vector<std::vector<slong>>& degrees,
+            std::vector<std::vector<slong>>& reference_degrees,
+            std::vector<std::vector<slong>>& shortcut_degrees,
+            const Order& order,
+            ulong first,
+            ulong end) noexcept;
     // The word kernel's unreduced square of x^k mod f, with symmetric
     // squaring in `symmetric` and the full i, j loop in `full`, for
     // `power` of 2 to 20 entries, each at most the kernel's prime limit for

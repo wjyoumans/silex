@@ -831,6 +831,21 @@ public:
                 nmod_degrees, order, first, end);
     }
 
+    // The cubic non-square discriminant shortcut of the residue degrees
+    // against the root-count path (see ZetaBfTestEntry).
+    static bool zeta_bf_cubic_residue_degrees(
+            std::vector<ulong>& primes,
+            std::vector<std::vector<slong>>& degrees,
+            std::vector<std::vector<slong>>& reference_degrees,
+            std::vector<std::vector<slong>>& shortcut_degrees,
+            const Order& order,
+            ulong first,
+            ulong end) noexcept {
+        return ZetaBfTestEntry::cubic_residue_degrees(
+                primes, degrees, reference_degrees, shortcut_degrees, order,
+                first, end);
+    }
+
     // The word kernel's two squarings and Frobenius powers (see
     // ZetaBfTestEntry).
     static bool zeta_bf_word_square(std::vector<ulong>& symmetric,
