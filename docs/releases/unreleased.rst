@@ -467,6 +467,26 @@ Changed
   single cold transaction costs about 3K ``Ir`` more.  ``Ir`` only; no
   wall-time claim.
 
+- On the ``proven`` route in degree three and above, the Belabas-Friedman
+  validation enclosure of hR is computed once per transaction instead of
+  twice: a valid enclosure cached for the same order and cutoff at a higher
+  precision (the hnf unit build asks at its work precision of at least 160
+  bits) now serves the later requests at the transaction precision (the hnf
+  analytic certification and the zeta certify step of the refine loop)
+  instead of a second validation.  The cutoff, error bound and work
+  precision of the enclosure do not depend on the requested precision,
+  which enters only the final rounding and the log-radius check that the
+  cached enclosure passed at its own precision; a failed entry is reused
+  only at its own precision.  Outputs are identical on the 16 cubic and
+  quartic rows measured.  Against baseline commit ``cb46e009``, warm-repeat
+  callgrind ``Ir`` per class and unit transaction
+  (``silex-class-unit-instance --mode proven``, ``profile-release``) falls
+  from 218.7M to 201.7M in total (-7.8%), by 4.0% to 14.2% on the 15 cubic
+  rows (``simplest_cubic_a4`` -14.2%, ``simplest_cubic_a10`` -13.9%,
+  ``simplest_cubic_a8`` -13.8%, ``simplest_cubic_a1`` -13.1%,
+  ``simplest_cubic_a12`` -7.9%), and is unchanged on ``pure_x4_minus_7``.
+  ``Ir`` only; no wall-time claim.
+
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the

@@ -190,7 +190,7 @@ bool check_cache_separation(const FieldSetup& setup) noexcept {
         !cache.has_validation(max_cutoff, precision + 32) ||
         cache.has_validation(max_cutoff, precision) ||
         !cache.ensure(setup.maximal_order, precision, nullptr, nullptr, true) ||
-        !cache.has_validation(max_cutoff, precision) ||
+        !cache.has_validation(max_cutoff, precision + 32) ||
         cache.has_bf_audit(max_cutoff, precision)) {
         return false;
     }
@@ -212,6 +212,77 @@ bool check_cache_separation(const FieldSetup& setup) noexcept {
                        strict->error_bound.raw()) != 0 &&
            sflint::arb_overlaps(cache.bf_value(), strict->value) &&
            sflint::arb_overlaps(cache.value(), validation_snapshot);
+}
+
+// A valid validation enclosure cached at a higher precision serves a
+// request at a lower one without a second validation; a lower-precision
+// entry, an entry for another cutoff, or a failed entry does not, and the
+// validation runs at the request.
+bool check_validation_reuse_at_higher_precision(
+        const FieldSetup& setup) noexcept {
+    constexpr ulong max_cutoff = 20000;
+    constexpr slong precision = 128;
+    const silex::Order& order = setup.maximal_order;
+
+    silex::detail::AnalyticClassRegulatorCache cache;
+    cache.configure_validation(max_cutoff);
+    if (!cache.ensure(order, precision + 32, nullptr, nullptr, true) ||
+        !cache.has_validation(max_cutoff, precision + 32)) {
+        return false;
+    }
+    sflint::Arb high;
+    sflint::arb_set(sflint::ArbRef(high), cache.value());
+    // has_validation() reports the computed slot: still the higher one.
+    if (!cache.ensure(order, precision, nullptr, nullptr, true) ||
+        !cache.validation_active() ||
+        !cache.has_validation(max_cutoff, precision + 32) ||
+        cache.has_validation(max_cutoff, precision) ||
+        cache.value_unconditional() || cache.value_bf_audit() != nullptr ||
+        ::arb_equal(cache.value().raw(), high.raw()) == 0 ||
+        !cache.ensure_validation(order, max_cutoff, precision, nullptr) ||
+        cache.has_validation(max_cutoff, precision) ||
+        ::arb_equal(cache.zeta_validation_value().raw(), high.raw()) == 0) {
+        return false;
+    }
+
+    // A lower-precision entry does not serve a higher request.
+    silex::detail::AnalyticClassRegulatorCache low;
+    low.configure_validation(max_cutoff);
+    if (!low.ensure(order, precision, nullptr, nullptr, true) ||
+        !low.ensure(order, precision + 32, nullptr, nullptr, true) ||
+        !low.has_validation(max_cutoff, precision + 32) ||
+        low.has_validation(max_cutoff, precision)) {
+        return false;
+    }
+
+    // An entry for another cutoff does not serve this one.
+    silex::detail::AnalyticClassRegulatorCache recut;
+    if (!recut.ensure_validation(order, max_cutoff, precision + 32,
+                                 nullptr) ||
+        !recut.ensure_validation(order, max_cutoff + 1, precision,
+                                 nullptr) ||
+        !recut.has_validation(max_cutoff + 1, precision) ||
+        recut.has_validation(max_cutoff, precision + 32)) {
+        return false;
+    }
+
+    // A failed entry is not taken at a lower precision: the validation
+    // runs again there, as on a fresh cache.
+    constexpr ulong short_cutoff = 10;
+    silex::detail::AnalyticClassRegulatorCache failed;
+    silex::detail::AnalyticClassRegulatorCache fresh;
+    if (failed.ensure_validation(order, short_cutoff, precision + 32,
+                                 nullptr) ||
+        failed.validation_active()) {
+        return false;
+    }
+    const bool again =
+            failed.ensure_validation(order, short_cutoff, precision, nullptr);
+    const bool direct =
+            fresh.ensure_validation(order, short_cutoff, precision, nullptr);
+    return again == direct &&
+           failed.has_validation(short_cutoff, precision) ==
+                   fresh.has_validation(short_cutoff, precision);
 }
 
 bool configure_native_options(silex::ClassGroupComputeOptions& options,
@@ -1628,6 +1699,74 @@ bool check_proven_certify_value_shared(const FieldSetup& setup,
                     : reference.value_bf_audit() != nullptr &&
                               same_bf_audit(*reference.value_bf_audit(),
                                             product.bf_audit));
+}
+
+struct ValidationReuseCounts {
+    slong validations = 0;
+    slong reused = 0;
+};
+
+void count_validation_reuse_events(void* user,
+                                   silex::DiagnosticsModule,
+                                   silex::ProfileEvent event,
+                                   const char*,
+                                   const char* label) noexcept {
+    ValidationReuseCounts* counts = static_cast<ValidationReuseCounts*>(user);
+    if (label == nullptr) {
+        return;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label,
+                    "unit_group.zeta_bf.zeta_validation."
+                    "class_regulator_product") == 0) {
+        ++counts->validations;
+    } else if (event == silex::ProfileEvent::event &&
+               std::strcmp(label,
+                           "unit_group.analytic_cache."
+                           "validation_reused_at_higher_precision") == 0) {
+        ++counts->reused;
+    }
+}
+
+// On the proven hnf route of a small cubic, the requests at the transaction
+// precision (the hnf analytic certification and the zeta certify step of
+// the refine loop) take the validation enclosure the hnf unit build cached
+// at its higher work precision: one validation, not two.
+bool check_proven_hnf_certify_reuses_validation(
+        const FieldSetup& setup) noexcept {
+    const silex::Order& order = setup.maximal_order;
+    silex::ClassGroupComputeOptions options;
+    sflint::Fmpz factor_base_bound;
+    if (!configure_native_options(options, factor_base_bound, order)) {
+        return false;
+    }
+    ValidationReuseCounts counts;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::unit_group),
+            count_validation_reuse_events, &counts);
+    options.diagnostics = &diagnostics;
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    silex::detail::ClassUnitTransactionReport report;
+    if (!silex::detail::compute_class_unit_transaction(
+                units, class_group, order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128,
+                report) ||
+        report.class_group_certification !=
+                silex::CertificationMode::proven ||
+        report.unit_group_certification != silex::CertificationMode::proven) {
+        return false;
+    }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    if (counts.validations != 1 || counts.reused < 1) {
+        return false;
+    }
+#endif
+    return true;
 }
 
 // In degree three the grh default hR is never the coarse value: ensure()
@@ -3111,6 +3250,7 @@ int main() {
     const FieldSetup cubic = cubic_blocker();
     const FieldSetup quartic = quartic_blocker();
     const slong simplest_cubic_a6[] = {-1, -9, -6};
+    const slong simplest_cubic_a1[] = {-1, -4, -1};
     const slong d12_coefficients[] = {1, 0, -2, 0, 2, 1, 1, 1, 2, -1, 0, -1};
     const slong phi19_coefficients[] = {1, 1, 1, 1, 1, 1, 1, 1, 1,
                                         1, 1, 1, 1, 1, 1, 1, 1, 1};
@@ -3127,6 +3267,9 @@ int main() {
                    !check_producer(cubic, 1008, 20000) ||
                    !check_producer(quartic, 1971, 30000) ||
                    !check_cache_separation(cubic) ||
+                   !check_validation_reuse_at_higher_precision(cubic) ||
+                   !check_proven_hnf_certify_reuses_validation(
+                           setup_from_coefficients(simplest_cubic_a1, 3)) ||
                    !check_transaction_failure_leaves_outputs_unset(cubic) ||
                    !check_transaction_failure_leaves_outputs_unset(quartic) ||
                    !check_residue_degree_differentials() ||

@@ -931,6 +931,24 @@ public:
             validation_active_ = validation_valid_ > 0;
             return validation_active_;
         }
+        // A valid enclosure cached for this cutoff at a higher precision
+        // serves the request instead of a second validation.  It is the
+        // same Belabas-Friedman (GRH) enclosure of hR: the cutoff, the
+        // error bound and the work-precision loop do not depend on the
+        // precision, which enters only the final exp, the residue-to-hR
+        // conversion and the log-radius check
+        // (zeta_class_regulator_product_validation_impl), and the cached
+        // enclosure passed that check at its own precision.  A failed
+        // entry is reused only at its own precision.
+        if (validation_valid_ > 0 &&
+            validation_computed_max_cutoff_ == max_cutoff &&
+            validation_precision_ > precision) {
+            SILEX_PROFILE_EVENT(diagnostics, DiagnosticsModule::unit_group,
+                                "unit_group.analytic_cache."
+                                "validation_reused_at_higher_precision");
+            validation_active_ = true;
+            return true;
+        }
 
         validation_computed_max_cutoff_ = max_cutoff;
         validation_precision_ = precision;
@@ -948,6 +966,9 @@ public:
         return validation_active_;
     }
 
+    // True when the cached validation entry is valid and was computed for
+    // exactly this cutoff and precision (an entry at a higher precision
+    // also serves ensure_validation() at this one, but is not reported).
     bool has_validation(ulong max_cutoff,
                               slong precision) const noexcept {
         return validation_valid_ > 0 &&
