@@ -452,6 +452,32 @@ namespace {
 
 constexpr ulong kRowModuleModRankPrime = UWORD(27449);
 constexpr slong kAnalyticProofAuxPrimeBound = 31;
+// Auxiliary prime bound of the saturation proof that ends
+// try_certify_with_units on a quadratic order.  The call runs before any
+// analytic index-one selection, so the relations may be unsaturated at some
+// ell | h_cand; then no auxiliary prime brings the discrete-logarithm rank to
+// its target and an unbounded scan would never return.  The bound is a
+// performance cutoff, not a proof parameter.  A scan that reaches it fails,
+// the transaction restores the certification state, and the caller goes on
+// as before: class/unit validation (src/order_unit/validation.cpp) runs the
+// Belabas-Friedman selection and then the saturation proof with no fixed
+// bound (kComputeProofClassAuxMax, as source buch3.c:primecertify scans).  A
+// success is the same proof, auxiliary primes scanned upward from 2, so it
+// stops at the same prime with the same records.  The value comes from the
+// proven benchmark rows.  On the real quadratics x^2 - x - N that reach this
+// call (discriminants 10^8 + 1, 10^8 + 5, 10^10 + 5, 10^12 + 9, 10^14 + 9)
+// the deciding auxiliary prime is at most 397 for ell <= 7 and 1061 for
+// ell = 53, and on every proven row the saturation scans decide by 449 for
+// ell <= 7.  2048 is about twice the largest.
+//
+// Other degrees keep kAnalyticProofAuxPrimeBound.  Validation reaches this
+// call on a real quadratic with no earlier selection, but in higher degree
+// it first tries the Belabas-Friedman selection and proof whenever the unit
+// rank exceeds one or zeta validation is enabled, so there the call follows
+// a failed attempt and a larger scan mostly fails too: on
+// x^3 - 6x^2 - 9x - 1 with a 12-relation cap, seven failed scans to 2048
+// would raise the run from 78M to 527M instructions.
+constexpr slong kFirstSiteSaturationAuxPrimeBound = 2048;
 constexpr slong kCompactMaxPrecision = WORD(1) << 18;
 #if FLINT_BITS == 64
 constexpr ulong kAuxiliaryPrimeStartPower = 60;
@@ -15012,8 +15038,13 @@ bool ClassGroupContext::try_certify_with_units(
     }
 
     // Unconditional class-group proof by saturation at every p | h_cand.
+    flint::Fmpz saturation_aux_bound;
+    flint::fmpz_set_si(flint::FmpzRef(saturation_aux_bound),
+                       parent_.degree() == 2
+                               ? kFirstSiteSaturationAuxPrimeBound
+                               : kAnalyticProofAuxPrimeBound);
     if (try_prove_class_order_saturation_with_units_(
-                units, flint::FmpzConstRef(aux_bound))) {
+                units, flint::FmpzConstRef(saturation_aux_bound))) {
         return transaction.finish(true);
     }
 

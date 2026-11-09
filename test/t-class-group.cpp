@@ -6043,11 +6043,17 @@ int test_saturation_promotion_requires_every_class_order_prime() {
     sflint::Fmpz index_bound;
     assert(set_fmpz_si(aux_bound, 200));
 
-    // A failed proven request leaves every proof status untouched.
+    // A failed proven request leaves every proof status untouched.  On a
+    // quadratic order its saturation scan runs to a finite auxiliary prime
+    // bound (2048) before any index-one selection; at 3, where the
+    // candidate is unsaturated, no prime completes the rank, so the request
+    // must stop at that bound and fail rather than scan without end, and
+    // keep no ell-local record from the primes it did prove.
     silex::ClassGroupContext context;
     prepare_minus_23_candidate(context, maximal, 3, 9);
     assert(!context.try_certify_with_units(
             units, silex::CertificationMode::proven, 128));
+    assert(context.relation_saturation_record_count() == 0);
     assert(context.certification_status() ==
            silex::CertificationMode::unknown);
     assert(context.unit_proof_status() == silex::ProofState::not_checked);
