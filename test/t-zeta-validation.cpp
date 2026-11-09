@@ -1576,10 +1576,12 @@ bool check_grh_transaction_records_reused_coarse_audit(
                        coarse_error_bound.raw()) != 0;
 }
 
-// Counts the begin events of the zeta class-regulator product and the
-// events of the analytic cache taking the value offered by the proven
-// certify step (AnalyticClassRegulatorCache::offer_default_value).
+// Counts the begin events of the proven zeta certify step of class/unit
+// validation and of the zeta class-regulator product, and the events of the
+// analytic cache taking the value offered by that certify step
+// (AnalyticClassRegulatorCache::offer_default_value).
 struct CertifyProductCounts {
+    slong certify_steps = 0;
     slong products = 0;
     slong offered_taken = 0;
 };
@@ -1594,8 +1596,12 @@ void count_certify_product_events(void* user,
         return;
     }
     if (event == silex::ProfileEvent::begin_scope &&
-        std::strcmp(label, "unit_group.zeta_bf.class_regulator_product") ==
-                0) {
+        std::strcmp(label, "unit_group.validation_zeta_certify") == 0) {
+        ++counts->certify_steps;
+    } else if (event == silex::ProfileEvent::begin_scope &&
+               std::strcmp(label,
+                           "unit_group.zeta_bf.class_regulator_product") ==
+                       0) {
         ++counts->products;
     } else if (event == silex::ProfileEvent::event &&
                std::strcmp(label,
@@ -1624,9 +1630,17 @@ bool same_bf_audit(const silex::detail::ZetaBfRouteAudit& a,
 // with other data, and in degree three (`cubic`), where nothing is kept.
 //
 // Transaction level: a proven transaction on `setup` (x^2 - x - 2500000001,
-// D = 10000000005, whose pair reaches the certify step and then the analytic
-// index bound) evaluates the product once instead of twice under profiling.
-// The certify step's value, route flag and audit after the transaction are
+// D = 10000000005) certifies at try_certify_with_units, the first validation
+// site, so under profiling it reaches neither the certify step nor the
+// product, and nothing is offered.  Before commit b85ada41 ("perf: bounded
+// first saturation scan on quadratic orders in try_certify_with_units") the
+// first site's saturation scan stopped at auxiliary prime 31, where no prime
+// gives a discrete-logarithm column on a real quadratic, so this pair went on
+// to the certify step and then the analytic index bound, and the test
+// asserted one product evaluation, taken by the cache, instead of two.  The
+// scan now runs to 2048 on quadratic orders and decides here; the offer is
+// reached only when that scan fails, and is covered at the cache level above.
+// The certify step's value, route flag and audit, evaluated directly, are
 // identical to what ensure() computes with the class group's factor base,
 // the call the refine loop makes.
 bool check_proven_certify_value_shared(const FieldSetup& setup,
@@ -1725,7 +1739,10 @@ bool check_proven_certify_value_shared(const FieldSetup& setup,
         return false;
     }
 #if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
-    if (counts.products != 1 || counts.offered_taken != 1) {
+    // The first validation site certifies the pair (see the comment above
+    // and commit b85ada41), so the zeta certify step never runs.
+    if (counts.certify_steps != 0 || counts.products != 0 ||
+        counts.offered_taken != 0) {
         return false;
     }
 #endif
