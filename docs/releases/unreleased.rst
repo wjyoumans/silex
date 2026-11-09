@@ -5288,6 +5288,21 @@ Changed
   bound 30, 993.5K to 669.3K (``grh``) and 984.7K to 669.3K (``proven``).
   No timing has been measured.
 
+- The degree-one shortcut for ``Q`` now builds the prime base and the
+  relation presentation directly, instead of building the base through
+  ``FactorBase::build`` and appending each principal relation ``(p) = p``
+  through the general relation path.  The published results are unchanged:
+  the base has the same primes, ideals and blocks as ``FactorBase::build``
+  (a test compares them at bounds 2 and 30), and a probe of every published
+  field (class number, invariants, rank, regulator, torsion, labels, proof
+  records, base primes and norms, relation generators, sources and counts,
+  ideal class coordinates, S-units for S = {2}, {3} and {2, 3}, diagnostics
+  pointers and failures of the non-monic requests) is identical to the
+  previous commit at bounds 2, 3 and 30 in ``grh`` and ``proven`` mode.
+  Warm per-repeat callgrind instructions per transaction fall from 97.9K to
+  43.8K at bound 2 and from 724K to 322K at bound 30 (both ``grh`` and
+  ``proven``).  Instruction counts only; no wall time has been measured.
+
 Fixed
 -----
 

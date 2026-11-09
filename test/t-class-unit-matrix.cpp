@@ -2251,11 +2251,88 @@ bool check_degree_one_shortcut_record(
     return true;
 }
 
+// The shortcut's published base on Q equals the base FactorBase::build
+// makes: same primes (PrimeIdeal::equal), ideal HNFs, norms, ramification
+// and residue degrees, and the same FactorBase::equal.
+bool check_degree_one_shortcut_base_matches_build(
+        const FieldSetup& setup, slong bound) noexcept {
+    silex::ClassGroupComputeOptions options;
+    sflint::Fmpz factor_base_bound;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order,
+                                  silex::CertificationMode::grh)) {
+        return false;
+    }
+    sflint::fmpz_set_si(sflint::FmpzRef(factor_base_bound), bound);
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    silex::FactorBase built;
+    if (!units.compute_with_class_group(
+                class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128) ||
+        !built.define(setup.maximal_order) ||
+        !built.build(sflint::FmpzConstRef(factor_base_bound))) {
+        std::cerr << "degree-one base comparison: setup failed\n";
+        return false;
+    }
+    const silex::FactorBase* base = class_group.factor_base();
+    if (base == nullptr || base->length() != built.length() ||
+        !base->equal(built) || !built.equal(*base) ||
+        base->rational_prime_block_count() !=
+                built.rational_prime_block_count() ||
+        base->rational_prime_blocks_are_complete() !=
+                built.rational_prime_blocks_are_complete()) {
+        std::cerr << "degree-one base differs from FactorBase::build at bound "
+                  << bound << "\n";
+        return false;
+    }
+    for (slong i = 0; i < built.length(); ++i) {
+        const silex::PrimeIdeal* a = base->prime_at(i);
+        const silex::PrimeIdeal* b = built.prime_at(i);
+        silex::Ideal ideal_a(setup.maximal_order);
+        silex::Ideal ideal_b(setup.maximal_order);
+        sflint::FmpzMat hnf_a(1, 1);
+        sflint::FmpzMat hnf_b(1, 1);
+        sflint::Fmpz prime_a;
+        sflint::Fmpz prime_b;
+        sflint::Fmpz norm_a;
+        sflint::Fmpz norm_b;
+        if (a == nullptr || b == nullptr || !a->equal(*b) ||
+            !a->get_ideal(ideal_a) || !b->get_ideal(ideal_b) ||
+            !ideal_a.equal(ideal_b) ||
+            !ideal_a.get_hnf(sflint::FmpzMatRef(hnf_a)) ||
+            !ideal_b.get_hnf(sflint::FmpzMatRef(hnf_b)) ||
+            !sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(hnf_a),
+                                    sflint::FmpzMatConstRef(hnf_b)) ||
+            !a->rational_prime(sflint::FmpzRef(prime_a)) ||
+            !b->rational_prime(sflint::FmpzRef(prime_b)) ||
+            !sflint::fmpz_equal(sflint::FmpzConstRef(prime_a),
+                                sflint::FmpzConstRef(prime_b)) ||
+            !a->norm(sflint::FmpzRef(norm_a)) ||
+            !b->norm(sflint::FmpzRef(norm_b)) ||
+            !sflint::fmpz_equal(sflint::FmpzConstRef(norm_a),
+                                sflint::FmpzConstRef(norm_b)) ||
+            a->ramification_index() != b->ramification_index() ||
+            a->residue_degree() != b->residue_degree() ||
+            a->degree() != b->degree()) {
+            std::cerr << "degree-one base prime " << i
+                      << " differs from FactorBase::build at bound " << bound
+                      << "\n";
+            return false;
+        }
+    }
+    return true;
+}
+
 int test_degree_one_shortcut_records() {
     const slong degree_one[] = {0};
     FieldSetup setup = setup_from_coefficients(degree_one, 1);
     const silex::CertificationMode modes[] = {
             silex::CertificationMode::grh, silex::CertificationMode::proven};
+    if (!check_degree_one_shortcut_base_matches_build(setup, 2) ||
+        !check_degree_one_shortcut_base_matches_build(setup, 30)) {
+        return 1;
+    }
     for (silex::CertificationMode mode : modes) {
         if (!check_degree_one_shortcut_record(
                     "degree-one shortcut record", setup, mode, 2, {2}) ||
