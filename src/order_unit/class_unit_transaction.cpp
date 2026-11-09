@@ -863,6 +863,9 @@ struct SmallFieldAttemptStall {
 // small-field base (ClassUnitTransactionContext::grh_small_field_attempt).
 // `galois_images`, when given, is the automorphism data of the Galois-image
 // retry (ClassUnitTransactionContext::grh_small_field_galois_images).
+// `proven_prepass_images`, when given, is the automorphism data of a proven
+// degree-4 Galois order for the relation-completion prepass
+// (ClassUnitTransactionContext::proven_prepass_galois_images).
 // `stall`, when given, seeds the run context's early-stall storage
 // (ClassUnitTransactionContext::grh_small_field_early_stall_images) and
 // receives whether the attempt stopped as rank-stalled
@@ -884,7 +887,8 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
         ClassUnitTransactionReport& audit,
         bool grh_small_field_attempt,
         CyclotomicGaloisImages* galois_images = nullptr,
-        SmallFieldAttemptStall* stall = nullptr) noexcept {
+        SmallFieldAttemptStall* stall = nullptr,
+        CyclotomicGaloisImages* proven_prepass_images = nullptr) noexcept {
     ClassGroupContext candidate_class_group;
     OrderUnitGroup candidate_units;
     ClassUnitTransactionContext transaction_context{
@@ -902,6 +906,7 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
                           options.max_relations);
     }
     transaction_context.grh_small_field_galois_images = galois_images;
+    transaction_context.proven_prepass_galois_images = proven_prepass_images;
     if (stall != nullptr) {
         transaction_context.grh_small_field_early_stall_images =
                 stall->early_stall_images;
@@ -1277,21 +1282,25 @@ bool compute_class_unit_transaction_impl(
     }
     if (!grh_small_field.selected ||
         outcome != ClassUnitAttemptOutcome::published) {
-        // Prototype: Galois images of the proven relation search on a
-        // degree 3 or 4 field with automorphisms.
+        // A proven request on a Galois field of degree
+        // kProvenGaloisImageDegree hands its automorphisms to the
+        // relation-completion prepass (reference buch2.c 2.17.3: trim_list
+        // and the Galois images of add_rel); only the relation set changes.
         CyclotomicGaloisImages proven_galois_images;
         CyclotomicGaloisImages* proven_images = nullptr;
         if (options.requested_certification == CertificationMode::proven &&
-            order.degree() >= kProvenGaloisImageMinDegree &&
-            order.degree() <= kProvenGaloisImageMaxDegree &&
+            order.degree() == kProvenGaloisImageDegree &&
             prepare_field_automorphism_images(proven_galois_images, order) &&
-            proven_galois_images.available) {
+            proven_galois_images.available &&
+            static_cast<slong>(proven_galois_images.image_matrices.size()) ==
+                    order.degree() - 1) {
             proven_images = &proven_galois_images;
         }
         outcome = run_class_unit_attempt(
                 units, class_group, order, transaction_factor_base_bound,
                 grh_norm_bounded_base, grh_small_field, transaction_options,
-                run_plan, precision, audit, false, proven_images);
+                run_plan, precision, audit, false, nullptr, nullptr,
+                proven_images);
     }
     // The imaginary quadratic form route of a grh request (C3 of
     // docs/specs/field-families.md) that fails at run time falls back to

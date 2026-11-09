@@ -2,9 +2,13 @@
 
 #include "class_group_internal.hpp"
 
+#include "cyclotomic_galois_images_internal.hpp"
 #include "relation_search_internal.hpp"
 #include "../factor_base/factor_base_internal.hpp"
 
+#include <silex/ideal.hpp>
+#include <silex/order_element.hpp>
+#include <silex/prime_ideal.hpp>
 #include <silex/unit.hpp>
 
 #include <algorithm>
@@ -144,6 +148,188 @@ bool build_initial_subfactor_base(
     schedule.subfactor_base = std::move(yes);
     set_subfactor_base_dependency_thresholds(schedule);
     return true;
+}
+
+namespace {
+
+slong galois_orbit_root(std::vector<slong>& parent, slong index) noexcept {
+    while (parent[static_cast<std::size_t>(index)] != index) {
+        const slong next = parent[static_cast<std::size_t>(index)];
+        parent[static_cast<std::size_t>(index)] =
+                parent[static_cast<std::size_t>(next)];
+        index = next;
+    }
+    return index;
+}
+
+// True when the prime contains every row of `rows`, read as order
+// coordinates.
+bool prime_contains_rows(bool& contained,
+                         const PrimeIdeal& prime,
+                         const flint::FmpzMat& rows,
+                         OrderElement& element,
+                         flint::FmpzMat& row) noexcept {
+    contained = false;
+    const slong degree = fmpz_mat_ncols(rows.raw());
+    for (slong r = 0; r < fmpz_mat_nrows(rows.raw()); ++r) {
+        for (slong c = 0; c < degree; ++c) {
+            fmpz_set(fmpz_mat_entry(row.raw(), 0, c),
+                     fmpz_mat_entry(rows.raw(), r, c));
+        }
+        if (fmpz_mat_is_zero(row.raw())) {
+            continue;
+        }
+        slong valuation = 0;
+        if (!element.set_coordinates(flint::FmpzMatConstRef(row)) ||
+            !prime.valuation(valuation, element)) {
+            return false;
+        }
+        if (valuation < 1) {
+            return true;
+        }
+    }
+    contained = true;
+    return true;
+}
+
+}  // namespace
+
+bool build_factor_base_galois_orbit_labels(
+        SubfactorBaseSchedule& schedule,
+        const FactorBase& base,
+        const CyclotomicGaloisImages& images) noexcept {
+    schedule.galois_orbit_labels.clear();
+    const slong length = base.length();
+    if (!images.available || images.image_matrices.empty() || length <= 0) {
+        return true;
+    }
+    const PrimeIdeal* first = base.prime_at(0);
+    if (first == nullptr || first->parent() == nullptr) {
+        return false;
+    }
+    const Order& order = *first->parent();
+    if (!images.order.has_same_data(order)) {
+        return true;
+    }
+    const slong degree = order.degree();
+    std::vector<slong> parent(static_cast<std::size_t>(length));
+    for (slong i = 0; i < length; ++i) {
+        parent[static_cast<std::size_t>(i)] = i;
+    }
+    Ideal ideal(order);
+    OrderElement element(order);
+    flint::FmpzMat hnf(degree, degree);
+    flint::FmpzMat image(degree, degree);
+    flint::FmpzMat row(1, degree);
+    std::vector<slong> block_indices;
+    std::vector<char> seen;
+    for (slong block = 0; block < base.rational_prime_block_count();
+         ++block) {
+        flint::Fmpz rational_prime;
+        slong block_length = 0;
+        if (!base.rational_prime_block_data(
+                    flint::FmpzRef(rational_prime), block_length, block)) {
+            return false;
+        }
+        if (block_length <= 1) {
+            continue;
+        }
+        block_indices.assign(static_cast<std::size_t>(block_length), 0);
+        for (slong k = 0; k < block_length; ++k) {
+            slong index = -1;
+            if (!base.rational_prime_block_index(index, block, k) ||
+                index < 0 || index >= length) {
+                return false;
+            }
+            block_indices[static_cast<std::size_t>(k)] = index;
+        }
+        // As FB_aut_perm: each image goes to the first prime of the block
+        // not yet taken by the same automorphism.
+        const slong automorphisms =
+                static_cast<slong>(images.image_matrices.size());
+        seen.assign(static_cast<std::size_t>(automorphisms * block_length),
+                    0);
+        for (slong k = 0; k < block_length; ++k) {
+            const slong j = block_indices[static_cast<std::size_t>(k)];
+            const PrimeIdeal* prime = base.prime_at(j);
+            if (prime == nullptr || !prime->get_ideal(ideal) ||
+                !ideal.get_hnf(flint::FmpzMatRef(hnf))) {
+                return false;
+            }
+            for (slong a = 0; a < automorphisms; ++a) {
+                if (!cyclotomic_galois_image_coordinates(
+                            image, images, a, flint::FmpzMatConstRef(hnf))) {
+                    return false;
+                }
+                for (slong m = 0; m < block_length; ++m) {
+                    char& taken = seen[static_cast<std::size_t>(
+                            a * block_length + m)];
+                    if (taken != 0) {
+                        continue;
+                    }
+                    const slong l =
+                            block_indices[static_cast<std::size_t>(m)];
+                    const PrimeIdeal* target = base.prime_at(l);
+                    if (target == nullptr) {
+                        return false;
+                    }
+                    if (target->ramification_index() !=
+                                prime->ramification_index() ||
+                        target->residue_degree() != prime->residue_degree()) {
+                        continue;
+                    }
+                    bool contained = false;
+                    if (!prime_contains_rows(contained, *target, image,
+                                             element, row)) {
+                        return false;
+                    }
+                    if (!contained) {
+                        continue;
+                    }
+                    taken = 1;
+                    const slong root_j = galois_orbit_root(parent, j);
+                    const slong root_l = galois_orbit_root(parent, l);
+                    if (root_j < root_l) {
+                        parent[static_cast<std::size_t>(root_l)] = root_j;
+                    } else {
+                        parent[static_cast<std::size_t>(root_j)] = root_l;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    schedule.galois_orbit_labels.resize(static_cast<std::size_t>(length));
+    for (slong i = 0; i < length; ++i) {
+        schedule.galois_orbit_labels[static_cast<std::size_t>(i)] =
+                galois_orbit_root(parent, i);
+    }
+    return true;
+}
+
+void trim_to_galois_orbit_representatives(
+        std::vector<slong>& indices,
+        const SubfactorBaseSchedule& schedule) noexcept {
+    const std::vector<slong>& labels = schedule.galois_orbit_labels;
+    if (labels.empty()) {
+        return;
+    }
+    std::vector<char> present(labels.size(), 0);
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        const slong index = indices[i];
+        if (index < 0 || index >= static_cast<slong>(labels.size())) {
+            indices[kept++] = index;
+            continue;
+        }
+        const slong label = labels[static_cast<std::size_t>(index)];
+        if (present[static_cast<std::size_t>(label)] != 0) {
+            continue;
+        }
+        present[static_cast<std::size_t>(label)] = 1;
+        indices[kept++] = index;
+    }
+    indices.resize(kept);
 }
 
 bool subfactor_base_index_is_excluded(

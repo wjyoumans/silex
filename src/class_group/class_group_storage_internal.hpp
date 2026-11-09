@@ -63,10 +63,13 @@ inline constexpr slong kCappedGaloisImageMaxDegree = 20;
 // (ClassGroupRelationSearchAccess::small_field_galois_images), the same
 // floor as the Phi_n and psi_n route (prepare_cyclotomic_galois_images).
 inline constexpr slong kSmallFieldGaloisImageMinDegree = 4;
-// Prototype: field degrees on which the proven relation search adds the
-// Galois images of its relations.
-inline constexpr slong kProvenGaloisImageMinDegree = 3;
-inline constexpr slong kProvenGaloisImageMaxDegree = 4;
+// Field degree on which a proven class/unit transaction of a Galois field
+// hands its automorphisms to the relation-completion prepass, which then
+// searches one prime per Galois orbit and adds the Galois images of its
+// relations (reference buch2.c 2.17.3, trim_list lines 3640-3653 and
+// add_rel lines 2380-2410).  Degree 4 only: on the cyclic cubics measured
+// the automorphism preparation cost more than the images saved.
+inline constexpr slong kProvenGaloisImageDegree = 4;
 inline constexpr slong kCappedRealCyclotomicGaloisImageMaxDegree = 18;
 inline constexpr ulong kCappedGaloisImageMinFactorBaseBound = 300;
 
@@ -817,9 +820,10 @@ struct ClassGroupContextStorage {
     // Galois-image step (relation_candidate.cpp), not owned: set by the LLL
     // route (ClassGroupContext::run_lll_relation_route_) for the duration
     // of a route call on the grh small-field Galois-image retry
-    // (ClassUnitTransactionContext::grh_small_field_galois_images), and
-    // only there; see ClassGroupRelationSearchAccess::
-    // small_field_galois_images.
+    // (ClassUnitTransactionContext::grh_small_field_galois_images), and by
+    // the relation-completion prepass of a proven degree-4 Galois order
+    // (ClassUnitTransactionContext::proven_prepass_galois_images), and only
+    // there; see ClassGroupRelationSearchAccess::small_field_galois_images.
     CyclotomicGaloisImages* small_field_galois_images = nullptr;
     // Galois-image relations stored in the relation matrix of this context
     // (relation_candidate.cpp, the Galois-image step), and those of them
@@ -1463,6 +1467,8 @@ public:
     // The automorphism data for the Galois images of the grh small-field
     // Galois-image retry (ClassGroupContextStorage::
     // small_field_galois_images) when the LLL route has set it on `context`,
+    // or of a proven degree-4 Galois order when the relation-completion
+    // prepass has (ClassUnitTransactionContext::proven_prepass_galois_images),
     // it has automorphisms, it belongs to the data of `order` and `order` is
     // of degree at least kSmallFieldGaloisImageMinDegree; nullptr otherwise
     // (the search then adds no such images).
@@ -1475,7 +1481,7 @@ public:
         CyclotomicGaloisImages* images =
                 context.private_storage_->small_field_galois_images;
         if (images == nullptr || !images->available ||
-            order.degree() < kProvenGaloisImageMinDegree ||
+            order.degree() < kSmallFieldGaloisImageMinDegree ||
             !images->order.has_same_data(order)) {
             return nullptr;
         }

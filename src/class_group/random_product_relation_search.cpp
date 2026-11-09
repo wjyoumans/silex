@@ -193,6 +193,10 @@ bool collect_random_relations(
                                          route_state.finish_unit_log_rotation)) {
         return false;
     }
+    // Reference buch2.c 2.17.3 Buchall_param: rnd_rel and subFB_change read
+    // the ideal list trimmed to one prime per Galois orbit (trim_list,
+    // line 3901).
+    trim_to_galois_orbit_representatives(useful, subfb_state);
     if (useful.empty()) {
         return true;
     }

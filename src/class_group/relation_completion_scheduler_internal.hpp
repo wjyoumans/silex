@@ -6,10 +6,17 @@
 
 namespace silex::detail {
 
+struct CyclotomicGaloisImages;
+
 struct SubfactorBaseSchedule {
     std::vector<slong> permutation;
     std::vector<slong> subfactor_base;
     std::vector<char> excluded_indices;
+    // galois_orbit_labels[i] is the smallest factor-base index in the orbit
+    // of prime i under the field automorphisms (reference buch2.c 2.17.3,
+    // FB_aut_perm lines 197-247, F->minidx).  Empty when no automorphism
+    // data is in use; the ideal lists are then not trimmed.
+    std::vector<slong> galois_orbit_labels;
     slong dependency_growth_threshold = 0;
     slong dependency_rotation_threshold = 0;
 };
@@ -56,6 +63,26 @@ bool build_initial_subfactor_base(
         SubfactorBaseSchedule& schedule,
         const FactorBase& base,
         flint::FmpzConstRef product_bound) noexcept;
+
+// Sets schedule.galois_orbit_labels from the automorphisms in `images`
+// (reference buch2.c 2.17.3, FB_aut_perm lines 197-247): sigma(P_j) is the
+// prime P_l above the same rational prime, with the same ramification index
+// and residue degree, that contains sigma of every Z-basis element of P_j
+// (sigma(P_j) is maximal, so containment is equality).  A prime whose image
+// is not in the factor base keeps its own orbit.  Leaves the labels empty
+// when `images` is unavailable or acts on a different order.  Fails only
+// when an exact step fails.
+bool build_factor_base_galois_orbit_labels(
+        SubfactorBaseSchedule& schedule,
+        const FactorBase& base,
+        const CyclotomicGaloisImages& images) noexcept;
+
+// Keeps the first index of `indices` in each Galois orbit, in list order
+// (reference buch2.c 2.17.3, trim_list lines 3640-3653).  Does nothing
+// when schedule.galois_orbit_labels is empty.
+void trim_to_galois_orbit_representatives(
+        std::vector<slong>& indices,
+        const SubfactorBaseSchedule& schedule) noexcept;
 
 bool subfactor_base_index_is_excluded(
         const SubfactorBaseSchedule& schedule,

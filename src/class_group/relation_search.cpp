@@ -2,10 +2,12 @@
 
 #include <silex/lat.hpp>
 
+#include "class_group_storage_internal.hpp"
 #include "ideal_t2_enumeration_internal.hpp"
 #include "relation_admission_cache_internal.hpp"
 #include "relation_candidate_internal.hpp"
 #include "relation_search_internal.hpp"
+#include "../order_unit/class_unit_transaction_internal.hpp"
 
 #include <cstddef>
 #include <utility>
@@ -611,6 +613,18 @@ bool collect_finite_quadratic_form_relations_den(
         store_factor_attempt_state();
         return true;
     }
+    // On a proven run with Galois images, the per-ideal cap counts the
+    // searched relations only, as reference buch2.c 2.17.3
+    // Fincke_Pohst_ideal counts one per add_rel call (line 2567) while the
+    // images add_rel stores (lines 2380-2410) do not count.
+    const detail::CyclotomicGaloisImages* const proven_images =
+            max_relations_per_ideal > 0 &&
+                    detail::ClassUnitTransactionAccess::proven_run(context)
+            ? detail::ClassGroupRelationSearchAccess::
+                      small_field_galois_images(context, *order)
+            : nullptr;
+    const slong image_relations_before =
+            proven_images != nullptr ? proven_images->image_relations : 0;
 
     for (;;) {
         bool has_next = false;
@@ -656,6 +670,32 @@ bool collect_finite_quadratic_form_relations_den(
                     coordinates, flint::FmpzMatConstRef(coefficients),
                     flint::FmpzMatConstRef(t2_context.basis));
         }
+        if (proven_images != nullptr) {
+            // Reference Fincke_Pohst_ideal (buch2.c 2.17.3, lines
+            // 2540-2557) stores the relation of gx / Z_content(gx).  On a
+            // proven run with Galois images (the prepass of a degree-4
+            // Galois order), the candidate is divided by the rational
+            // content of its order coordinates before it is tested; the
+            // relation is then factored from that element.  A candidate
+            // c * u with u a unit thus yields the pure unit relation of u
+            // rather than a duplicate of the relation of c.
+            flint::Fmpz content;
+            _fmpz_vec_content(content.raw(), coordinates.raw()->entries,
+                              fmpz_mat_ncols(coordinates.raw()));
+            if (fmpz_cmp_ui(content.raw(), 1) > 0 &&
+                fmpz_divisible(content.raw(), den.raw())) {
+                fmpz_divexact(content.raw(), content.raw(), den.raw());
+                if (fmpz_cmp_ui(content.raw(), 1) > 0) {
+                    _fmpz_vec_scalar_divexact_fmpz(
+                            coordinates.raw()->entries,
+                            coordinates.raw()->entries,
+                            fmpz_mat_ncols(coordinates.raw()), content.raw());
+                    SILEX_PROFILE_EVENT(diagnostics,
+                                        DiagnosticsModule::class_group,
+                                        "class_group.candidate_content_removed");
+                }
+            }
+        }
         bool partial_throttle_exit = false;
         bool candidate_goal_reached = false;
         if (!try_coordinate_candidate_den(
@@ -679,7 +719,11 @@ bool collect_finite_quadratic_form_relations_den(
             candidates_tried >= max_candidates ||
             accepted_relations >= max_relations ||
             (max_relations_per_ideal > 0 &&
-             accepted_relations - accepted_before >=
+             accepted_relations - accepted_before -
+                             (proven_images != nullptr
+                                      ? proven_images->image_relations -
+                                                image_relations_before
+                                      : 0) >=
                      max_relations_per_ideal)) {
             store_factor_attempt_state();
             return true;

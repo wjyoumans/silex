@@ -103,12 +103,14 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
     if (private_storage_ == nullptr) {
         return false;
     }
-    // Prototype: Galois images on the proven relation search
-    // (ClassUnitTransactionContext::grh_small_field_galois_images, set by
-    // compute_class_unit_transaction on a proven degree 3 or 4 field with
-    // automorphisms).  Source: reference buch2.c 2.17.3 add_rel (lines
-    // 2380-2410) adds the images of every relation on a field with
-    // automorphisms.
+    // The automorphisms of a proven degree-4 Galois order
+    // (ClassUnitTransactionContext::proven_prepass_galois_images, set by
+    // compute_class_unit_transaction).  Reference buch2.c 2.17.3 on a field
+    // with automorphisms: Buchall_param trims the ideal lists of small_norm
+    // and rnd_rel to one prime per Galois orbit (trim_list, lines 3640-3653;
+    // the orbits from FB_aut_perm, lines 197-247), and add_rel (lines
+    // 2380-2410) adds the images of every relation it stores.  Only the
+    // relation set changes; nothing that certifies the result does.
     struct ProvenGaloisImageGuard {
         ClassGroupContext& context;
         ~ProvenGaloisImageGuard() noexcept {
@@ -120,7 +122,7 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
     detail::CyclotomicGaloisImages* const proven_galois_images =
             class_unit_transaction_context_ != nullptr &&
                     detail::ClassUnitTransactionAccess::proven_run(*this)
-            ? class_unit_transaction_context_->grh_small_field_galois_images
+            ? class_unit_transaction_context_->proven_prepass_galois_images
             : nullptr;
     if (proven_galois_images != nullptr &&
         !detail::ClassGroupRelationSearchAccess::
@@ -177,7 +179,11 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         "class_group.contract_prepass_subfactor_base");
                 prepass_ready = build_initial_subfactor_base(
                         subfactor_base_schedule, *base,
-                        flint::FmpzConstRef(active_factor_base_bound));
+                        flint::FmpzConstRef(active_factor_base_bound)) &&
+                        (proven_galois_images == nullptr ||
+                         build_factor_base_galois_orbit_labels(
+                                 subfactor_base_schedule, *base,
+                                 *proven_galois_images));
             }
             // The admission cache has its own scope inside.
             prepass_ready =
@@ -245,7 +251,11 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                             build_initial_subfactor_base(
                                     subfactor_base_schedule, *base,
                                     flint::FmpzConstRef(
-                                            active_factor_base_bound));
+                                            active_factor_base_bound)) &&
+                            (proven_galois_images == nullptr ||
+                             build_factor_base_galois_orbit_labels(
+                                     subfactor_base_schedule, *base,
+                                     *proven_galois_images));
                 }
             }
             if (prepass_ready) {

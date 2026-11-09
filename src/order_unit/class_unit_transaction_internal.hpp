@@ -256,6 +256,13 @@ struct ClassUnitTransactionContext {
     // owned.  The LLL route hands it to the relation search's Galois-image
     // step (ClassGroupRelationSearchAccess::small_field_galois_images).
     CyclotomicGaloisImages* grh_small_field_galois_images = nullptr;
+    // The automorphism data of a proven degree-4 Galois order
+    // (prepare_field_automorphism_images, kProvenGaloisImageDegree) for the
+    // relation-completion prepass, nullptr otherwise; not owned.  The
+    // prepass trims its ideal lists to one prime per Galois orbit and adds
+    // the Galois images of its relations
+    // (ClassGroupContext::run_relation_production_prepass_route_).
+    CyclotomicGaloisImages* proven_prepass_galois_images = nullptr;
     // The analytic hR cache of the running class/unit loop
     // (OrderUnitGroup::compute_with_class_group) and the precision of its
     // validation, set for the loop's duration and nullptr otherwise; not

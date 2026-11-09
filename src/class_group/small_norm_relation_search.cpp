@@ -311,6 +311,10 @@ bool collect_small_norm_relations(
                 return false;
             }
         }
+        // Reference buch2.c 2.17.3 Buchall_param trims the ideal list to
+        // one prime per Galois orbit (trim_list, line 3901) before the
+        // small multiplier filter (lines 3922-3936).
+        trim_to_galois_orbit_representatives(useful, subfb_state);
         if (apply_multiplier_filter) {
             filter_small_norm_multiplier_useful(useful,
                                                      small_multiplier, j0);
