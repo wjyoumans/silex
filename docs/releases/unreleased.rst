@@ -176,8 +176,9 @@ Changed
   On the corpus this applies to ``x^2 - 210`` and ``x^2 - 31333``; fields
   with ``h = 1`` were already certified before either test.  A later
   promotion of a ``grh`` real quadratic class group through this call keeps
-  the ``grh`` analytic check that run recorded.  Warm per-repeat callgrind
-  ``Ir`` of the ``proven`` class and unit transaction falls by 63.8% on
+  the ``grh`` analytic check that run recorded when saturation decides.
+  Warm per-repeat callgrind ``Ir`` of the ``proven`` class and unit
+  transaction falls by 63.8% on
   ``x^2 - 31333`` (36.68M to 13.27M) and 60.6% on ``x^2 - 210`` (12.72M to
   5.01M); ``x^2 - 5``, ``x^2 - 10007`` and ``x^2 - 100003`` change by at
   most 0.05%.  ``Ir`` only; no wall-time claim.

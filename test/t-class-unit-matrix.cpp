@@ -2848,7 +2848,7 @@ int test_real_quadratic_grh_record_and_later_promotion() {
     // stored check assumes GRH and cannot promote by itself, so
     // try_certify_with_units proves saturation at the one prime 2 | h_cand
     // and keeps its verified record; the L(1, chi) test is not needed, so
-    // the stored analytic check still reads `grh`.
+    // when saturation decides the stored analytic check still reads `grh`.
     assert(class_group.relation_saturation_record_count() == 0);
     assert(class_group.try_certify_with_units(
             proven_units, silex::CertificationMode::proven, 128));
