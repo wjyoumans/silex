@@ -1,6 +1,7 @@
 #pragma once
 
 #include <silex/diagnostics.hpp>
+#include <silex/flint/arb.hpp>
 #include <silex/flint/arb_vec.hpp>
 #include <silex/flint/fmpz.hpp>
 #include <silex/zeta.hpp>
@@ -149,6 +150,23 @@ struct ZetaBfRouteAudit {
     flint::Arb theorem7_prime_sum;
     ulong theorem7_log_radius_denominator = 0;
 };
+
+// The digamma values in delta(K, sigma, X) of Belabas-Friedman 2015,
+// Theorem 7 (p. 12): Psi(sigma), Psi(sigma/2) and Psi((sigma + 1)/2), the
+// last at the ball 1/2 + sigma/2 rounded to `precision`.
+struct ZetaBfTheorem7Digammas {
+    flint::Arb digamma_sigma;
+    flint::Arb digamma_half_sigma;
+    flint::Arb digamma_half_sigma_plus_half;
+};
+
+// Those values at the ball `sigma` and `precision`, from a bounded
+// per-thread memo keyed by the ball (midpoint and radius) and the
+// precision; a hit gives the balls recomputation would give.  The
+// reference stays valid until the next call on the same thread.
+const ZetaBfTheorem7Digammas& zeta_bf_theorem7_digammas(
+        const flint::Arb& sigma,
+        slong precision) noexcept;
 
 // `out` is the GRH generation bound min(BDF, Bach), or Bach's bound alone
 // when the BDF criterion cannot be computed or decided (for example for a

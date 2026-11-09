@@ -4842,7 +4842,6 @@ bool bf_theorem7_init(BfTheorem7Context& out,
     flint::Arb log_discriminant;
     flint::Arb temp;
     flint::Arb sum;
-    flint::Arb digamma;
     flint::arb_log_fmpz(log_discriminant,
                         flint::FmpzConstRef(abs_discriminant), precision);
 
@@ -4882,23 +4881,23 @@ bool bf_theorem7_init(BfTheorem7Context& out,
     flint::arb_mul_2exp_si(temp, temp, 1);
     flint::arb_add(sum, sum, temp, precision);
 
+    // The digamma values depend on sigma and the precision only, so a
+    // repeated computation for the same field reads them from the
+    // per-thread memo.
+    const detail::ZetaBfTheorem7Digammas& digammas =
+            detail::zeta_bf_theorem7_digammas(out.sigma, precision);
+
     // - n (log(2 pi) - Psi(sigma))
     flint::arb_mul_2exp_si(temp, pi, 1);
     flint::arb_log(temp, temp, precision);
-    ::arb_digamma(digamma.raw(), out.sigma.raw(), precision);
-    flint::arb_sub(temp, temp, digamma, precision);
+    flint::arb_sub(temp, temp, digammas.digamma_sigma, precision);
     flint::arb_mul_ui(temp, temp, static_cast<ulong>(order.degree()),
                       precision);
     flint::arb_sub(sum, sum, temp, precision);
 
     // - r (Psi((sigma + 1)/2) - Psi(sigma/2)) / 2
-    flint::Arb half_sigma;
-    flint::arb_mul_2exp_si(half_sigma, out.sigma, -1);
-    ::arb_digamma(digamma.raw(), half_sigma.raw(), precision);
-    ::arb_set_d(temp.raw(), 0.5);
-    flint::arb_add(temp, temp, half_sigma, precision);
-    ::arb_digamma(temp.raw(), temp.raw(), precision);
-    flint::arb_sub(temp, temp, digamma, precision);
+    flint::arb_sub(temp, digammas.digamma_half_sigma_plus_half,
+                   digammas.digamma_half_sigma, precision);
     flint::arb_mul_ui(temp, temp, static_cast<ulong>(sig.r1()), precision);
     flint::arb_mul_2exp_si(temp, temp, -1);
     flint::arb_sub(sum, sum, temp, precision);
@@ -5978,6 +5977,89 @@ std::optional<ZetaBfAuditResult> zeta_class_regulator_product_bf_audit(
 }  // namespace silex
 
 namespace silex::detail {
+
+namespace {
+
+// The three digamma evaluations of bf_theorem7_init, with the argument
+// balls and operations it used inline: Psi(sigma), Psi(sigma/2) and
+// Psi(1/2 + sigma/2), the last argument rounded to `precision`.
+void zeta_bf_theorem7_digammas_uncached(ZetaBfTheorem7Digammas& out,
+                                        const flint::Arb& sigma,
+                                        slong precision) noexcept {
+    ::arb_digamma(out.digamma_sigma.raw(), sigma.raw(), precision);
+    flint::Arb half_sigma;
+    flint::arb_mul_2exp_si(half_sigma, sigma, -1);
+    ::arb_digamma(out.digamma_half_sigma.raw(), half_sigma.raw(), precision);
+    flint::Arb x;
+    ::arb_set_d(x.raw(), 0.5);
+    flint::arb_add(x, x, half_sigma, precision);
+    ::arb_digamma(out.digamma_half_sigma_plus_half.raw(), x.raw(), precision);
+}
+
+// Memo of the Theorem 7 digamma values.  bf_theorem7_init evaluates them
+// once per index-one or validation bound, at sigma = 1 + 1/sqrt(log D)
+// rounded to an exact value, so a repeated class-group computation for the
+// same field asks for the same three values again.
+//
+// Exactness: an entry is keyed by the sigma ball (midpoint and radius,
+// compared with arb_equal) and the precision.  They determine the three
+// argument balls, and Arb is deterministic, so a hit gives bit for bit the
+// balls that recomputation would give.
+//
+// Lifetime and thread safety: as for the Zimmert Satz 2 and Satz 3 memos
+// (factor_base/factor_base.cpp, unit/unit.cpp) and the Hensel data memos
+// (element/hensel.cpp), the memo is thread_local, so a thread only sees
+// entries it computed itself, no locking is needed, and entries are
+// released when the thread exits.  It holds
+// kZetaBfTheorem7DigammaCacheCapacity entries, replaced round-robin once
+// full.  The reference zeta_bf_theorem7_digammas returns is read only by
+// bf_theorem7_init, which makes FLINT calls only and does not reach the
+// memo again before it is done with it.
+struct ZetaBfTheorem7DigammaCacheEntry {
+    flint::Arb sigma;
+    slong precision = 0;
+    ZetaBfTheorem7Digammas values;
+};
+
+constexpr std::size_t kZetaBfTheorem7DigammaCacheCapacity = 8;
+
+struct ZetaBfTheorem7DigammaCache {
+    std::array<ZetaBfTheorem7DigammaCacheEntry,
+               kZetaBfTheorem7DigammaCacheCapacity>
+            entries;
+    std::size_t size = 0;
+    std::size_t next_replacement = 0;
+};
+
+}  // namespace
+
+const ZetaBfTheorem7Digammas& zeta_bf_theorem7_digammas(
+        const flint::Arb& sigma,
+        slong precision) noexcept {
+    thread_local ZetaBfTheorem7DigammaCache cache;
+    for (std::size_t i = 0; i < cache.size; ++i) {
+        const ZetaBfTheorem7DigammaCacheEntry& entry = cache.entries[i];
+        if (entry.precision == precision &&
+            ::arb_equal(entry.sigma.raw(), sigma.raw()) != 0) {
+            return entry.values;
+        }
+    }
+    ZetaBfTheorem7Digammas values;
+    zeta_bf_theorem7_digammas_uncached(values, sigma, precision);
+    std::size_t slot = cache.size;
+    if (cache.size < kZetaBfTheorem7DigammaCacheCapacity) {
+        ++cache.size;
+    } else {
+        slot = cache.next_replacement;
+        cache.next_replacement = (cache.next_replacement + 1) %
+                                 kZetaBfTheorem7DigammaCacheCapacity;
+    }
+    ZetaBfTheorem7DigammaCacheEntry& entry = cache.entries[slot];
+    flint::arb_set(entry.sigma, sigma);
+    entry.precision = precision;
+    entry.values = std::move(values);
+    return entry.values;
+}
 
 bool DefiningPolynomialResidueDegrees::init(const Order& order) noexcept {
     ready_ = false;

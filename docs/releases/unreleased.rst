@@ -454,6 +454,19 @@ Changed
   and ``simplest_cubic_a12``, which evaluate Satz 3.  ``Ir`` only; no
   wall-time claim.
 
+- The three digamma values Psi(sigma), Psi(sigma/2) and Psi((sigma+1)/2)
+  of the Belabas-Friedman 2015, Theorem 7 error bound behind the grh
+  index-one zeta route are memoized per thread, keyed by the sigma ball and
+  the precision, instead of being recomputed for every bound.  The balls
+  are bit for bit those of recomputation, so the bound is unchanged, and
+  outputs are identical in ``grh`` and ``proven`` mode on the rows
+  measured.  Against baseline commit ``2ce92448``, warm-repeat callgrind
+  ``Ir`` per class and unit transaction (``silex-class-unit-instance --mode
+  grh``, ``profile-release``) on the same ten rows of degree 3 to 5 falls
+  from 136.7M to 135.3M in total (-1.06%), 0.13M to 0.16M per row; a
+  single cold transaction costs about 3K ``Ir`` more.  ``Ir`` only; no
+  wall-time claim.
+
 - The ramification index of a prime above a ramified index divisor is now
   v_P(p) from the anti-uniformizer coordinate-divisibility valuation (PARI
   2.17.3 ``base2.c:get_pr`` computes it as 1 + v_P(t) for the

@@ -23,10 +23,15 @@
 #include <cstddef>
 #include <cstring>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include <flint/arb.h>
+#include <flint/arf.h>
+#include <flint/flint.h>
 #include <flint/fmpz_poly.h>
+#include <flint/mag.h>
 #include <flint/nmod_poly.h>
 #include <flint/nmod_poly_factor.h>
 #include <flint/ulong_extras.h>
@@ -1941,6 +1946,101 @@ bool check_word_kernel_squarings() noexcept {
     return true;
 }
 
+// Exact equality of two balls: the same midpoint and the same radius.
+bool same_ball(const sflint::Arb& a, const sflint::Arb& b) noexcept {
+    return ::arf_equal(arb_midref(a.raw()), arb_midref(b.raw())) != 0 &&
+           ::mag_equal(arb_radref(a.raw()), arb_radref(b.raw())) != 0;
+}
+
+// One Theorem 7 digamma query: an index into the test sigmas and a
+// precision.
+struct Theorem7DigammaQuery {
+    std::size_t sigma_index;
+    slong precision;
+};
+
+// The Theorem 7 digamma values of `sigma` as bf_theorem7_init computed them
+// inline before the memo, written to out[0..2]: Psi(sigma), Psi(sigma/2)
+// and Psi((sigma + 1)/2).
+void theorem7_digammas_direct(sflint::Arb* out,
+                              const sflint::Arb& sigma,
+                              slong precision) noexcept {
+    ::arb_digamma(out[0].raw(), sigma.raw(), precision);
+    sflint::Arb half_sigma;
+    ::arb_mul_2exp_si(half_sigma.raw(), sigma.raw(), -1);
+    ::arb_digamma(out[1].raw(), half_sigma.raw(), precision);
+    sflint::Arb temp;
+    ::arb_set_d(temp.raw(), 0.5);
+    ::arb_add(temp.raw(), temp.raw(), half_sigma.raw(), precision);
+    ::arb_digamma(temp.raw(), temp.raw(), precision);
+    ::arb_set(out[2].raw(), temp.raw());
+}
+
+// The memoized Theorem 7 digamma values equal direct evaluation.  The
+// sigmas are 1 + 1/sqrt(log D) rounded to their midpoints, as
+// bf_theorem7_init computes them, for six discriminants, plus the first of
+// them widened to a nonzero radius (the same midpoint, so the radius must
+// be part of the key).  On a fresh thread, so the per-thread memo starts
+// empty, the seven sigmas are queried at precision 64 twice (the second
+// pass reads the memo), then at precision 128 twice (14 keys, more than
+// the memo holds, so entries are replaced round-robin; the precision must
+// be part of the key), then at precision 64 again (partly replaced, partly
+// read).  Every ball must equal the direct evaluation on this thread.
+bool check_bf_theorem7_digamma_memo() noexcept {
+    const ulong discriminants[] = {23, 49, 229, 1957, 35019, 1000003};
+    std::vector<sflint::Arb> sigmas(std::size(discriminants) + 1);
+    for (std::size_t i = 0; i < std::size(discriminants); ++i) {
+        sflint::Arb temp;
+        ::arb_log_ui(temp.raw(), discriminants[i], 64);
+        ::arb_sqrt(temp.raw(), temp.raw(), 64);
+        ::arb_inv(temp.raw(), temp.raw(), 64);
+        ::arb_add_ui(temp.raw(), temp.raw(), 1, 64);
+        ::arb_get_mid_arb(sigmas[i].raw(), temp.raw());
+    }
+    ::arb_set(sigmas.back().raw(), sigmas.front().raw());
+    ::mag_set_ui_2exp_si(arb_radref(sigmas.back().raw()), 1, -20);
+
+    std::vector<Theorem7DigammaQuery> queries;
+    const slong precisions[] = {64, 64, 128, 128, 64};
+    for (slong precision : precisions) {
+        for (std::size_t i = 0; i < sigmas.size(); ++i) {
+            queries.push_back({i, precision});
+        }
+    }
+
+    std::vector<sflint::Arb> memoized(3 * queries.size());
+    std::thread worker([&memoized, &queries, &sigmas]() {
+        for (std::size_t q = 0; q < queries.size(); ++q) {
+            const silex::detail::ZetaBfTheorem7Digammas& values =
+                    silex::detail::zeta_bf_theorem7_digammas(
+                            sigmas[queries[q].sigma_index],
+                            queries[q].precision);
+            ::arb_set(memoized[3 * q].raw(), values.digamma_sigma.raw());
+            ::arb_set(memoized[3 * q + 1].raw(),
+                      values.digamma_half_sigma.raw());
+            ::arb_set(memoized[3 * q + 2].raw(),
+                      values.digamma_half_sigma_plus_half.raw());
+        }
+        // FLINT's caches are per thread and are freed only by
+        // flint_cleanup in the thread that filled them.
+        flint_cleanup();
+    });
+    worker.join();
+
+    for (std::size_t q = 0; q < queries.size(); ++q) {
+        sflint::Arb direct[3];
+        theorem7_digammas_direct(direct, sigmas[queries[q].sigma_index],
+                                 queries[q].precision);
+        for (std::size_t k = 0; k < 3; ++k) {
+            if (!::arb_is_finite(direct[k].raw()) ||
+                !same_ball(memoized[3 * q + k], direct[k])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // The word-size residue degrees of a quartic against FLINT's
 // distinct-degree path, both as the defining-polynomial route returns them
 // (the same degrees in the same order), modulo every prime below 3000 not
@@ -3117,7 +3217,8 @@ int main() {
                    !check_cyclotomic_residue_degrees() ||
                    !check_word_kernel_squarings() ||
                    !check_quartic_residue_degrees() ||
-                   !check_word_residue_degrees()
+                   !check_word_residue_degrees() ||
+                   !check_bf_theorem7_digamma_memo()
             ? 1
             : 0;
 }
