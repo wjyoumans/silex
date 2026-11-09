@@ -6028,6 +6028,78 @@ int test_exact_order_certification_failure_restores_generation_check() {
     return 0;
 }
 
+// A real quadratic order (x^2 - x - 25000000, D = 100000001, h_cand = 720)
+// whose ell-local saturation proofs are decided by auxiliary primes above
+// 31: one proven try_certify_with_units call, whose saturation scan runs to
+// the first-site bound 2048, succeeds on the relations of a proven
+// computation, with the records of ell = 2, 3, 5.  With the scan bound 31
+// the call fails.  The relation lattice is kept and only the certification
+// metadata is reset, so the call is the first proof.
+int test_quadratic_first_site_saturation_decides_above_31() {
+    sflint::FmpqPoly polynomial;
+    sflint::fmpq_poly_zero(polynomial);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 0, -25000000);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 1, -1);
+    sflint::fmpq_poly_set_coeff_si(polynomial, 2, 1);
+    silex::NumberField field = silex::test::field_by_polynomial(
+            sflint::FmpqPolyConstRef(polynomial));
+    silex::Order equation = silex::test::equation_order(field);
+    silex::Order maximal(field);
+    assert(maximal.maximal_order(equation));
+
+    silex::ClassGroupComputeOptions options;
+    sflint::Fmpz bound;
+    assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                maximal));
+    options.requested_certification = silex::CertificationMode::proven;
+    silex::ClassGroupContext computed;
+    silex::OrderUnitGroup grh_units;
+    silex::detail::ClassUnitTransactionReport audit;
+    assert(silex::detail::compute_class_unit_transaction(
+            grh_units, computed, maximal, sflint::FmpzConstRef(bound),
+            options, 128, audit));
+    silex::OrderUnitGroup& units = grh_units;
+    assert(units.certification_status() == silex::CertificationMode::proven);
+
+    // Keeping a repeat of the first relation leaves the relation lattice
+    // as it is and resets the certification metadata (not the factor-base
+    // generation check), so the calls below are the first proofs.
+    const silex::FactorBase* base = computed.factor_base();
+    assert(base != nullptr);
+    {
+        silex::Element generator(field);
+        assert(computed.relation_generator(generator, 0));
+        silex::Relation relation(*base);
+        assert(relation.set_generator(generator));
+        bool skipped_dependent = false;
+        assert(silex::detail::ClassGroupRelationSearchAccess::
+                       append_search_relation(skipped_dependent, computed,
+                                              relation));
+    }
+    assert(computed.publish_presentation());
+    assert(computed.certification_status() ==
+           silex::CertificationMode::unknown);
+    silex::ClassGroupContext& context = computed;
+    assert(context.try_certify_with_units(
+            units, silex::CertificationMode::proven, 128));
+    assert(context.certification_status() ==
+           silex::CertificationMode::proven);
+    assert(context.relation_saturation_status() ==
+           silex::ProofState::verified);
+    // One record per prime of h_cand = 720 = 2^4 * 3^2 * 5.
+    assert(context.relation_saturation_record_count() == 3);
+    const slong expected_ells[3] = {2, 3, 5};
+    for (slong i = 0; i < 3; ++i) {
+        sflint::Fmpz ell;
+        silex::ProofState status = silex::ProofState::not_checked;
+        assert(context.relation_saturation_record(sflint::FmpzRef(ell),
+                                                  status, i));
+        assert(sflint::fmpz_equal_si(ell, expected_ells[i]));
+        assert(status == silex::ProofState::verified);
+    }
+    return 0;
+}
+
 int test_saturation_promotion_requires_every_class_order_prime() {
     silex::NumberField field = quadratic_field(-23);
     silex::Order equation = silex::test::equation_order(field);
@@ -10703,6 +10775,7 @@ int main() {
     test_relation_saturation_index_bounded_status_needs_unconditional_bound();
     test_validation_exact_index_saturation_status_follows_generation();
     test_exact_order_certification_failure_restores_generation_check();
+    test_quadratic_first_site_saturation_decides_above_31();
     test_saturation_promotion_requires_every_class_order_prime();
     test_relation_saturation_completes_prime_by_prime();
     test_saturation_proof_paths_differ();

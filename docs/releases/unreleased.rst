@@ -162,7 +162,8 @@ Changed
 - On a quadratic order, the saturation proof that ends a ``proven``
   ``ClassGroupContext::try_certify_with_units`` request scans auxiliary
   primes up to 2048 instead of 31.  Class and unit validation reaches that
-  call on a real quadratic ``x^2 - x - N`` before any index-one selection;
+  call on a real quadratic ``x^2 - x - N`` before the Belabas-Friedman
+  index-one selection;
   with the old bound the scan never reached the auxiliary primes that decide
   these fields (107 to 1061 on the ``proven`` rows), so validation went on to
   a Belabas-Friedman evaluation and repeated the saturation scan with no

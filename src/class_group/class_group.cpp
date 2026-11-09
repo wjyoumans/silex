@@ -453,10 +453,11 @@ namespace {
 constexpr ulong kRowModuleModRankPrime = UWORD(27449);
 constexpr slong kAnalyticProofAuxPrimeBound = 31;
 // Auxiliary prime bound of the saturation proof that ends
-// try_certify_with_units on a quadratic order.  The call runs before any
-// analytic index-one selection, so the relations may be unsaturated at some
-// ell | h_cand; then no auxiliary prime brings the discrete-logarithm rank to
-// its target and an unbounded scan would never return.  The bound is a
+// try_certify_with_units on a quadratic order.  The call runs before the
+// Belabas-Friedman index-one selection, so the relations may be unsaturated
+// at some ell | h_cand; then no auxiliary prime brings the
+// discrete-logarithm rank to its target and an unbounded scan would never
+// return.  The bound is a
 // performance cutoff, not a proof parameter.  A scan that reaches it fails,
 // the transaction restores the certification state, and the caller goes on
 // as before: class/unit validation (src/order_unit/validation.cpp) runs the
