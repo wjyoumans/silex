@@ -5298,7 +5298,7 @@ Changed
   records, base primes and norms, relation generators, sources and counts,
   ideal class coordinates, S-units for S = {2}, {3} and {2, 3}, diagnostics
   pointers and failures of the non-monic requests) is identical to the
-  previous commit at bounds 2, 3 and 30 in ``grh`` and ``proven`` mode.
+  previous route at bounds 2, 3 and 30 in ``grh`` and ``proven`` mode.
   Warm per-repeat callgrind instructions per transaction fall from 97.9K to
   43.8K at bound 2 and from 724K to 322K at bound 30 (both ``grh`` and
   ``proven``).  Instruction counts only; no wall time has been measured.
