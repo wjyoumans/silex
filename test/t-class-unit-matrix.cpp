@@ -2081,6 +2081,101 @@ int test_analytic_finish_subset_skipped_after_defect() {
     return 0;
 }
 
+bool check_degree_one_shortcut_record(
+        const char* name, const FieldSetup& setup,
+        silex::CertificationMode requested, slong bound) noexcept {
+    silex::ClassGroupComputeOptions options;
+    sflint::Fmpz factor_base_bound;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order, requested)) {
+        return false;
+    }
+    sflint::fmpz_set_si(sflint::FmpzRef(factor_base_bound), bound);
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    if (!units.compute_with_class_group(
+                class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128)) {
+        std::cerr << name << ": computation failed\n";
+        return false;
+    }
+    sflint::Fmpz build_bound;
+    sflint::Fmpz order;
+    sflint::Arb regulator;
+    sflint::Fmpz torsion;
+    silex::OrderElement torsion_generator(setup.maximal_order);
+    sflint::FmpzMat coordinates(1, 0);
+    silex::Ideal ideal(setup.maximal_order);
+    silex::FractionalIdeal fractional(setup.maximal_order);
+    sflint::FmpzMat hnf(1, 1);
+    sflint::fmpz_set_si(
+            sflint::fmpz_mat_entry(sflint::FmpzMatRef(hnf), 0, 0), 1);
+    // Pin the shortcut's record: empty base, no relations, no search.
+    const bool got_order = class_group.order(sflint::FmpzRef(order));
+    const bool got_reg = units.regulator(sflint::ArbRef(regulator));
+    const bool got_tors = units.torsion_order(sflint::FmpzRef(torsion));
+    const bool got_gen = units.torsion_generator(torsion_generator);
+    const bool got_bb = class_group.factor_base_build_bound(
+            sflint::FmpzRef(build_bound));
+    const bool got_ideal = ideal.set_hnf(sflint::FmpzMatConstRef(hnf)) &&
+                           fractional.set_integral(ideal);
+    const bool got_coord = got_ideal &&
+            class_group.ideal_class_coordinates(
+                    sflint::FmpzMatRef(coordinates), fractional);
+    if (!(got_order && got_reg && got_tors && got_gen && got_bb && got_coord) ||
+        class_group.certification_status() != requested ||
+        units.certification_status() != requested ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(order), 1) ||
+        class_group.invariant_count() != 0 ||
+        units.free_rank() != 0 ||
+        !sflint::arb_is_one(regulator) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(torsion), 2) ||
+        !order_element_has_exact_order(torsion_generator, 2) ||
+        class_group.generator_count() != 0 ||
+        class_group.relation_count() != 0 ||
+        class_group.relation_rank() != 0 ||
+        class_group.relation_source_count(
+                silex::ClassGroupRelationSource::Search) != 0 ||
+        class_group.factor_base_generation_record_count() != 0 ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(build_bound), 1)) {
+        std::cerr << name << ": unexpected degree-one record\n";
+        return false;
+    }
+    return true;
+}
+
+int test_degree_one_shortcut_records() {
+    const slong degree_one[] = {0};
+    FieldSetup setup = setup_from_coefficients(degree_one, 1);
+    const silex::CertificationMode modes[] = {
+            silex::CertificationMode::grh, silex::CertificationMode::proven};
+    for (silex::CertificationMode mode : modes) {
+        for (slong bound : {2, 30}) {
+            if (!check_degree_one_shortcut_record(
+                        "degree-one shortcut record", setup, mode, bound)) {
+                return 1;
+            }
+        }
+        // A budget-limited request keeps today's route and fails as today.
+        silex::ClassGroupComputeOptions options;
+        sflint::Fmpz bound;
+        if (!configure_matrix_options(options, bound, setup.maximal_order,
+                                      mode)) {
+            return 1;
+        }
+        options.max_candidates = 1;
+        silex::ClassGroupContext class_group;
+        silex::OrderUnitGroup units;
+        if (units.compute_with_class_group(
+                    class_group, setup.maximal_order,
+                    sflint::FmpzConstRef(bound), options, 128)) {
+            std::cerr << "degree-one budget-limited request must fail\n";
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int test_release_target_proven_transactions() {
     const slong degree_one[] = {0};
     const slong real_quadratic_5[] = {-5, 0};
@@ -5369,6 +5464,7 @@ int main() {
     status |= test_analytic_finish_subset_index_falls_back();
     status |= test_analytic_finish_subset_grh_gated_off();
     status |= test_analytic_finish_subset_skipped_after_defect();
+    status |= test_degree_one_shortcut_records();
     status |= test_release_target_proven_transactions();
     status |= test_exact_edge_transactions();
     status |= test_higher_degree_completion_boundaries();

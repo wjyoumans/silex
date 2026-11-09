@@ -295,7 +295,7 @@ public:
     // maximal order is Z, a principal ideal domain, so the class group is
     // trivial; its unit group is {1, -1}: rank r1 + r2 - 1 = 0, torsion
     // order 2 with generator -1, regulator 1 (the empty determinant).  This
-    // is reference buch2.c Buchall_deg1 (PARI 2.17.3, lines 3498-3507, taken
+    // is reference buch2.c Buchall_deg1 (2.17.3, lines 3498-3507, taken
     // by Buchall_param for degpol(P) <= 1): an empty factor base, h = 1 with
     // no cyclic components, R = 1, zu = [2, -1] and no fundamental units.
     //
