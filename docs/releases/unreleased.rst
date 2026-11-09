@@ -5235,24 +5235,35 @@ Changed
   change by 0.01% or less.  No timing has been measured.
 
 - The class-group and unit transaction of the field ``Q`` (degree 1) now
-  publishes the known result without a relation search, factor base, unit
-  search or certification: an empty factor base, class number 1 with no
-  invariants, rank 0, regulator 1, torsion order 2 with generator ``-1`` and
-  no fundamental units, as the reference ``Buchall_deg1`` returns.  It is
-  taken only for a request with a positive precision, unlimited candidate and
-  relation budgets, valid saturation options and a factor-base bound from 2
-  to 16384; any other request runs the previous route and fails as before.
-  Class number, invariants, rank, regulator, torsion, labels and component
-  receipts (``factor_base_generation_checked_bound`` and its record count
-  included) are unchanged in ``proven`` and ``grh`` mode at bounds 2 and 30.
-  Bookkeeping fields of the proof record change: ``generator_count``,
-  ``relation_count``, ``relation_rank`` and the ``search`` relation-source
-  count go from 1 to 0 at bound 2 (10 to 0 at bound 30), the factor base is
-  empty, and ``factor_base_build_bound`` is 1 instead of the requested
-  bound.  Callgrind warm-repeat instructions per transaction on
-  ``degree_one_proven``: 132.0K to 23.0K (``grh``) and 123.7K to 23.0K
-  (``proven``); mean warm time 9.4 microseconds to 1.6 microseconds in both
-  modes (busy machine).
+  publishes the known result without the relation search, unit search or
+  certification: class number 1 with no invariants, rank 0, regulator 1,
+  torsion order 2 with generator ``-1`` and no fundamental units, as the
+  reference ``Buchall_deg1`` returns.  The factor base is still the prime
+  base up to the requested bound, built and recorded as before, with the
+  principal relation ``(p) = p`` for each of its primes, so
+  ``ideal_class_coordinates`` and ``compute_sunit_groups`` answer on it as
+  before.  The shortcut is taken only for a request with a positive
+  precision, unlimited candidate and relation budgets, valid saturation
+  options, a factor-base bound from 2 to 16384 and a monic integral
+  defining polynomial; any other request (for example ``2x + 1``,
+  ``3x - 7`` or ``2x``, whose factor-base build fails) runs the previous
+  route and fails as before.  Class number, invariants, rank, regulator,
+  torsion, labels, component receipts, the factor base, its build and
+  generation bounds and records, relation count and rank, the diagnostics
+  context of both results, and the success or failure of ideal class
+  coordinates and of S-units for S = {2}, {3} and {2, 3} are unchanged in
+  ``proven`` and ``grh`` mode at bounds 2, 3 and 30.  Changed: the
+  relations are recorded with source ``supplied`` instead of ``search``
+  (``relation_source_count`` 1, 2 and 10 at bounds 2, 3 and 30 move
+  between the two), ``skipped_dependent_relation_count`` is 0 (was 1 at
+  bound 3 and 9 at bound 30), and each relation generator is the prime
+  ``p`` itself, where the search found ``p`` or ``-p`` depending on the
+  bound (for example ``-2, -3`` at bound 3), so the S-unit generators
+  for S = {2} or {3} can differ from before by the sign ``-1``.  Callgrind
+  warm-repeat instructions per transaction on ``degree_one_proven``:
+  bound 2, 132.0K to 90.8K (``grh``) and 123.6K to 90.8K (``proven``);
+  bound 30, 993.5K to 669.3K (``grh``) and 984.7K to 669.3K (``proven``).
+  No timing has been measured.
 
 Fixed
 -----

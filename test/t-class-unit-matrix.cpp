@@ -2,7 +2,9 @@
 #include <silex/factor_base.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/order_unit.hpp>
+#include <silex/diagnostics.hpp>
 #include <silex/prime_ideal.hpp>
+#include <silex/sunit.hpp>
 #include <silex/unit.hpp>
 #include <silex/zeta.hpp>
 
@@ -18,6 +20,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <optional>
 #include <utility>
@@ -2081,15 +2084,73 @@ int test_analytic_finish_subset_skipped_after_defect() {
     return 0;
 }
 
+bool degree_one_ideal_has_coordinates(const silex::ClassGroupContext& class_group,
+                                      const silex::Order& order,
+                                      slong generator) noexcept {
+    sflint::FmpzMat hnf(1, 1);
+    sflint::fmpz_set_si(
+            sflint::fmpz_mat_entry(sflint::FmpzMatRef(hnf), 0, 0), generator);
+    silex::Ideal ideal(order);
+    silex::FractionalIdeal fractional(order);
+    sflint::FmpzMat coordinates(1, 0);
+    return ideal.set_hnf(sflint::FmpzMatConstRef(hnf)) &&
+           fractional.set_integral(ideal) &&
+           class_group.ideal_class_coordinates(
+                   sflint::FmpzMatRef(coordinates), fractional);
+}
+
+// The S-units of Q for S the primes over `primes`: nonunit rank |S| and
+// S-class number 1, as on the exact route.
+bool degree_one_sunits_hold(const silex::ClassGroupContext& class_group,
+                            const silex::OrderUnitGroup& units,
+                            const silex::Order& order,
+                            std::initializer_list<slong> primes,
+                            silex::CertificationMode requested) noexcept {
+    std::vector<silex::PrimeIdeal> selected;
+    for (slong prime : primes) {
+        sflint::Fmpz p;
+        sflint::fmpz_set_si(sflint::FmpzRef(p), prime);
+        silex::PrimeIdealList decomposition;
+        if (!silex::decompose_prime(decomposition, order,
+                                    sflint::FmpzConstRef(p)) ||
+            decomposition.size() != 1 || decomposition.at(0) == nullptr) {
+            return false;
+        }
+        selected.emplace_back(order);
+        if (!selected.back().set(*decomposition.at(0))) {
+            return false;
+        }
+    }
+    silex::SUnitComputeOptions options;
+    options.regulator_precision = 128;
+    options.requested_certification = requested;
+    silex::SUnitComputeResult result;
+    silex::SClassGroup s_class_group;
+    silex::SUnitGroup s_units;
+    sflint::Fmpz s_class_order;
+    return silex::compute_sunit_groups(
+                   result, s_class_group, s_units, class_group, units,
+                   silex::PrimeIdealSpan(selected.data(), selected.size()),
+                   options) &&
+           s_class_group.order(sflint::FmpzRef(s_class_order)) &&
+           sflint::fmpz_equal_si(sflint::FmpzConstRef(s_class_order), 1) &&
+           s_units.nonunit_rank() == static_cast<slong>(primes.size()) &&
+           s_units.certification_status() == requested;
+}
+
 bool check_degree_one_shortcut_record(
         const char* name, const FieldSetup& setup,
-        silex::CertificationMode requested, slong bound) noexcept {
+        silex::CertificationMode requested, slong bound,
+        std::initializer_list<slong> base_primes) noexcept {
     silex::ClassGroupComputeOptions options;
     sflint::Fmpz factor_base_bound;
     if (!configure_matrix_options(options, factor_base_bound,
                                   setup.maximal_order, requested)) {
         return false;
     }
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    options.diagnostics = &diagnostics;
     sflint::fmpz_set_si(sflint::FmpzRef(factor_base_bound), bound);
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
@@ -2100,45 +2161,81 @@ bool check_degree_one_shortcut_record(
         return false;
     }
     sflint::Fmpz build_bound;
+    sflint::Fmpz generation_bound;
     sflint::Fmpz order;
     sflint::Arb regulator;
     sflint::Fmpz torsion;
     silex::OrderElement torsion_generator(setup.maximal_order);
-    sflint::FmpzMat coordinates(1, 0);
-    silex::Ideal ideal(setup.maximal_order);
-    silex::FractionalIdeal fractional(setup.maximal_order);
-    sflint::FmpzMat hnf(1, 1);
-    sflint::fmpz_set_si(
-            sflint::fmpz_mat_entry(sflint::FmpzMatRef(hnf), 0, 0), 1);
-    // Pin the shortcut's record: empty base, no relations, no search.
+    // Pin the shortcut's record: the prime base up to the bound with one
+    // supplied principal relation (p) = p per prime and no search.
     const bool got_order = class_group.order(sflint::FmpzRef(order));
     const bool got_reg = units.regulator(sflint::ArbRef(regulator));
     const bool got_tors = units.torsion_order(sflint::FmpzRef(torsion));
     const bool got_gen = units.torsion_generator(torsion_generator);
     const bool got_bb = class_group.factor_base_build_bound(
             sflint::FmpzRef(build_bound));
-    const bool got_ideal = ideal.set_hnf(sflint::FmpzMatConstRef(hnf)) &&
-                           fractional.set_integral(ideal);
-    const bool got_coord = got_ideal &&
-            class_group.ideal_class_coordinates(
-                    sflint::FmpzMatRef(coordinates), fractional);
-    if (!(got_order && got_reg && got_tors && got_gen && got_bb && got_coord) ||
+    const bool got_gb = class_group.factor_base_generation_bound(
+            sflint::FmpzRef(generation_bound));
+    const slong prime_count = static_cast<slong>(base_primes.size());
+    const silex::FactorBase* base = class_group.factor_base();
+    bool base_matches = base != nullptr && base->length() == prime_count;
+    slong index = 0;
+    for (slong prime : base_primes) {
+        sflint::Fmpz norm;
+        silex::Element generator(setup.field);
+        base_matches = base_matches && base->prime_at(index) != nullptr &&
+                base->prime_at(index)->norm(sflint::FmpzRef(norm)) &&
+                sflint::fmpz_equal_si(sflint::FmpzConstRef(norm), prime) &&
+                class_group.relation_generator(generator, index) &&
+                generator.equal_si(prime);
+        ++index;
+    }
+    if (!(got_order && got_reg && got_tors && got_gen && got_bb && got_gb) ||
+        !base_matches ||
         class_group.certification_status() != requested ||
         units.certification_status() != requested ||
+        class_group.diagnostics() != &diagnostics ||
+        units.diagnostics() != &diagnostics ||
         !sflint::fmpz_equal_si(sflint::FmpzConstRef(order), 1) ||
         class_group.invariant_count() != 0 ||
         units.free_rank() != 0 ||
         !sflint::arb_is_one(regulator) ||
         !sflint::fmpz_equal_si(sflint::FmpzConstRef(torsion), 2) ||
         !order_element_has_exact_order(torsion_generator, 2) ||
-        class_group.generator_count() != 0 ||
-        class_group.relation_count() != 0 ||
-        class_group.relation_rank() != 0 ||
+        class_group.generator_count() != prime_count ||
+        class_group.relation_count() != prime_count ||
+        class_group.relation_rank() != prime_count ||
+        class_group.skipped_dependent_relation_count() != 0 ||
+        class_group.relation_source_count(
+                silex::ClassGroupRelationSource::Supplied) != prime_count ||
         class_group.relation_source_count(
                 silex::ClassGroupRelationSource::Search) != 0 ||
         class_group.factor_base_generation_record_count() != 0 ||
-        !sflint::fmpz_equal_si(sflint::FmpzConstRef(build_bound), 1)) {
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(build_bound), bound) ||
+        !sflint::fmpz_equal_si(sflint::FmpzConstRef(generation_bound), 1)) {
         std::cerr << name << ": unexpected degree-one record\n";
+        return false;
+    }
+    // The base serves ideal class coordinates and S-units as on the exact
+    // route: every product of base primes has coordinates (the empty row),
+    // a prime above the bound has none.
+    const slong largest = *(base_primes.end() - 1);
+    if (!degree_one_ideal_has_coordinates(class_group, setup.maximal_order,
+                                          1) ||
+        !degree_one_ideal_has_coordinates(class_group, setup.maximal_order,
+                                          2) ||
+        !degree_one_ideal_has_coordinates(class_group, setup.maximal_order,
+                                          largest) ||
+        degree_one_ideal_has_coordinates(class_group, setup.maximal_order,
+                                         31) ||
+        !degree_one_sunits_hold(class_group, units, setup.maximal_order, {2},
+                                requested) ||
+        (prime_count >= 2 &&
+         (!degree_one_ideal_has_coordinates(class_group,
+                                            setup.maximal_order, 6) ||
+          !degree_one_sunits_hold(class_group, units, setup.maximal_order,
+                                  {2, 3}, requested)))) {
+        std::cerr << name << ": degree-one base consumer failed\n";
         return false;
     }
     return true;
@@ -2150,11 +2247,12 @@ int test_degree_one_shortcut_records() {
     const silex::CertificationMode modes[] = {
             silex::CertificationMode::grh, silex::CertificationMode::proven};
     for (silex::CertificationMode mode : modes) {
-        for (slong bound : {2, 30}) {
-            if (!check_degree_one_shortcut_record(
-                        "degree-one shortcut record", setup, mode, bound)) {
-                return 1;
-            }
+        if (!check_degree_one_shortcut_record(
+                    "degree-one shortcut record", setup, mode, 2, {2}) ||
+            !check_degree_one_shortcut_record(
+                    "degree-one shortcut record", setup, mode, 30,
+                    {2, 3, 5, 7, 11, 13, 17, 19, 23, 29})) {
+            return 1;
         }
         // A budget-limited request keeps today's route and fails as today.
         silex::ClassGroupComputeOptions options;
@@ -2171,6 +2269,40 @@ int test_degree_one_shortcut_records() {
                     sflint::FmpzConstRef(bound), options, 128)) {
             std::cerr << "degree-one budget-limited request must fail\n";
             return 1;
+        }
+        // A defining polynomial that is not monic integral fails as on
+        // today's route, whose factor-base build refuses it.
+        const slong non_monic[][2] = {{1, 2}, {-7, 3}, {0, 2}};
+        for (const auto& coefficients : non_monic) {
+            sflint::FmpqPoly polynomial;
+            sflint::fmpq_poly_set_coeff_si(polynomial, 0, coefficients[0]);
+            sflint::fmpq_poly_set_coeff_si(polynomial, 1, coefficients[1]);
+            silex::NumberField field = silex::test::field_by_polynomial(
+                    sflint::FmpqPolyConstRef(polynomial));
+            const silex::Order equation_order =
+                    silex::test::equation_order(field);
+            silex::Order maximal_order(field);
+            if (!maximal_order.maximal_order(equation_order)) {
+                return 1;
+            }
+            for (slong factor_base_bound : {2, 30}) {
+                silex::ClassGroupComputeOptions request;
+                request.requested_certification = mode;
+                sflint::Fmpz request_bound;
+                sflint::fmpz_set_si(sflint::FmpzRef(request_bound),
+                                    factor_base_bound);
+                silex::ClassGroupContext non_monic_class_group;
+                silex::OrderUnitGroup non_monic_units;
+                if (non_monic_units.compute_with_class_group(
+                            non_monic_class_group, maximal_order,
+                            sflint::FmpzConstRef(request_bound), request,
+                            128) ||
+                    non_monic_class_group.is_defined() ||
+                    non_monic_units.is_defined()) {
+                    std::cerr << "degree-one non-monic request must fail\n";
+                    return 1;
+                }
+            }
         }
     }
     return 0;

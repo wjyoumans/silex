@@ -997,12 +997,26 @@ bool record_published_pair(
 // every prime of the base, for example max_candidates 2 at bound 2), and a
 // factor-base bound of at least 2 (FactorBase::build refuses a smaller
 // one) and at most kRelationModuleMaxColumns, so the base, of at most that
-// many primes, stays within the relation module's size limit.
+// many primes, stays within the relation module's size limit, on a field
+// whose defining polynomial is monic integral: decompose_prime refuses any
+// other (decompose_prime_route), so the route's factor-base build fails on
+// it at every bound, for example on 2x + 1, 3x - 7 and 2x.
 bool degree_one_shortcut_applies(const Order& order,
                                  flint::FmpzConstRef factor_base_bound,
                                  const ClassGroupComputeOptions& options,
                                  slong precision) noexcept {
-    return order.degree() == 1 && precision > 0 &&
+    if (order.degree() != 1 || order.parent() == nullptr) {
+        return false;
+    }
+    // A degree-one polynomial in FLINT's canonical form is monic integral
+    // exactly when its denominator and its leading numerator coefficient
+    // are 1.
+    const fmpq_poly_struct* defining_polynomial =
+            order.parent()->raw_flint_field()->pol;
+    return fmpq_poly_degree(defining_polynomial) == 1 &&
+           fmpz_is_one(fmpq_poly_denref(defining_polynomial)) != 0 &&
+           fmpz_is_one(fmpq_poly_numref(defining_polynomial) + 1) != 0 &&
+           precision > 0 &&
            options.max_candidates == WORD_MAX &&
            options.max_relations == WORD_MAX &&
            (options.relation_saturation_aux_prime_bound == 0 ||
@@ -1073,8 +1087,8 @@ bool compute_class_unit_transaction_impl(
                             DiagnosticsModule::class_group,
                             "class_unit.degree_one_shortcut");
         if (ClassGroupCertificationAccess::publish_degree_one_pair(
-                    class_group, units, order,
-                    options.requested_certification)) {
+                    class_group, units, order, factor_base_bound,
+                    options.requested_certification, options.diagnostics)) {
             return record_published_pair(audit, class_group, units, order,
                                          options, total_start);
         }

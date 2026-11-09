@@ -7371,35 +7371,57 @@ bool ClassGroupCertificationAccess::publish_degree_one_pair(
         ClassGroupContext& class_group,
         OrderUnitGroup& units,
         const Order& order,
-        CertificationMode requested) noexcept {
+        flint::FmpzConstRef factor_base_bound,
+        CertificationMode requested,
+        const DiagnosticsContext* diagnostics) noexcept {
     if ((requested != CertificationMode::grh &&
          requested != CertificationMode::proven) ||
         order.degree() != 1 || !order.is_maximal()) {
         return false;
     }
 
-    // The class group of Z: the empty factor base, which is complete to
-    // norm 1, the degree-one generation requirement, and the presentation
-    // on it with no relations.
+    // The class group of Z: the prime factor base up to the requested
+    // bound, built and recorded as on the exact route (build_factor_base,
+    // with the degree-one generation requirement 1), and on it the
+    // principal relations (p) = p, one per prime of the base, so the
+    // presentation is the identity matrix and the group is trivial.
     flint::Fmpz one;
     flint::fmpz_one(flint::FmpzRef(one));
     ClassGroupContext candidate;
     if (!candidate.define(order)) {
         return false;
     }
-    candidate.relations_ = RelationMatrix(candidate.base_);
-    if (!candidate.relations_.is_defined() ||
-        !reset_relation_modules(candidate.row_module_,
-                                candidate.relation_module_, 0,
-                                candidate.diagnostics_, nullptr)) {
-        return false;
-    }
-    candidate.has_base_ = true;
-    flint::Fmpz class_order;
-    if (!candidate.record_factor_base_generation_(flint::FmpzConstRef(one)) ||
+    candidate.set_diagnostics(diagnostics);
+    if (!candidate.build_factor_base(factor_base_bound) ||
         candidate.factor_base_generation_status_ != ProofState::verified ||
         !candidate.check_factor_base_generation_bound(
                 flint::FmpzConstRef(one)) ||
+        order.parent() == nullptr) {
+        return false;
+    }
+    const slong base_length = candidate.base_.length();
+    // One relation object, defined on the base once (defining copies the
+    // base) and set to each generator in turn, as the relation search's
+    // scratch relation is.
+    Element prime_generator(*order.parent());
+    Relation relation(candidate.base_);
+    flint::Fmpz p;
+    for (slong i = 0; i < base_length; ++i) {
+        const PrimeIdeal* prime = candidate.base_.prime_at(i);
+        ClassGroupContext::RelationAppendOutcome outcome =
+                ClassGroupContext::RelationAppendOutcome::none;
+        if (prime == nullptr || !relation.is_defined() ||
+            !prime->norm(flint::FmpzRef(p)) ||
+            !prime_generator.set_fmpz(flint::FmpzConstRef(p)) ||
+            !relation.set_generator(prime_generator, diagnostics) ||
+            !candidate.append_relation_with_outcome_(
+                    outcome, relation, ClassGroupRelationSource::Supplied) ||
+            outcome != ClassGroupContext::RelationAppendOutcome::rank) {
+            return false;
+        }
+    }
+    flint::Fmpz class_order;
+    if (candidate.relation_rank() != base_length ||
         !candidate.publish_presentation() ||
         !candidate.order(flint::FmpzRef(class_order)) ||
         !flint::fmpz_is_one(flint::FmpzConstRef(class_order))) {
@@ -7417,6 +7439,7 @@ bool ClassGroupCertificationAccess::publish_degree_one_pair(
         !candidate_units.torsion_generator_.set_si(-1)) {
         return false;
     }
+    candidate_units.set_diagnostics(diagnostics);
     flint::fmpz_set_ui(flint::FmpzRef(candidate_units.torsion_order_), 2);
     flint::arb_one(candidate_units.regulator_);
     candidate_units.has_regulator_ = true;
@@ -7435,7 +7458,9 @@ bool ClassGroupCertificationAccess::publish_degree_one_pair(
     }
 
     class_group.swap(candidate);
+    class_group.set_diagnostics(diagnostics);
     units.swap(candidate_units);
+    units.set_diagnostics(diagnostics);
     return true;
 }
 

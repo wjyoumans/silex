@@ -296,26 +296,34 @@ public:
     // trivial; its unit group is {1, -1}: rank r1 + r2 - 1 = 0, torsion
     // order 2 with generator -1, regulator 1 (the empty determinant).  This
     // is reference buch2.c Buchall_deg1 (2.17.3, lines 3498-3507, taken
-    // by Buchall_param for degpol(P) <= 1): an empty factor base, h = 1 with
-    // no cyclic components, R = 1, zu = [2, -1] and no fundamental units.
+    // by Buchall_param for degpol(P) <= 1): h = 1 with no cyclic
+    // components, R = 1, zu = [2, -1] and no fundamental units.
     //
     // On success `class_group` holds the presentation of the trivial group
-    // on the empty factor base (build bound 1, the generation requirement
-    // proven_generation_requirement gives for degree one, recorded and
-    // checked as on every factor-base build), relation saturation verified
-    // with no ell-records (h = 1), unit and regulator proofs verified, and
-    // `units` the group above.  A `proven` request labels both `proven`; a
-    // `grh` request records completeness `proven` with basis
+    // on the prime factor base up to `factor_base_bound`, built by
+    // build_factor_base as on the exact route (its generation requirement,
+    // 1 for degree one, recorded and checked), with the principal relation
+    // (p) = p for each prime p of the base (source Supplied), so that ideal
+    // class coordinates and S-unit class contexts read the base as on the
+    // exact route.  Relation saturation is verified with no ell-records
+    // (h = 1), unit and regulator proofs are verified, and `units` is the
+    // group above.  A `proven` request labels both `proven`; a `grh`
+    // request records completeness `proven` with basis
     // unconditional_certification and labels both `grh`, as
-    // publish_grh_labels does for the exact degree-one route.  Neither the
-    // relation search, the unit computation, nor the certification checks
-    // run.  `order` must be a maximal order of degree one; on any failure
-    // both outputs are unchanged.
+    // publish_grh_labels does for the exact degree-one route.  Both outputs
+    // carry `diagnostics`, as the exact route's do.  Neither the relation
+    // search, the unit computation, nor the certification checks run.
+    // `order` must be a maximal order of degree one; the call fails where
+    // build_factor_base or a relation of the base fails (for example on a
+    // defining polynomial that is not monic integral, which decompose_prime
+    // refuses), and on any failure both outputs are unchanged.
     static bool publish_degree_one_pair(
             ClassGroupContext& class_group,
             OrderUnitGroup& units,
             const Order& order,
-            CertificationMode requested) noexcept;
+            flint::FmpzConstRef factor_base_bound,
+            CertificationMode requested,
+            const DiagnosticsContext* diagnostics) noexcept;
 
     // Adds the Belabas-Friedman audit data (error bound, cutoff, and
     // precisions) of the hR used by record_grh_acceptance_analytic_check()
