@@ -214,6 +214,33 @@ bool check_cache_separation(const FieldSetup& setup) noexcept {
            sflint::arb_overlaps(cache.value(), validation_snapshot);
 }
 
+struct ValidationReuseCounts {
+    slong validations = 0;
+    slong reused = 0;
+};
+
+void count_validation_reuse_events(void* user,
+                                   silex::DiagnosticsModule,
+                                   silex::ProfileEvent event,
+                                   const char*,
+                                   const char* label) noexcept {
+    ValidationReuseCounts* counts = static_cast<ValidationReuseCounts*>(user);
+    if (label == nullptr) {
+        return;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label,
+                    "unit_group.zeta_bf.zeta_validation."
+                    "class_regulator_product") == 0) {
+        ++counts->validations;
+    } else if (event == silex::ProfileEvent::event &&
+               std::strcmp(label,
+                           "unit_group.analytic_cache."
+                           "validation_reused_at_higher_precision") == 0) {
+        ++counts->reused;
+    }
+}
+
 // A valid validation enclosure cached at a higher precision serves a
 // request at a lower one without a second validation; a lower-precision
 // entry, an entry for another cutoff, or a failed entry does not, and the
@@ -267,17 +294,38 @@ bool check_validation_reuse_at_higher_precision(
     }
 
     // A failed entry is not taken at a lower precision: the validation
-    // runs again there, as on a fresh cache.
+    // runs again there, as on a fresh cache.  With profiling compiled in,
+    // the class_regulator_product validation scopes are counted: the
+    // failed 160-bit entry must be followed by a second validation at 128.
+    // Without profiling only the outcome is compared with a fresh cache.
     constexpr ulong short_cutoff = 10;
     silex::detail::AnalyticClassRegulatorCache failed;
     silex::detail::AnalyticClassRegulatorCache fresh;
+    ValidationReuseCounts counts;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::unit_group),
+            count_validation_reuse_events, &counts);
     if (failed.ensure_validation(order, short_cutoff, precision + 32,
-                                 nullptr) ||
+                                 &diagnostics) ||
         failed.validation_active()) {
         return false;
     }
-    const bool again =
-            failed.ensure_validation(order, short_cutoff, precision, nullptr);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    if (counts.validations != 1) {
+        return false;
+    }
+#endif
+    const bool again = failed.ensure_validation(order, short_cutoff,
+                                                precision, &diagnostics);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    if (counts.validations != 2 || counts.reused != 0) {
+        return false;
+    }
+#endif
     const bool direct =
             fresh.ensure_validation(order, short_cutoff, precision, nullptr);
     return again == direct &&
@@ -1699,33 +1747,6 @@ bool check_proven_certify_value_shared(const FieldSetup& setup,
                     : reference.value_bf_audit() != nullptr &&
                               same_bf_audit(*reference.value_bf_audit(),
                                             product.bf_audit));
-}
-
-struct ValidationReuseCounts {
-    slong validations = 0;
-    slong reused = 0;
-};
-
-void count_validation_reuse_events(void* user,
-                                   silex::DiagnosticsModule,
-                                   silex::ProfileEvent event,
-                                   const char*,
-                                   const char* label) noexcept {
-    ValidationReuseCounts* counts = static_cast<ValidationReuseCounts*>(user);
-    if (label == nullptr) {
-        return;
-    }
-    if (event == silex::ProfileEvent::begin_scope &&
-        std::strcmp(label,
-                    "unit_group.zeta_bf.zeta_validation."
-                    "class_regulator_product") == 0) {
-        ++counts->validations;
-    } else if (event == silex::ProfileEvent::event &&
-               std::strcmp(label,
-                           "unit_group.analytic_cache."
-                           "validation_reused_at_higher_precision") == 0) {
-        ++counts->reused;
-    }
 }
 
 // On the proven hnf route of a small cubic, the requests at the transaction
