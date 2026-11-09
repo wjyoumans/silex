@@ -271,19 +271,19 @@ def assert_sunit_instance(instance: dict[str, Any], row: dict[str, Any]) -> None
     for key in ("factor_base_generation_status", "unit_proof_status",
                 "regulator_proof_status"):
         assert instance["class_group"][key] == "verified"
-    dirichlet_route = row["id"] == "real_quadratic_210_first_over_2"
-    # Every source pair reports verified saturation, including the one
-    # certified by the Dirichlet index-one gate, where index one proves it.
+    saturation_first = row["id"] == "real_quadratic_210_first_over_2"
+    # Every source pair reports verified saturation.
     assert instance["class_group"]["relation_saturation_status"] == "verified"
-    if dirichlet_route:
-        # The source pair uses the canonical Dirichlet index-one gate;
-        # S-unit publication preserves its analytic receipts.
+    if saturation_first:
+        # The real quadratic source pair is decided by the saturation proof,
+        # tried before the L(1, chi) index-one test, so S-unit publication
+        # carries no analytic or BF receipt.
         assert instance["class_group"][
             "analytic_class_regulator_status"
-        ] == "verified"
+        ] == "not_checked"
         assert instance["class_group"][
             "analytic_class_regulator_certification"
-        ] == "proven"
+        ] == "unknown"
         assert instance["class_group"]["zeta_bf_proof_status"] == "not_checked"
     assert "algorithm" not in instance
     assert "fallback_used" not in instance

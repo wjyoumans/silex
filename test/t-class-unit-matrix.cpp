@@ -1022,7 +1022,7 @@ bool check_class_unit_pair(const char* name,
                            slong expected_torsion_order = 2,
                            bool expect_exact_proof_metadata = false,
                            bool expect_honesty_checkpoint = false,
-                           bool expect_dirichlet_proof_metadata = false)
+                           bool expect_saturation_first_metadata = false)
         noexcept {
     sflint::Fmpz factor_base_bound;
     silex::ClassGroupComputeOptions options;
@@ -1128,16 +1128,26 @@ bool check_class_unit_pair(const char* name,
         std::cerr << name << ": missing proven component receipt\n";
         return false;
     }
-    // The unconditional L(1, chi) index-one route proves saturation at
-    // every prime without ell-local records, so none are kept.
-    if (expect_dirichlet_proof_metadata &&
-        (class_group.analytic_class_regulator_status() !=
-                 silex::ProofState::verified ||
-         class_group.zeta_bf_proof_status() !=
-                 silex::ProofState::not_checked ||
-         class_group.relation_saturation_record_count() != 0)) {
-        std::cerr << name << ": unexpected Dirichlet proof metadata\n";
-        return false;
+    // A real quadratic x^2 - d tries the saturation proof before the
+    // L(1, chi) index-one test, so when it decides no analytic or BF check
+    // runs and one verified ell-local record is kept per prime ell | h_cand
+    // (here ell = 2 for h = 4).
+    if (expect_saturation_first_metadata) {
+        const std::optional<silex::ClassGroupRelationSaturationRecord>
+                record = class_group.relation_saturation_record(0);
+        if (class_group.analytic_class_regulator_status() !=
+                    silex::ProofState::not_checked ||
+            class_group.analytic_class_regulator_certification() !=
+                    silex::CertificationMode::unknown ||
+            class_group.zeta_bf_proof_status() !=
+                    silex::ProofState::not_checked ||
+            class_group.relation_saturation_record_count() != 1 ||
+            !record.has_value() ||
+            record->status != silex::ProofState::verified ||
+            !sflint::fmpz_equal_si(sflint::FmpzConstRef(record->ell), 2)) {
+            std::cerr << name << ": unexpected saturation-first metadata\n";
+            return false;
+        }
     }
     if (expect_honesty_checkpoint) {
         sflint::Fmpz build_bound;
@@ -2737,7 +2747,8 @@ int test_grh_cubic_records_bf_audit() {
 // unconditional L(1, chi) sum.  It records that check as `grh` and never
 // promotes its own labels.  A later explicit
 // try_certify_with_units(proven) with proven units still promotes the
-// class group, through the unconditional L(1, chi) hR it computes itself.
+// class group, through the saturation proof it tries first on a real
+// quadratic order.
 // Q(sqrt(10)): h = 2, class group
 // Z/2, fundamental unit 3 + sqrt(10), regulator 1.8184464592320668...
 // (GP 2.17 quadclassunit(40) and bnfinit(x^2 - 10, 1)).
@@ -2808,8 +2819,9 @@ int test_real_quadratic_grh_record_and_later_promotion() {
     assert(class_group.certification_status() ==
            silex::CertificationMode::grh);
 
-    // A `proven` request on the same order keeps the unconditional
-    // L(1, chi) route: its accepting check is recorded `proven`.
+    // A `proven` request on the same order is decided by the saturation
+    // proof, tried before the L(1, chi) index-one test, so no analytic
+    // check is recorded.
     silex::ClassGroupContext proven_class_group;
     silex::OrderUnitGroup proven_units;
     silex::ClassGroupComputeOptions proven_options = options;
@@ -2826,20 +2838,21 @@ int test_real_quadratic_grh_record_and_later_promotion() {
            silex::CertificationMode::proven);
     assert(proven_class_group.certification_status() ==
            silex::CertificationMode::proven);
+    assert(proven_class_group.analytic_class_regulator_status() ==
+           silex::ProofState::not_checked);
     assert(proven_class_group.analytic_class_regulator_certification() ==
-           silex::CertificationMode::proven);
+           silex::CertificationMode::unknown);
+    assert(proven_class_group.relation_saturation_record_count() == 1);
 
     // Separately proven units may promote the `grh` class group.  The
     // stored check assumes GRH and cannot promote by itself, so
-    // try_certify_with_units recomputes the unconditional L(1, chi) hR at
-    // the call's precision.  That index-one check, with generation checked
-    // to the required bound, saturates the relations at every prime, so the
-    // status is `verified` with no per-prime records (the saturation route
-    // would keep them), and the analytic check now reads `proven`.
+    // try_certify_with_units proves saturation at the one prime 2 | h_cand
+    // and keeps its verified record; the L(1, chi) test is not needed, so
+    // the stored analytic check still reads `grh`.
     assert(class_group.relation_saturation_record_count() == 0);
     assert(class_group.try_certify_with_units(
             proven_units, silex::CertificationMode::proven, 128));
-    assert(class_group.relation_saturation_record_count() == 0);
+    assert(class_group.relation_saturation_record_count() == 1);
     assert(class_group.relation_saturation_status() ==
            silex::ProofState::verified);
     assert(class_group.certification_status() ==
@@ -2848,7 +2861,7 @@ int test_real_quadratic_grh_record_and_later_promotion() {
     assert(class_group.regulator_proof_status() ==
            silex::ProofState::verified);
     assert(class_group.analytic_class_regulator_certification() ==
-           silex::CertificationMode::proven);
+           silex::CertificationMode::grh);
     // try_certify_with_units changes only the class group.
     assert(units.certification_status() == silex::CertificationMode::grh);
 
@@ -4694,11 +4707,12 @@ int test_grh_generation_below_minkowski_bound() {
 }
 
 // A `proven` class/unit computation on a real quadratic field with h > 1
-// is certified by the unconditional L(1, chi) analytic index-one route of
-// try_certify_with_units: with generation checked to the required bound,
-// h_cand * R_cand = h * R forces both indices to be one, so the relations
-// are saturated at every prime and relation_saturation_status() reports
-// `verified` (class_group.hpp).  The `grh` run on the same field takes the
+// is certified by the saturation proof that try_certify_with_units runs
+// before the unconditional L(1, chi) index-one test: with generation
+// checked to the required bound, a verified ell-local record at every
+// ell | h_cand (here only ell = 2) makes relation_saturation_status()
+// `verified` (class_group.hpp), and no analytic check runs.  The `grh` run
+// on the same field takes the
 // grh acceptance route, which records a Belabas-Friedman analytic check
 // (`grh`) and leaves relation saturation unchecked;
 // try_certify_class_unit_with_zeta then proves that grh pair through the
@@ -4771,13 +4785,15 @@ int check_real_quadratic_h_gt_one_proven_saturation(
                 std::cerr << row.name << ": unexpected labels\n";
                 return 1;
             }
-            // The proven run records an unconditional analytic check, the
-            // grh run a Belabas-Friedman one.
+            // The proven run records no analytic check, the grh run a
+            // Belabas-Friedman one.
             if (class_group.analytic_class_regulator_status() !=
-                        silex::ProofState::verified ||
+                        (proven ? silex::ProofState::not_checked
+                                : silex::ProofState::verified) ||
                 class_group.analytic_class_regulator_certification() !=
-                        requested) {
-                std::cerr << row.name << ": missing analytic check\n";
+                        (proven ? silex::CertificationMode::unknown
+                                : silex::CertificationMode::grh)) {
+                std::cerr << row.name << ": unexpected analytic check\n";
                 return 1;
             }
 
@@ -4795,12 +4811,18 @@ int check_real_quadratic_h_gt_one_proven_saturation(
                                  "unverified\n";
                     return 1;
                 }
-                // No ell-local records: the analytic route, not a
-                // saturation proof at p = 2, set the status.  The
+                // One verified ell-local record, at 2 = the only prime
+                // dividing h: the saturation proof set the status.  The
                 // invariants separate Z/2 x Z/8 from Z/4 x Z/4.
-                if (class_group.relation_saturation_record_count() != 0) {
+                const std::optional<silex::ClassGroupRelationSaturationRecord>
+                        record = class_group.relation_saturation_record(0);
+                if (class_group.relation_saturation_record_count() != 1 ||
+                    !record.has_value() ||
+                    record->status != silex::ProofState::verified ||
+                    !sflint::fmpz_equal_si(sflint::FmpzConstRef(record->ell),
+                                           2)) {
                     std::cerr << row.name
-                              << ": proven run kept saturation records\n";
+                              << ": proven run lacks the saturation record\n";
                     return 1;
                 }
                 for (slong i = 0; i < 2; ++i) {

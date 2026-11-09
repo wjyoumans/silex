@@ -72,7 +72,9 @@ stores); they never use that value to mark units proven.
 Belabas-Friedman ``hR``, so its ``zeta_bf_max_cutoff`` argument is ignored.
 A ``proven`` request uses the analytic product only when it is
 unconditional, and otherwise runs the relation-saturation proof at every
-prime dividing the candidate class order itself.
+prime dividing the candidate class order itself.  On a real quadratic
+field it runs that saturation proof first and evaluates the unconditional
+``L(1, chi)`` product only when saturation does not decide.
 Gates that would trust caller-supplied proof data, such as an analytic
 class-regulator product, a saturation index bound, or an exact generator
 norm, are internal to the library and not part of the installed API.  The
@@ -200,7 +202,8 @@ The class-group proof metadata is deliberately componentized:
   (``analytic_class_regulator_certification()`` ``grh``, completeness basis
   ``belabas_friedman``, ``zeta_bf_proof_status()`` ``verified``) and no
   ``proven`` one.  A later ``try_certify_with_units(units, proven)`` with
-  proven units computes ``L(1, chi)`` itself at a usable precision; a
+  proven units first tries the relation-saturation proof, and when that does
+  not decide computes ``L(1, chi)`` itself at a usable precision; a
   ``proven`` check stored by another route can still promote; the
   transaction itself never promotes.  The exact imaginary-quadratic and degree-one ``grh`` routes
   record no analytic check;

@@ -430,6 +430,8 @@ public:
     // which assumes GRH, is never used to publish `proven`, so
     // `zeta_bf_max_cutoff` is ignored for a `proven` request (and no other
     // request evaluates hR); the overload is kept for source compatibility.
+    // On a real quadratic order a `proven` request tries the saturation
+    // proof first and evaluates the L(1, chi) hR only if it does not decide.
     // On degree >= 3 a `proven` request runs the saturation proof, which
     // computes discrete logarithms at auxiliary primes for every prime
     // dividing the candidate class number.

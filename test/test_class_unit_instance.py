@@ -725,18 +725,15 @@ def main() -> int:
                 "zeta_bf_proof_record"
             ] is None
         if row["id"] == "real_quadratic_210_proven":
-            # The canonical Dirichlet index-one gate certifies this pair
-            # without an ell-local saturation or BF proof attempt; index
-            # one proves saturation at every prime, so the saturation
-            # status above is `verified`. The gate is unconditional, so
-            # the GRH dependence field reads
-            # `proven`, not the result's overall `proven` certification.
+            # A real quadratic x^2 - d tries the saturation proof at every
+            # p | h_cand before the L(1, chi) index-one test; here it
+            # decides, so neither the analytic nor the BF check runs.
             assert proven_instance["class_group"][
                 "analytic_class_regulator_status"
-            ] == "verified"
+            ] == "not_checked"
             assert proven_instance["class_group"][
                 "analytic_class_regulator_certification"
-            ] == "proven"
+            ] == "unknown"
             assert proven_instance["class_group"][
                 "zeta_bf_proof_status"
             ] == "not_checked"

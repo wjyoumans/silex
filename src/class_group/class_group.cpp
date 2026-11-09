@@ -453,16 +453,19 @@ namespace {
 constexpr ulong kRowModuleModRankPrime = UWORD(27449);
 constexpr slong kAnalyticProofAuxPrimeBound = 31;
 // Auxiliary prime bound of the saturation proof that ends
-// try_certify_with_units on a quadratic order.  The call runs before the
-// Belabas-Friedman index-one selection, so the relations may be unsaturated
-// at some ell | h_cand; then no auxiliary prime brings the
+// try_certify_with_units on a quadratic order (on a real quadratic order it
+// opens that call, before the quadratic L(1, chi) index-one test).  The call
+// runs before the Belabas-Friedman index-one selection, so the relations may
+// be unsaturated at some ell | h_cand; then no auxiliary prime brings the
 // discrete-logarithm rank to its target and an unbounded scan would never
 // return.  The bound is a
-// performance cutoff, not a proof parameter.  A scan that reaches it fails,
-// the transaction restores the certification state, and the caller goes on
-// as before: class/unit validation (src/order_unit/validation.cpp) runs the
-// Belabas-Friedman selection and then the saturation proof with no fixed
-// bound (kComputeProofClassAuxMax, as source buch3.c:primecertify scans).  A
+// performance cutoff, not a proof parameter.  A scan that reaches it fails
+// and the transaction restores the certification state.  On x^2 - d the
+// L(1, chi) index-one test then runs when its route is available; if that
+// does not decide either, the caller goes on as before: class/unit
+// validation (src/order_unit/validation.cpp) runs the Belabas-Friedman
+// selection and then the saturation proof with no fixed bound
+// (kComputeProofClassAuxMax, as source buch3.c:primecertify scans).  A
 // success is the same proof, auxiliary primes scanned upward from 2, so it
 // stops at the same prime with the same records.  The value comes from the
 // proven benchmark rows.  On the real quadratics x^2 - x - N that reach this
@@ -15098,6 +15101,26 @@ bool ClassGroupContext::try_certify_with_units(
         return transaction.finish(true);
     }
 
+    // Unconditional class-group proof by saturation at every p | h_cand,
+    // as source buch3.c:bnfcertify proves it.  A real quadratic order
+    // tries it before the quadratic L(1, chi) index-one test, which then
+    // runs only if saturation does not decide; every other order keeps the
+    // analytic test first.  On a quadratic order the scan is bounded
+    // (kFirstSiteSaturationAuxPrimeBound, a performance cutoff), so a
+    // failed scan returns with the certification state restored.
+    flint::Fmpz saturation_aux_bound;
+    flint::fmpz_set_si(flint::FmpzRef(saturation_aux_bound),
+                       parent_.degree() == 2
+                               ? kFirstSiteSaturationAuxPrimeBound
+                               : kAnalyticProofAuxPrimeBound);
+    const bool saturation_first =
+            parent_.degree() == 2 && units.free_rank() == 1;
+    if (saturation_first &&
+        try_prove_class_order_saturation_with_units_(
+                units, flint::FmpzConstRef(saturation_aux_bound))) {
+        return transaction.finish(true);
+    }
+
     flint::Fmpz aux_bound;
     flint::fmpz_set_si(flint::FmpzRef(aux_bound), kAnalyticProofAuxPrimeBound);
 
@@ -15135,13 +15158,8 @@ bool ClassGroupContext::try_certify_with_units(
         }
     }
 
-    // Unconditional class-group proof by saturation at every p | h_cand.
-    flint::Fmpz saturation_aux_bound;
-    flint::fmpz_set_si(flint::FmpzRef(saturation_aux_bound),
-                       parent_.degree() == 2
-                               ? kFirstSiteSaturationAuxPrimeBound
-                               : kAnalyticProofAuxPrimeBound);
-    if (try_prove_class_order_saturation_with_units_(
+    if (!saturation_first &&
+        try_prove_class_order_saturation_with_units_(
                 units, flint::FmpzConstRef(saturation_aux_bound))) {
         return transaction.finish(true);
     }

@@ -159,6 +159,28 @@ Added
 Changed
 -------
 
+- A ``proven`` ``ClassGroupContext::try_certify_with_units`` request on a
+  real quadratic order now tries the relation-saturation proof at every
+  prime dividing the candidate class number first, as PARI's ``bnfcertify``
+  certifies the class group, and runs the unconditional ``L(1, chi)``
+  index-one test only when saturation does not decide.  Before, the
+  ``L(1, chi)`` test came first and saturation was the fallback.  Class
+  numbers, invariants, unit rank, regulators and labels are unchanged on
+  the ``proven`` corpus (185 rows; JSON outputs compared after removing
+  timing keys).  The proof record of a field that saturation now decides
+  changes: ``analytic_class_regulator_status()`` reads ``not_checked`` (was
+  ``verified``) and ``analytic_class_regulator_certification()`` reads
+  ``unknown`` (was ``proven``), since no analytic check runs;
+  ``relation_saturation_status()`` stays ``verified``, now with one verified
+  ``relation_saturation_record()`` per prime dividing ``h`` instead of none.
+  On the corpus this applies to ``x^2 - 210`` and ``x^2 - 31333``; fields
+  with ``h = 1`` were already certified before either test.  A later
+  promotion of a ``grh`` real quadratic class group through this call keeps
+  the ``grh`` analytic check that run recorded.  Warm per-repeat callgrind
+  ``Ir`` of the ``proven`` class and unit transaction falls by 63.8% on
+  ``x^2 - 31333`` (36.68M to 13.27M) and 60.6% on ``x^2 - 210`` (12.72M to
+  5.01M); ``x^2 - 5``, ``x^2 - 10007`` and ``x^2 - 100003`` change by at
+  most 0.05%.  ``Ir`` only; no wall-time claim.
 - On a quadratic order, the saturation proof that ends a ``proven``
   ``ClassGroupContext::try_certify_with_units`` request scans auxiliary
   primes up to 2048 instead of 31.  Class and unit validation reaches that

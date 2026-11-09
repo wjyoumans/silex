@@ -3282,8 +3282,14 @@ values.  This is a user decision of 2026-10-31.
 A ``grh`` request takes the coarse value, then (when the coarse bound is not
 kept as above) the refined value, and the default route's Belabas--Friedman ``hR`` when neither decides, in
 every degree above one, including a quadratic field written as ``x^2 - d``,
-which also has the unconditional ``L(1, chi_D)`` route; ``proven`` requests
-and the public zeta gates keep that route first.  Hecke v0.38.6
+which also has the unconditional ``L(1, chi_D)`` route.  A ``proven``
+request on a real quadratic field tries the relation-saturation proof at
+every prime dividing ``h_cand`` first, as PARI 2.17.3 ``bnfcertify``
+proves the class group (``src/basemath/buch3.c:primecertify``), and runs the
+``L(1, chi_D)`` index-one test only when saturation does not decide (user
+decision of 2026-11-09); such a result then records no analytic check.
+Other ``proven`` requests and the public zeta gates keep the
+``L(1, chi_D)`` route first.  Hecke v0.38.6
 ``src/NumFieldOrd/NfOrd/Clgp.jl:_class_unit_group`` takes the
 Belabas--Friedman residue (``zeta_log_residue``, ``Zeta.jl``) for every
 degree including two.  PARI 2.17.3 ``quadclassunit``, which is
@@ -3312,10 +3318,12 @@ class-group or unit labels, and the record does not change the public zeta
 and BF gates, which still fail closed in degree three and higher unless
 saturation is proven.  A later explicit
 ``try_certify_with_units(units, proven)`` with proven units can still promote
-a real-quadratic ``grh`` class group to ``proven``: it evaluates the
-unconditional ``L(1, chi_D)`` value itself, and the index-one test against
-it, with generation verified up to the Minkowski-type bound, gives
-``h_cand = h`` and ``R_cand = R_K`` unconditionally.  A ``grh`` run whose
+a real-quadratic ``grh`` class group to ``proven``: it first tries the
+relation-saturation proof at every prime dividing ``h_cand``, and when that
+does not decide it evaluates the unconditional ``L(1, chi_D)`` value itself,
+and the index-one test against it, with generation verified up to the
+Minkowski-type bound, gives ``h_cand = h`` and ``R_cand = R_K``
+unconditionally.  A ``grh`` run whose
 base covers only the GRH bound has no unconditional generation, so that
 promotion fails for it.  For an
 imaginary quadratic field with ``|D| < 2^34`` the ``grh`` route uses an exact
