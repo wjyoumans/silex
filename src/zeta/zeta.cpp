@@ -2492,7 +2492,10 @@ bool bf_residue_degrees_from_distinct_deg_nmod(
 // prime p at which the discriminant is a non-square, without x^p mod f.
 // Returns false, and leaves `out` alone, for any other degree, for p = 2,
 // and when the discriminant is a square or 0 modulo p; those primes keep
-// the root count of bf_residue_degrees_from_small_squarefree_nmod.
+// the root count of bf_residue_degrees_from_small_squarefree_nmod.  An
+// order discriminant that is the square of an integer (a cyclic cubic) is
+// a square modulo every p, so the context flag
+// cubic_nonsquare_discriminant skips the Jacobi symbol for it.
 //
 // Stickelberger's theorem (R. G. Swan, Factorization of polynomials over
 // finite fields, Pacific J. Math. 12 (1962), 1099-1106, Theorem 1, there
@@ -2514,7 +2517,8 @@ bool bf_cubic_nonsquare_discriminant_residue_degrees_ui(
         std::vector<slong>& out,
         const BfResidueDegreeContext& context,
         ulong p) noexcept {
-    if (context.defining_degree != 3 || !context.has_order_discriminant ||
+    if (!context.cubic_nonsquare_discriminant ||
+        context.defining_degree != 3 || !context.has_order_discriminant ||
         p < 3 || (p & 1) == 0) {
         return false;
     }
@@ -2646,6 +2650,9 @@ bool bf_init_residue_degree_context(
     }
     next.has_order_discriminant = true;
     next.has_defining_polynomial_route = true;
+    next.cubic_nonsquare_discriminant =
+            next.defining_degree == 3 &&
+            fmpz_is_square(next.order_discriminant.raw()) == 0;
 
     if (!order.is_equation_order()) {
         // [O : Z[theta]], cached in the order data on first use, so repeated

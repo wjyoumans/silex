@@ -26,6 +26,10 @@ namespace silex::detail {
 // when it is instead exactly psi_n, the minimal polynomial of
 // 2 cos(2 pi / n) that defines the maximal real subfield of Q(zeta_n)
 // (detail::real_cyclotomic_defining_polynomial_index), and 0 otherwise.
+// `cubic_nonsquare_discriminant` is true when the defining polynomial is a
+// cubic and the order discriminant is not the square of an integer, so
+// that it can be a non-square modulo p
+// (bf_cubic_nonsquare_discriminant_residue_degrees_ui).
 struct BfResidueDegreeContext {
     const fmpq_poly_struct* defining_polynomial = nullptr;
     std::vector<flint::Fmpz> defining_coefficients;
@@ -39,6 +43,7 @@ struct BfResidueDegreeContext {
     bool has_order_discriminant = false;
     bool check_equation_index = false;
     bool has_complete_residue_degree_base = false;
+    bool cubic_nonsquare_discriminant = false;
 };
 
 // The residue degrees of the prime ideals of a maximal order above a
