@@ -7,6 +7,8 @@
 #include "../class_group/relation_search_driver_internal.hpp"
 #include "../class_group/relation_completion_scheduler_internal.hpp"
 #include "../class_group/relation_factor_base_plan_internal.hpp"
+#include "../class_group/relation_module_limits_internal.hpp"
+#include "../class_group/class_group_certification_internal.hpp"
 #include "../factor_base/factor_base_internal.hpp"
 
 #include <silex/diagnostics.hpp>
@@ -954,6 +956,63 @@ ClassUnitAttemptOutcome run_class_unit_attempt(
     return ClassUnitAttemptOutcome::published;
 }
 
+// The audit of a published class/unit pair: its labels and proof states,
+// and the publication and total times.
+bool record_published_pair(
+        ClassUnitTransactionReport& audit,
+        const ClassGroupContext& class_group,
+        const OrderUnitGroup& units,
+        const Order& order,
+        const ClassGroupComputeOptions& options,
+        std::chrono::steady_clock::time_point total_start) noexcept {
+    audit.class_group_certification = class_group.certification_status();
+    audit.unit_group_certification = units.certification_status();
+    audit.unit_proof_status = class_group.unit_proof_status();
+    audit.regulator_proof_status = class_group.regulator_proof_status();
+    audit.final_result_published = true;
+    // Diagnostic only, after the pair is published: on a cyclotomic maximal
+    // order, the exact relative class number h^- divides the published class
+    // number.  It reads both objects and changes no result or label.
+    SILEX_DEBUG_CHECK(
+            options.diagnostics, DiagnosticsModule::class_group,
+            DebugLevel::expensive,
+            "cyclotomic relative class number divides the class number",
+            cyclotomic_class_number_diagnostic_holds(class_group, order));
+    (void) order;
+    audit.record_timing(ClassUnitStage::final_result_publication, 0.0);
+    audit.record_timing(ClassUnitStage::total,
+                        elapsed_milliseconds(total_start));
+    return true;
+}
+
+// Whether a request on a degree-one order takes the degree-one shortcut
+// (ClassGroupCertificationAccess::publish_degree_one_pair) in place of the
+// exact route.  The shortcut publishes the pair the exact route publishes,
+// so it is taken only on requests that route publishes; on every other
+// request the exact route runs as before, with its failure and its failure
+// reason.  Those are the requests the route's own argument checks accept
+// (a positive precision; ClassGroupContext::compute_relation_candidate_ for
+// the saturation options) with no relation-search budget (both at WORD_MAX:
+// a finite budget can end the route's coordinate search before it reaches
+// every prime of the base, for example max_candidates 2 at bound 2), and a
+// factor-base bound of at least 2 (FactorBase::build refuses a smaller
+// one) and at most kRelationModuleMaxColumns, so the base, of at most that
+// many primes, stays within the relation module's size limit.
+bool degree_one_shortcut_applies(const Order& order,
+                                 flint::FmpzConstRef factor_base_bound,
+                                 const ClassGroupComputeOptions& options,
+                                 slong precision) noexcept {
+    return order.degree() == 1 && precision > 0 &&
+           options.max_candidates == WORD_MAX &&
+           options.max_relations == WORD_MAX &&
+           (options.relation_saturation_aux_prime_bound == 0 ||
+            options.relation_saturation_aux_prime_bound >= 2) &&
+           options.relation_saturation_max_appends_per_ell >= 0 &&
+           fmpz_cmp_ui(factor_base_bound.raw(), 2) >= 0 &&
+           fmpz_cmp_ui(factor_base_bound.raw(),
+                       static_cast<ulong>(kRelationModuleMaxColumns)) <= 0;
+}
+
 // compute_class_unit_transaction; `allow_grh_form_route` false keeps a grh
 // request off the imaginary quadratic form route (its run-time fallback).
 bool compute_class_unit_transaction_impl(
@@ -1003,6 +1062,23 @@ bool compute_class_unit_transaction_impl(
     }
     audit.record_timing(ClassUnitStage::factor_base_bound,
                         elapsed_milliseconds(factor_base_bound_start));
+    // Degree one: the class group and units of Z are known in closed form
+    // (reference buch2.c Buchall_deg1), so the pair is published directly,
+    // without the relation search, the unit computation or the
+    // certification of the exact route.  A failure, which leaves both
+    // outputs unchanged, runs that route as before.
+    if (degree_one_shortcut_applies(order, factor_base_bound, options,
+                                    precision)) {
+        SILEX_PROFILE_EVENT(options.diagnostics,
+                            DiagnosticsModule::class_group,
+                            "class_unit.degree_one_shortcut");
+        if (ClassGroupCertificationAccess::publish_degree_one_pair(
+                    class_group, units, order,
+                    options.requested_certification)) {
+            return record_published_pair(audit, class_group, units, order,
+                                         options, total_start);
+        }
+    }
     // Only the deferred build of the minimum-size base below reads the
     // probes' decompositions, and only when the small-field base was
     // selected and the minimum-size base was left unbuilt.  Otherwise
@@ -1380,23 +1456,8 @@ bool compute_class_unit_transaction_impl(
         return false;
     }
 
-    audit.class_group_certification = class_group.certification_status();
-    audit.unit_group_certification = units.certification_status();
-    audit.unit_proof_status = class_group.unit_proof_status();
-    audit.regulator_proof_status = class_group.regulator_proof_status();
-    audit.final_result_published = true;
-    // Diagnostic only, after the pair is published: on a cyclotomic maximal
-    // order, the exact relative class number h^- divides the published class
-    // number.  It reads both objects and changes no result or label.
-    SILEX_DEBUG_CHECK(
-            options.diagnostics, DiagnosticsModule::class_group,
-            DebugLevel::expensive,
-            "cyclotomic relative class number divides the class number",
-            cyclotomic_class_number_diagnostic_holds(class_group, order));
-    audit.record_timing(ClassUnitStage::final_result_publication, 0.0);
-    audit.record_timing(ClassUnitStage::total,
-                        elapsed_milliseconds(total_start));
-    return true;
+    return record_published_pair(audit, class_group, units, order, options,
+                                 total_start);
 }
 
 }  // namespace

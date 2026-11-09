@@ -7367,6 +7367,78 @@ bool ClassGroupCertificationAccess::publish_grh_labels(
     return true;
 }
 
+bool ClassGroupCertificationAccess::publish_degree_one_pair(
+        ClassGroupContext& class_group,
+        OrderUnitGroup& units,
+        const Order& order,
+        CertificationMode requested) noexcept {
+    if ((requested != CertificationMode::grh &&
+         requested != CertificationMode::proven) ||
+        order.degree() != 1 || !order.is_maximal()) {
+        return false;
+    }
+
+    // The class group of Z: the empty factor base, which is complete to
+    // norm 1, the degree-one generation requirement, and the presentation
+    // on it with no relations.
+    flint::Fmpz one;
+    flint::fmpz_one(flint::FmpzRef(one));
+    ClassGroupContext candidate;
+    if (!candidate.define(order)) {
+        return false;
+    }
+    candidate.relations_ = RelationMatrix(candidate.base_);
+    if (!candidate.relations_.is_defined() ||
+        !reset_relation_modules(candidate.row_module_,
+                                candidate.relation_module_, 0,
+                                candidate.diagnostics_, nullptr)) {
+        return false;
+    }
+    candidate.has_base_ = true;
+    flint::Fmpz class_order;
+    if (!candidate.record_factor_base_generation_(flint::FmpzConstRef(one)) ||
+        candidate.factor_base_generation_status_ != ProofState::verified ||
+        !candidate.check_factor_base_generation_bound(
+                flint::FmpzConstRef(one)) ||
+        !candidate.publish_presentation() ||
+        !candidate.order(flint::FmpzRef(class_order)) ||
+        !flint::fmpz_is_one(flint::FmpzConstRef(class_order))) {
+        return false;
+    }
+    // h = 1: no prime needs a saturation record.
+    candidate.relation_saturation_status_ = ProofState::verified;
+    candidate.unit_proof_status_ = ProofState::verified;
+    candidate.regulator_proof_status_ = ProofState::verified;
+    candidate.certification_ = CertificationMode::proven;
+
+    // The unit group of Z: {1, -1}, free rank 0, regulator 1.
+    OrderUnitGroup candidate_units;
+    if (!candidate_units.define(order) ||
+        !candidate_units.torsion_generator_.set_si(-1)) {
+        return false;
+    }
+    flint::fmpz_set_ui(flint::FmpzRef(candidate_units.torsion_order_), 2);
+    flint::arb_one(candidate_units.regulator_);
+    candidate_units.has_regulator_ = true;
+    candidate_units.is_set_ = true;
+    candidate_units.certification_ = CertificationMode::proven;
+
+    if (requested == CertificationMode::grh) {
+        // As publish_grh_labels on the exact degree-one route: the pair is
+        // complete unconditionally, and both labels are the requested one.
+        candidate.private_storage_->class_unit_completeness =
+                CertificationMode::proven;
+        candidate.private_storage_->class_unit_completeness_basis =
+                ClassUnitCompletenessBasis::unconditional_certification;
+        candidate.certification_ = CertificationMode::grh;
+        candidate_units.certification_ = CertificationMode::grh;
+    }
+
+    class_group.swap(candidate);
+    units.swap(candidate_units);
+    return true;
+}
+
 bool ClassGroupCertificationAccess::record_grh_acceptance_bf_audit(
         ClassGroupContext& context,
         flint::ArbConstRef error_bound,
