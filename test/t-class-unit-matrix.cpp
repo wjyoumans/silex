@@ -8,6 +8,8 @@
 
 #include "class_group/class_group_certification_internal.hpp"
 #include "class_group/class_group_storage_internal.hpp"
+#include "class_group/cyclotomic_galois_images_internal.hpp"
+#include "class_group/relation_completion_scheduler_internal.hpp"
 #include "order_unit/class_unit_transaction_internal.hpp"
 #include "test_hook_access.hpp"
 #include "test_support.hpp"
@@ -38,6 +40,17 @@ void diagnostic_log_callback(void*,
     }
     std::cerr << "\n";
 }
+
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+void content_removed_callback(void* user, silex::DiagnosticsModule,
+                              silex::ProfileEvent event, const char*,
+                              const char* label) noexcept {
+    if (event == silex::ProfileEvent::event && label != nullptr &&
+        std::strcmp(label, "class_group.candidate_content_removed") == 0) {
+        ++*static_cast<long*>(user);
+    }
+}
+#endif
 
 void count_verbose_callback(void* user,
                             silex::DiagnosticsModule,
@@ -3697,12 +3710,83 @@ int test_proven_galois_crossover() {
         std::cerr << "proven Galois crossover: options unavailable\n";
         return 1;
     }
+    // Orbit labels: every label is the smallest index of its orbit, the
+    // primes of an orbit share (p, e, f), and an orbit has at most 4
+    // primes (the group order divides it).  Some prime must move.
+    {
+        silex::FactorBase base(setup.maximal_order);
+        detail::CyclotomicGaloisImages images;
+        detail::SubfactorBaseSchedule schedule;
+        if (!base.build_prime_ideal_norm_bounded(
+                    sflint::FmpzConstRef(factor_base_bound)) ||
+            !detail::prepare_field_automorphism_images(
+                    images, setup.maximal_order) ||
+            !detail::relation_search::build_factor_base_galois_orbit_labels(
+                    schedule, base, images) ||
+            static_cast<slong>(schedule.galois_orbit_labels.size()) !=
+                    base.length()) {
+            std::cerr << "proven Galois crossover: orbit labels unavailable\n";
+            return 1;
+        }
+        const std::vector<slong>& labels = schedule.galois_orbit_labels;
+        std::vector<slong> sizes(labels.size(), 0);
+        bool moved = false;
+        for (slong i = 0; i < base.length(); ++i) {
+            const slong root = labels[static_cast<std::size_t>(i)];
+            const silex::PrimeIdeal* a = base.prime_at(i);
+            const silex::PrimeIdeal* b = base.prime_at(root);
+            sflint::Fmpz pa, pb;
+            if (root < 0 || root > i ||
+                labels[static_cast<std::size_t>(root)] != root ||
+                a == nullptr || b == nullptr ||
+                !a->rational_prime(sflint::FmpzRef(pa)) ||
+                !b->rational_prime(sflint::FmpzRef(pb)) ||
+                ::fmpz_equal(pa.raw(), pb.raw()) == 0 ||
+                a->ramification_index() != b->ramification_index() ||
+                a->residue_degree() != b->residue_degree()) {
+                std::cerr << "proven Galois crossover: bad orbit label at "
+                          << i << "\n";
+                return 1;
+            }
+            ++sizes[static_cast<std::size_t>(root)];
+            moved = moved || root != i;
+        }
+        for (const slong size : sizes) {
+            if (size != 0 && 4 % size != 0) {
+                std::cerr << "proven Galois crossover: orbit of size "
+                          << size << " does not divide 4\n";
+                return 1;
+            }
+        }
+        if (!moved) {
+            std::cerr << "proven Galois crossover: no prime moves\n";
+            return 1;
+        }
+    }
     silex::ClassGroupContext class_group;
     silex::OrderUnitGroup units;
     detail::ClassUnitTransactionReport audit;
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    long content_removed = 0;
+    silex::DiagnosticsContext diagnostics;
+    silex::diagnostics_context_init(diagnostics);
+    silex::diagnostics_set_profiling(
+            diagnostics, true,
+            silex::diagnostics_module_bit(
+                    silex::DiagnosticsModule::class_group),
+            content_removed_callback, &content_removed);
+    options.diagnostics = &diagnostics;
+#endif
     const bool published = detail::compute_class_unit_transaction(
             units, class_group, setup.maximal_order,
             sflint::FmpzConstRef(factor_base_bound), options, 128, audit);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+    if (content_removed == 0) {
+        std::cerr << "proven Galois crossover: no candidate had its content "
+                     "removed\n";
+        return 1;
+    }
+#endif
     sflint::Fmpz class_order;
     sflint::Arb reference;
     const auto regulator = units.regulator();

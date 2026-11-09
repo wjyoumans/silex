@@ -617,15 +617,17 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         if (!prepass_ok) {
                             break;
                         }
-                        // The switched prepass searches as the
-                        // reference's Galois-orbit prepass does from its
-                        // start: the small_norm schedule (done_small,
-                        // small_fail; Buchall_param lines 3922-3936)
+                        // Silex choice, not a reference rule: the
+                        // small_norm schedule (done_small, small_fail)
                         // starts again over the trimmed ideal list, so
                         // that each orbit representative is searched with
                         // the Galois images and the content removal of
-                        // relation_search.cpp.  The relations found so far
-                        // are kept.
+                        // relation_search.cpp.  The reference never
+                        // resets these
+                        // counters.  small_multiplier is kept, so
+                        // filter_small_norm_multiplier_useful keeps its
+                        // earlier values.  The relations found so far are
+                        // kept.
                         if (!subfactor_base_schedule.galois_orbit_labels
                                      .empty()) {
                             route_state.done_small = 0;

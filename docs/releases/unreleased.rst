@@ -186,9 +186,9 @@ Changed
   checks, to the Galois-orbit search of PARI's ``Buchall_param``: its
   ``small_norm`` and random ideal lists keep one prime per Galois orbit
   (``trim_list``), every stored relation brings its Galois images
-  (``add_rel``), a ``small_norm`` candidate is divided by its rational
-  content before it is factored (``Fincke_Pohst_ideal``), and the
-  ``small_norm`` schedule starts again.  The field automorphisms are found
+  (``add_rel``), a ``small_norm`` or random-product candidate is divided by its rational
+  content before it is factored (``Fincke_Pohst_ideal``).  Silex also
+  starts the ``small_norm`` schedule again at the switch; PARI does not.  The field automorphisms are found
   only then.  Class group, invariants, unit rank, regulator, certification
   and generation labels are unchanged on the 179 proven corpus rows; only
   ``simplest_quartic_t10`` and ``simplest_quartic_t6`` reach the switch, and
