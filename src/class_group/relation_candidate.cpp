@@ -9,6 +9,7 @@
 #include "relation_candidate_internal.hpp"
 #include "relation_search_internal.hpp"
 #include "../order/order_internal.hpp"
+#include "../order_unit/class_unit_transaction_internal.hpp"
 #include "../relation/relation_internal.hpp"
 #include "../unit/unit_internal.hpp"
 
@@ -2440,13 +2441,15 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
     // the capped rule too (ClassGroupRelationSearchAccess::
     // small_field_galois_images; set by the LLL route only there).
     detail::CyclotomicGaloisImages* const small_field_images =
-            grh_image_request && !large_image_field && !capped_images
+            !galois_image && !large_image_field && !capped_images &&
+                    (grh_image_request ||
+                     detail::ClassUnitTransactionAccess::proven_run(context))
                     ? detail::ClassGroupRelationSearchAccess::
                               small_field_galois_images(context, order)
                     : nullptr;
-    const bool galois_image_route = grh_image_request &&
-            (large_image_field || capped_images ||
-             small_field_images != nullptr);
+    const bool galois_image_route =
+            (grh_image_request && (large_image_field || capped_images)) ||
+            small_field_images != nullptr;
     ModularRankState rank_before;
     if (galois_image_route) {
         rank_before = modular_rank_state(context, admission_cache);

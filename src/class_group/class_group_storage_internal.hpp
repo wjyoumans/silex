@@ -63,6 +63,10 @@ inline constexpr slong kCappedGaloisImageMaxDegree = 20;
 // (ClassGroupRelationSearchAccess::small_field_galois_images), the same
 // floor as the Phi_n and psi_n route (prepare_cyclotomic_galois_images).
 inline constexpr slong kSmallFieldGaloisImageMinDegree = 4;
+// Prototype: field degrees on which the proven relation search adds the
+// Galois images of its relations.
+inline constexpr slong kProvenGaloisImageMinDegree = 3;
+inline constexpr slong kProvenGaloisImageMaxDegree = 4;
 inline constexpr slong kCappedRealCyclotomicGaloisImageMaxDegree = 18;
 inline constexpr ulong kCappedGaloisImageMinFactorBaseBound = 300;
 
@@ -1471,7 +1475,7 @@ public:
         CyclotomicGaloisImages* images =
                 context.private_storage_->small_field_galois_images;
         if (images == nullptr || !images->available ||
-            order.degree() < kSmallFieldGaloisImageMinDegree ||
+            order.degree() < kProvenGaloisImageMinDegree ||
             !images->order.has_same_data(order)) {
             return nullptr;
         }

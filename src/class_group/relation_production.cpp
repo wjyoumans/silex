@@ -103,6 +103,31 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
     if (private_storage_ == nullptr) {
         return false;
     }
+    // Prototype: Galois images on the proven relation search
+    // (ClassUnitTransactionContext::grh_small_field_galois_images, set by
+    // compute_class_unit_transaction on a proven degree 3 or 4 field with
+    // automorphisms).  Source: reference buch2.c 2.17.3 add_rel (lines
+    // 2380-2410) adds the images of every relation on a field with
+    // automorphisms.
+    struct ProvenGaloisImageGuard {
+        ClassGroupContext& context;
+        ~ProvenGaloisImageGuard() noexcept {
+            static_cast<void>(detail::ClassGroupRelationSearchAccess::
+                                      set_small_field_galois_images(
+                                              context, nullptr));
+        }
+    } proven_galois_image_guard{*this};
+    detail::CyclotomicGaloisImages* const proven_galois_images =
+            class_unit_transaction_context_ != nullptr &&
+                    detail::ClassUnitTransactionAccess::proven_run(*this)
+            ? class_unit_transaction_context_->grh_small_field_galois_images
+            : nullptr;
+    if (proven_galois_images != nullptr &&
+        !detail::ClassGroupRelationSearchAccess::
+                set_small_field_galois_images(*this,
+                                              proven_galois_images)) {
+        return false;
+    }
     // A factor-base restart (rebuild_relation_factor_base_and_replay)
     // swaps in the rebuilt context's private storage, so the storage and
     // the finish workspace are read again after every restart.
@@ -196,6 +221,13 @@ bool ClassGroupContext::run_relation_production_prepass_route_(
                         break;
                     }
                     execution_storage = private_storage_.get();
+                    if (proven_galois_images != nullptr &&
+                        !detail::ClassGroupRelationSearchAccess::
+                                set_small_field_galois_images(
+                                        *this, proven_galois_images)) {
+                        prepass_ready = false;
+                        break;
+                    }
                     finish_workspace =
                             native_hnf_finish
                                     ? &execution_storage->hnf_finish_workspace

@@ -1277,10 +1277,21 @@ bool compute_class_unit_transaction_impl(
     }
     if (!grh_small_field.selected ||
         outcome != ClassUnitAttemptOutcome::published) {
+        // Prototype: Galois images of the proven relation search on a
+        // degree 3 or 4 field with automorphisms.
+        CyclotomicGaloisImages proven_galois_images;
+        CyclotomicGaloisImages* proven_images = nullptr;
+        if (options.requested_certification == CertificationMode::proven &&
+            order.degree() >= kProvenGaloisImageMinDegree &&
+            order.degree() <= kProvenGaloisImageMaxDegree &&
+            prepare_field_automorphism_images(proven_galois_images, order) &&
+            proven_galois_images.available) {
+            proven_images = &proven_galois_images;
+        }
         outcome = run_class_unit_attempt(
                 units, class_group, order, transaction_factor_base_bound,
                 grh_norm_bounded_base, grh_small_field, transaction_options,
-                run_plan, precision, audit, false);
+                run_plan, precision, audit, false, proven_images);
     }
     // The imaginary quadratic form route of a grh request (C3 of
     // docs/specs/field-families.md) that fails at run time falls back to
