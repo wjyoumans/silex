@@ -5569,28 +5569,17 @@ bool PrimeIdealAccess::set_degree_one_order_prime(
         return false;
     }
 
-    // pO, as decompose_prime stores it: on an identity order basis set
-    // directly (IdealAccess::set_degree_one_principal), otherwise from the
-    // generator p, set as order_element_set_fmpz sets it there, with the
-    // norm N(p) = p of the degree-one generator.
-    Ideal ideal(order);
-    if (!ideal.is_defined()) {
+    // pO, as decompose_prime stores it, set directly
+    // (IdealAccess::set_degree_one_principal).  Only an identity order
+    // basis is accepted; any other basis is refused, so the caller runs
+    // decompose_prime's exact route instead.
+    if (!OrderAccess::basis_is_identity(order)) {
         return false;
     }
-    if (OrderAccess::basis_is_identity(order)) {
-        if (!IdealAccess::set_degree_one_principal(ideal, p)) {
-            return false;
-        }
-    } else {
-        OrderElement generator(order);
-        flint::Fmpq norm;
-        fmpq_set_fmpz(norm.raw(), p.raw());
-        if (!generator.is_defined() ||
-            !order_element_set_fmpz(generator, order, p) ||
-            !set_principal_ideal_known_norm(ideal, generator,
-                                            flint::FmpqConstRef(norm))) {
-            return false;
-        }
+    Ideal ideal(order);
+    if (!ideal.is_defined() ||
+        !IdealAccess::set_degree_one_principal(ideal, p)) {
+        return false;
     }
 
     flint::FmpzPoly residue_polynomial;
