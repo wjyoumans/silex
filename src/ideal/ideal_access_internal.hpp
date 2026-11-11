@@ -53,8 +53,10 @@ public:
     // Builds into `ideal`, which must be undefined (as a default-constructed
     // Ideal), the state Ideal(order) followed by set_degree_one_principal(
     // ideal, p) leaves, without that route's intermediate ideals.  Refuses
-    // the orders and `p` that route refuses.  On refusal or failure `ideal`
-    // is left undefined.  Used only by the degree-one class/unit shortcut
+    // the orders and `p` that route refuses, and also refuses an `ideal`
+    // that is already defined, leaving it defined and unchanged.  Otherwise,
+    // on refusal or failure, `ideal` is left undefined.  Used only by the
+    // degree-one class/unit shortcut
     // (PrimeIdealAccess::set_degree_one_order_prime).
     static bool define_degree_one_principal(Ideal& ideal,
                                             const Order& order,

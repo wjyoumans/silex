@@ -14709,7 +14709,8 @@ namespace {
 
 // True when every row of `rows` reduces to zero modulo the HNF of `module`,
 // that is, lies in its row lattice.  False also when a reduction fails.
-// Evaluated only by the publish_presentation debug check.
+// Evaluated only by the publish_presentation debug check and the
+// degree-one shortcut's presentation debug check.
 bool rows_reduce_to_zero_in_lattice(fmpz_smat::HnfContext& module,
                                     flint::FmpzMatConstRef rows) noexcept {
     for (slong i = 0; i < flint::fmpz_mat_nrows(rows); ++i) {
