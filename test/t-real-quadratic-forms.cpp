@@ -1150,6 +1150,73 @@ void check_form_relations(const silex::NumberField& field, slong bound,
     }
 }
 
+// quadratic_subfactor_base_declines_at_bound on the maximal order of
+// `field`, of discriminant `discriminant`, at `bound`: the expected answer,
+// and the form route's setup on the norm-bounded base at that bound, which
+// declines exactly when the precheck is certain of it.
+void check_subfactor_base_decline(const silex::NumberField& field,
+                                  slong discriminant, slong bound,
+                                  bool declines) {
+    const slong label = discriminant * 1000 + bound;
+    silex::Order order(field);
+    if (!maximal_order_of(order, field)) {
+        check(false, "decline: maximal order", label);
+        return;
+    }
+    sflint::Fmpz order_discriminant;
+    check(order.discriminant(sflint::FmpzRef(order_discriminant)) &&
+                  ::fmpz_equal_si(order_discriminant.raw(), discriminant),
+          "decline: discriminant", label);
+    sflint::Fmpz norm_bound;
+    ::fmpz_set_si(norm_bound.raw(), bound);
+    check(detail::quadratic_subfactor_base_declines_at_bound(
+                  sflint::FmpzConstRef(order_discriminant),
+                  sflint::FmpzConstRef(norm_bound)) == declines,
+          declines ? "decline: precheck declines"
+                   : "decline: precheck keeps the form route",
+          label);
+    silex::FactorBase base(order);
+    if (!base.build_prime_ideal_norm_bounded(
+                sflint::FmpzConstRef(norm_bound))) {
+        check(false, "decline: factor base", label);
+        return;
+    }
+    detail::RealQuadraticFormRouteState state;
+    check(detail::real_quadratic_form_route_setup(
+                  state, order, base, UWORD(0x5eed), nullptr) == !declines,
+          declines ? "decline: route setup declines"
+                   : "decline: route setup succeeds",
+          label);
+}
+
+// The precheck counts the split primes p <= bound against the
+// sub-factor-base minimum: 2 at D = 5, 12 and 31333 (at most 16 bits), 3
+// at D = 416012 (19 bits).  The first split primes are 11, 19 (D = 5);
+// 11, 13 (D = 12); 3, 7 (D = 31333); 7, 11, 13 (D = 416012).
+int test_subfactor_base_decline() {
+    const silex::NumberField q5 = silex::test::quadratic_field(5);
+    check_subfactor_base_decline(q5, 5, 11, true);
+    check_subfactor_base_decline(q5, 5, 18, true);
+    check_subfactor_base_decline(q5, 5, 19, false);
+    const silex::NumberField q3 = silex::test::quadratic_field(3);
+    check_subfactor_base_decline(q3, 12, 12, true);
+    check_subfactor_base_decline(q3, 12, 13, false);
+    const silex::NumberField q31333 = silex::test::quadratic_field(31333);
+    check_subfactor_base_decline(q31333, 31333, 6, true);
+    check_subfactor_base_decline(q31333, 31333, 7, false);
+    const silex::NumberField q104002 = monic_quadratic_field(2, -104002);
+    check_subfactor_base_decline(q104002, 416012, 12, true);
+    check_subfactor_base_decline(q104002, 416012, 13, false);
+    // A bound that is not positive is never a certain decline.
+    sflint::Fmpz five;
+    sflint::Fmpz zero;
+    ::fmpz_set_si(five.raw(), 5);
+    check(!detail::quadratic_subfactor_base_declines_at_bound(
+                  sflint::FmpzConstRef(five), sflint::FmpzConstRef(zero)),
+          "decline: zero bound keeps the form route", 0);
+    return failures == 0 ? 0 : 1;
+}
+
 int test_relations() {
     // Section 11.2 rows and the narrow/wide pair D = 12, D = 60.
     check_form_relations(silex::test::quadratic_field(3), 60, 12);
@@ -1187,6 +1254,7 @@ struct RouteRow {
 struct RouteEventCounts {
     slong rejected = 0;
     slong extensions = 0;
+    slong form_attempts = 0;
 };
 
 void route_event_callback(void* user,
@@ -1209,6 +1277,12 @@ void route_event_callback(void* user,
                     "class_group.extend_real_quadratic_form_relations") ==
                 0) {
         ++counts->extensions;
+    }
+    if (event == silex::ProfileEvent::begin_scope &&
+        std::strcmp(label,
+                    "class_group.compute_tentative_real_quadratic_form_"
+                    "candidate") == 0) {
+        ++counts->form_attempts;
     }
 }
 
@@ -1299,6 +1373,13 @@ void check_route_row(const RouteRow& row) {
     check(counts.rejected == 0, "route: no relation row rejected", label);
     check(!row.extends || counts.extensions > 0,
           "route: the extension ran", label);
+    // A row that declines is decided at policy selection, from D and the
+    // selected bound: the form route is never attempted.
+    check(row.form_route ? counts.form_attempts > 0
+                         : counts.form_attempts == 0,
+          row.form_route ? "route: the form route was attempted"
+                         : "route: the declined route was never attempted",
+          label);
 #endif
 }
 
@@ -1361,7 +1442,8 @@ int test_route_large() {
 int main(int argc, char** argv) {
     if (argc != 2) {
         std::fprintf(stderr,
-                     "usage: %s reduction|multipliers|distance|relations|"
+                     "usage: %s reduction|multipliers|distance|"
+                     "subfactor-base-decline|relations|"
                      "route|route-large\n",
                      argv[0]);
         return 2;
@@ -1374,6 +1456,9 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(argv[1], "distance") == 0) {
         return test_distance();
+    }
+    if (std::strcmp(argv[1], "subfactor-base-decline") == 0) {
+        return test_subfactor_base_decline();
     }
     if (std::strcmp(argv[1], "relations") == 0) {
         return test_relations();

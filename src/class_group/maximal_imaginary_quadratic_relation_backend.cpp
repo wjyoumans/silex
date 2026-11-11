@@ -22,6 +22,9 @@
 #include "../order_unit/compute_internal.hpp"
 #include "../order_unit/order_unit_internal.hpp"
 
+#include <flint/fmpz.h>
+#include <flint/ulong_extras.h>
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -1046,6 +1049,35 @@ using detail::identify_quadratic_form_primes;
 
 namespace detail {
 
+slong quadratic_subfactor_base_minimum(
+        flint::FmpzConstRef discriminant) noexcept {
+    return ::fmpz_bits(discriminant.raw()) > 16 ? 3 : 2;
+}
+
+bool quadratic_subfactor_base_declines_at_bound(
+        flint::FmpzConstRef discriminant,
+        flint::FmpzConstRef factor_base_bound) noexcept {
+    if (flint::fmpz_sgn(factor_base_bound) <= 0 ||
+        ::fmpz_bits(factor_base_bound.raw()) >= FLINT_BITS - 1) {
+        return false;
+    }
+    const ulong bound = ::fmpz_get_ui(factor_base_bound.raw());
+    const slong minimum = quadratic_subfactor_base_minimum(discriminant);
+    slong split = 0;
+    flint::Fmpz p;
+    // The splitting test of identify_quadratic_form_primes: a prime with
+    // (D/p) = 1 is unramified and has a form prime; (D/p) = 0 is ramified
+    // and (D/p) = -1 inert, neither counted by the sub-factor-base.
+    for (ulong prime = 2; prime <= bound; prime = ::n_nextprime(prime, 1)) {
+        ::fmpz_set_ui(p.raw(), prime);
+        if (flint::fmpz_kronecker(discriminant, flint::FmpzConstRef(p)) > 0 &&
+            ++split >= minimum) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool select_quadratic_subfactor_base(
         std::vector<slong>& subfactor_base,
         const std::vector<QuadraticFormPrime>& form_primes,
@@ -1055,7 +1087,7 @@ bool select_quadratic_subfactor_base(
     if (!std::isfinite(reduction_bound)) {
         return false;
     }
-    const slong minimum = ::fmpz_bits(discriminant.raw()) > 16 ? 3 : 2;
+    const slong minimum = quadratic_subfactor_base_minimum(discriminant);
     double product = 1.0;
     for (slong i = 0; i < static_cast<slong>(form_primes.size()); ++i) {
         const QuadraticFormPrime& prime =

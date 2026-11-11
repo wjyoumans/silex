@@ -344,12 +344,26 @@ bool select_policy(
         policy.factor_base = NativeFactorBaseStrategy::norm_bounded;
         // A maximal real quadratic order takes the binary-form relation
         // search (docs/specs/real-quadratic-forms.md Section 8); the units
-        // and the continuation stay as on the LLL route.
+        // and the continuation stay as on the LLL route.  An order on which
+        // the route is certain to decline takes the LLL route directly, as
+        // the decline would (decision Q-U3 a, Section 12.1), and that route
+        // then takes over the norm-bounded base built above instead of
+        // rebuilding it after the decline.  The route first runs in the
+        // first attempt, on the norm-bounded base at that attempt's bound:
+        // the small-field bound when that base is selected, else the
+        // selected bound.  Its decline there switches the rest of the
+        // transaction, fallback and retry included, to the LLL route.
+        const flint::Fmpz& first_attempt_bound =
+                grh_small_field.selected ? grh_small_field.bound
+                                         : selected_bound;
         policy.relations =
                 options.max_candidates > 0 && options.max_relations > 0 &&
                         !ComputeTestSeams::
                                 real_quadratic_form_route_disabled() &&
-                        real_quadratic_form_route_eligible(order)
+                        real_quadratic_form_route_eligible(order) &&
+                        !quadratic_subfactor_base_declines_at_bound(
+                                flint::FmpzConstRef(discriminant),
+                                flint::FmpzConstRef(first_attempt_bound))
                 ? NativeRelationStrategy::real_quadratic_forms
                 : NativeRelationStrategy::lll;
         policy.units = policy.unit_rank == 0

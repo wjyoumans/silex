@@ -93,6 +93,24 @@ bool select_quadratic_subfactor_base(
         flint::FmpzConstRef discriminant,
         double reduction_bound) noexcept;
 
+// The fewest unramified form primes select_quadratic_subfactor_base
+// accepts: 3 when D has more than 16 bits and 2 otherwise (Buchquad_i,
+// minSFB).
+slong quadratic_subfactor_base_minimum(
+        flint::FmpzConstRef discriminant) noexcept;
+
+// True only when select_quadratic_subfactor_base is certain to decline on
+// the form primes of a factor base holding every prime ideal of norm at
+// most `factor_base_bound` of the maximal order of discriminant D: such a
+// base's unramified form primes are the rational primes p <= bound with
+// Kronecker symbol (D/p) = 1, and fewer than
+// quadratic_subfactor_base_minimum(D) of them exist.  False when the count
+// reaches that minimum, and whenever the bound is not positive or does not
+// fit a word.
+bool quadratic_subfactor_base_declines_at_bound(
+        flint::FmpzConstRef discriminant,
+        flint::FmpzConstRef factor_base_bound) noexcept;
+
 // Factors |form.a| over the rational primes of `form_primes`; a cofactor
 // at most `large_prime_limit` is reported as a partial.
 bool factor_quadratic_form(
