@@ -12703,6 +12703,13 @@ bool hnf_row_pivot_column_flags(std::vector<char>& covered,
 
 }  // namespace detail
 
+#if defined(SILEX_ENABLE_DEBUG_CHECKS) && SILEX_ENABLE_DEBUG_CHECKS
+namespace {
+bool rows_reduce_to_zero_in_lattice(fmpz_smat::HnfContext& module,
+                                    flint::FmpzMatConstRef rows) noexcept;
+}  // namespace
+#endif
+
 bool ClassGroupContext::factor_base_prime_is_hnf_covered(
         bool& out,
         slong index) noexcept {

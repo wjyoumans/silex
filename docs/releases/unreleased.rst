@@ -5320,7 +5320,14 @@ Changed
   previous route at bounds 2, 3 and 30 in ``grh`` and ``proven`` mode.
   Warm per-repeat callgrind instructions per transaction fall from 97.9K to
   43.8K at bound 2 and from 724K to 322K at bound 30 (both ``grh`` and
-  ``proven``).  Instruction counts only; no wall time has been measured.
+  ``proven``).  The shortcut now also publishes its identity presentation
+  and relation base directly, and the row-module Hermite normal form cache
+  on the shortcut is refreshed on demand; published results are unchanged.
+  Warm callgrind instructions per transaction for ``Q`` then fall further,
+  at bound 2 from 43,835 to 33,586 (``grh``) and from 43,793 to 33,582
+  (``proven``), and at bound 30 from 320,933 to 222,809 (``grh``) and from
+  320,926 to 222,802 (``proven``).  Instruction counts only; no wall time
+  has been measured.
 
 Fixed
 -----
