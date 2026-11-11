@@ -3497,6 +3497,31 @@ int test_valuation_ideal_containment_cached_powers() {
                 silex::Ideal other_ideal(maximal);
                 assert(other->get_ideal(other_ideal));
 
+                // p^5 lies in P^5, so the element path fills this prime's
+                // power cache before any ideal check reads it.
+                silex::OrderElement p_power(maximal);
+                {
+                    silex::OrderElement one(maximal);
+                    silex::OrderElement scale(maximal);
+                    assert(one.set_si(1));
+                    assert(p_power.set(one));
+                    assert(scale.set_si(rational_prime));
+                    for (int k = 0; k < 5; ++k) {
+                        silex::OrderElement next(maximal);
+                        assert(next.multiply(p_power, scale));
+                        p_power = std::move(next);
+                    }
+                }
+                {
+                    slong fast = -1;
+                    assert(silex::detail::TestHookAccess::
+                                   valuation_by_power_containment(
+                                           fast, *prime, p_power, 7));
+                    assert(fast ==
+                           definitional_power_containment_valuation(
+                                   maximal, *prime, p_power, 7));
+                    assert(fast >= 5);
+                }
                 for (slong a : {5, 3, 4}) {
                     silex::Ideal ideal(maximal);
                     assert(ideal.set(prime_ideal));
@@ -3530,6 +3555,16 @@ int test_valuation_ideal_containment_cached_powers() {
                     value = -1;
                     assert(copy.valuation(value, ideal));
                     assert(value == uncached);
+
+                    // Reverse order: the ideal path fills the copy's cache,
+                    // then the element path reads it.
+                    slong element_value = -1;
+                    assert(silex::detail::TestHookAccess::
+                                   valuation_by_power_containment(
+                                           element_value, copy, p_power, 7));
+                    assert(element_value ==
+                           definitional_power_containment_valuation(
+                                   maximal, copy, p_power, 7));
                     ++checked;
                 }
             }
