@@ -3423,6 +3423,122 @@ int test_valuation_power_containment_matches_definition() {
     return 0;
 }
 
+// Uncached oracle for PrimeIdeal::valuation(Ideal) on its containment path:
+// the largest i <= bound with I contained in P^i, where every P^i is rebuilt
+// here by Ideal::multiply, as that path did before it read the per-prime
+// power cache.
+slong uncached_ideal_containment_valuation(const silex::Order& order,
+                                           const silex::Ideal& prime_ideal,
+                                           const silex::Ideal& ideal,
+                                           slong bound) {
+    silex::Ideal power(order);
+    assert(power.set(prime_ideal));
+    slong value = 0;
+    while (value < bound && power.contains(ideal)) {
+        ++value;
+        silex::Ideal next(order);
+        assert(next.multiply(power, prime_ideal));
+        power.swap(next);
+    }
+    return value;
+}
+
+slong ideal_valuation_bound(const silex::Ideal& ideal,
+                            const silex::PrimeIdeal& prime,
+                            slong p) {
+    sflint::Fmpz norm;
+    assert(ideal.norm(sflint::FmpzRef(norm)));
+    slong norm_vp = 0;
+    while (fmpz_divisible_si(norm.raw(), p) != 0) {
+        fmpz_divexact_si(norm.raw(), norm.raw(), p);
+        ++norm_vp;
+    }
+    return norm_vp / prime.residue_degree();
+}
+
+int test_valuation_ideal_containment_cached_powers() {
+    // Ideals P^a Q over the maximal orders of the index-divisor and
+    // ramified fields above, built by Ideal::multiply so they carry no
+    // principal generator and take the containment path.  The valuation at P
+    // is a >= 3, so P^2, ..., P^(a+1) come from the cache; the largest a runs
+    // first so later calls read a filled cache, and a copy made by set()
+    // starts from an empty one.
+    const std::vector<std::vector<slong>> fields = {
+            {474, -4, 5, -2, 1},
+            {7, 0, 0, 0, 0, 0, 1},
+    };
+    slong checked = 0;
+    for (const std::vector<slong>& coefficients : fields) {
+        sflint::FmpqPoly polynomial;
+        for (std::size_t i = 0; i < coefficients.size(); ++i) {
+            sflint::fmpq_poly_set_coeff_si(polynomial,
+                                           static_cast<slong>(i),
+                                           coefficients[i]);
+        }
+        silex::NumberField field;
+        silex::Order equation;
+        equation = order_by_polynomial(field, polynomial);
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(equation));
+
+        for (slong rational_prime : {2, 3, 5, 7}) {
+            sflint::Fmpz p;
+            assert(set_fmpz_si(p, rational_prime));
+            silex::PrimeIdealList primes;
+            assert(silex::decompose_prime(primes, maximal,
+                                          sflint::FmpzConstRef(p)));
+            for (slong index = 0; index < primes.size(); ++index) {
+                const silex::PrimeIdeal* prime = primes.at(index);
+                assert(prime != nullptr);
+                silex::Ideal prime_ideal(maximal);
+                assert(prime->get_ideal(prime_ideal));
+                const silex::PrimeIdeal* other =
+                        primes.at((index + 1) % primes.size());
+                silex::Ideal other_ideal(maximal);
+                assert(other->get_ideal(other_ideal));
+
+                for (slong a : {5, 3, 4}) {
+                    silex::Ideal ideal(maximal);
+                    assert(ideal.set(prime_ideal));
+                    for (slong k = 1; k < a; ++k) {
+                        silex::Ideal next(maximal);
+                        assert(next.multiply(ideal, prime_ideal));
+                        ideal.swap(next);
+                    }
+                    const slong expected = other == prime ? a + 1 : a;
+                    silex::Ideal next(maximal);
+                    assert(next.multiply(ideal, other_ideal));
+                    ideal.swap(next);
+                    assert(ideal.known_principal_generator() == nullptr);
+
+                    const slong bound = ideal_valuation_bound(
+                            ideal, *prime, rational_prime);
+                    const slong uncached =
+                            uncached_ideal_containment_valuation(
+                                    maximal, prime_ideal, ideal, bound);
+                    assert(uncached == expected);
+
+                    slong value = -1;
+                    assert(prime->valuation(value, ideal));
+                    assert(value == uncached);
+                    value = -1;
+                    assert(prime->valuation(value, ideal));
+                    assert(value == uncached);
+
+                    silex::PrimeIdeal copy;
+                    assert(copy.set(*prime));
+                    value = -1;
+                    assert(copy.valuation(value, ideal));
+                    assert(value == uncached);
+                    ++checked;
+                }
+            }
+        }
+    }
+    assert(checked > 0);
+    return 0;
+}
+
 // Independent oracle for the power-containment valuation, pinned prime by
 // prime.  For each field f the table lists the primes P above p in
 // {2, 3, 5, 7, 11} as idealprimedec(nf, p) returns them for nf = nfinit(f),
@@ -7523,6 +7639,7 @@ int main(int argc, char** argv) {
            0);
     assert(test_valuation_order_element_ramified_nonunique_containment() == 0);
     assert(test_valuation_power_containment_matches_definition() == 0);
+    assert(test_valuation_ideal_containment_cached_powers() == 0);
     assert(test_valuation_power_containment_matches_gp() == 0);
     assert(test_valuation_anti_uniformizer_matches_containment() == 0);
     assert(test_index_divisor_ramification_index_matches_containment() ==

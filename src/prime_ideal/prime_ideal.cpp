@@ -4474,23 +4474,22 @@ bool PrimeIdeal::valuation(slong& out,
     if (integral_ideal().contains(ideal)) {
         value = 1;
 
-        if (value < bound) {
-            Ideal power(parent_);
-            Ideal next(parent_);
-            if (!power.is_defined() || !next.is_defined() ||
-                !power.set(integral_ideal())) {
+        // P^k for k >= 2 comes from the per-prime cache that the element
+        // containment path also reads: it holds P^2 = P*P and
+        // P^k = P^(k-1)*P, the same HNF ideals this loop used to rebuild on
+        // every call, so the same containment tests run against the same
+        // bound.  A power that cannot be built is a failure, not a smaller
+        // valuation.
+        while (value < bound) {
+            const Ideal* power =
+                    containment_power_cached(value + 1, diagnostics);
+            if (power == nullptr) {
                 return false;
             }
-
-            while (value < bound) {
-                if (!next.multiply(power, integral_ideal()) ||
-                    !next.contains(ideal)) {
-                    break;
-                }
-
-                ++value;
-                power.swap(next);
+            if (!power->contains(ideal)) {
+                break;
             }
+            ++value;
         }
     }
 

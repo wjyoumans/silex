@@ -159,6 +159,25 @@ Added
 Changed
 -------
 
+- ``PrimeIdeal::valuation`` of an ideal with no stored principal generator
+  now reads the powers P^2, P^3, ... from the prime's power cache, which the
+  element valuation already uses, instead of rebuilding them with
+  ``Ideal::multiply`` on every call.  The cache holds the same HNF ideals
+  (P^2 = P*P, P^k = P^(k-1)*P) and the containment tests and their bound are
+  unchanged, so valuations are identical.  A power that cannot be built now
+  makes the call return ``false``, as the element valuation does, instead
+  of ending the scan at the count reached so far.  Outputs are identical on
+  the rows measured.  Against baseline commit ``a33abea3``, callgrind
+  ``Ir`` per class and unit transaction (``silex-class-unit-instance --mode
+  grh``, ``profile-release``) on the real quadratic field of discriminant
+  31333, where the relation check takes the fractional-ideal valuation
+  route, falls from 13.75M to 10.17M (-26.0%) for one transaction and from
+  12.35M to 8.76M (-29.0%) warm; the other rows measured (discriminants
+  4 * 10007, 100000005 and 1000000000009, ``simplest_cubic_a12``,
+  ``pure_x4_minus_3``, and the ``proven`` routes on 31333 and
+  1000000000009) change by +0.023% or less.  ``Ir`` only; no wall-time
+  claim.
+
 - A ``proven`` ``ClassGroupContext::try_certify_with_units`` request on a
   real quadratic order now tries the relation-saturation proof at every
   prime dividing the candidate class number first, as PARI's ``bnfcertify``
