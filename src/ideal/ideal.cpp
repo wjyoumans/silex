@@ -1408,6 +1408,36 @@ bool IdealAccess::set_degree_one_principal(Ideal& ideal,
     return true;
 }
 
+bool IdealAccess::define_degree_one_principal(
+        Ideal& ideal,
+        const Order& order,
+        flint::FmpzConstRef p) noexcept {
+    // Ideal::define's and set_degree_one_principal's refusals.
+    if (ideal.is_defined() || !order.is_defined() || !order.has_basis() ||
+        order.degree() != 1 || !OrderAccess::basis_is_identity(order) ||
+        fmpz_sgn(p.raw()) <= 0) {
+        return false;
+    }
+
+    // The members set_degree_one_principal stores: HNF [[p]], the principal
+    // generator with coordinate row [p] (the same 1 x 1 matrix), no stored
+    // norm.
+    ideal.parent_ = order;
+    ideal.hnf_ = flint::FmpzMat(1, 1);
+    fmpz_set(fmpz_mat_entry(ideal.hnf_.raw(), 0, 0), p.raw());
+    if (!ideal.principal_generator_.define(order) ||
+        !ideal.principal_generator_.set_coordinates(
+                flint::FmpzMatConstRef(ideal.hnf_))) {
+        Ideal().swap(ideal);
+        return false;
+    }
+    flint::fmpz_zero(flint::FmpzRef(ideal.norm_));
+    ideal.has_hnf_ = true;
+    ideal.has_principal_generator_ = true;
+    ideal.has_norm_ = false;
+    return true;
+}
+
 bool IdealAccess::set_known_ideal_hnf(Ideal& ideal,
                                       flint::FmpzMatConstRef hnf) noexcept {
     // As Ideal::set_hnf, minus the release-build hnf_is_ideal test: the caller

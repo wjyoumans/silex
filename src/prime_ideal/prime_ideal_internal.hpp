@@ -274,15 +274,17 @@ public:
             flint::FmpzConstRef p,
             flint::FmpzConstRef root) noexcept;
 
-    // Builds into `out` the prime (p) of a degree-one order with the data
+    // Builds into `out`, which must be undefined (as a default-constructed
+    // prime), the prime (p) of a degree-one order with the data
     // decompose_prime(.., order, p, 0) records for it on its degree_one
     // route: e = f = 1, residue polynomial x, and the principal ideal pO
-    // with generator p.  Refuses (leaving `out` unchanged) every order and
-    // p that decompose_prime refuses or does not route to degree_one, and
-    // every order whose basis is not the identity {1}; the caller then runs
-    // the exact route.  The ideal is HNF [[p]] with the generator set from
-    // its coordinate row [p] (IdealAccess::set_degree_one_principal), the
-    // state decompose_prime stores.
+    // with generator p.  Refuses (leaving `out` unchanged) a defined `out`,
+    // every order and p that decompose_prime refuses or does not route to
+    // degree_one, and every order whose basis is not the identity {1}; the
+    // caller then runs the exact route.  The ideal is HNF [[p]] with the
+    // generator set from its coordinate row [p]
+    // (IdealAccess::define_degree_one_principal), the state decompose_prime
+    // stores.
     static bool set_degree_one_order_prime(PrimeIdeal& out,
                                            const Order& order,
                                            flint::FmpzConstRef p) noexcept;

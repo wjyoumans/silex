@@ -5563,33 +5563,35 @@ bool PrimeIdealAccess::set_degree_one_order_prime(
         PrimeIdeal& out,
         const Order& order,
         flint::FmpzConstRef p) noexcept {
+    // `out` must be undefined, as a default-constructed prime.
+    if (out.is_defined()) {
+        return false;
+    }
     // decompose_prime's refusals and its degree_one route test.
     if (decompose_prime_route(order, p) != DecomposePrimeRoute::degree_one) {
         return false;
     }
 
-    // pO, as decompose_prime stores it, set directly
-    // (IdealAccess::set_degree_one_principal).  Only an identity order
+    // pO, as decompose_prime stores it, built directly
+    // (IdealAccess::define_degree_one_principal).  Only an identity order
     // basis is accepted; any other basis is refused, so the caller runs
     // decompose_prime's exact route instead.
     if (!OrderAccess::basis_is_identity(order)) {
         return false;
     }
-    Ideal ideal(order);
-    if (!ideal.is_defined() ||
-        !IdealAccess::set_degree_one_principal(ideal, p)) {
+    Ideal ideal;
+    if (!IdealAccess::define_degree_one_principal(ideal, order, p)) {
         return false;
     }
 
+    // The state PrimeIdeal(order) followed by store_data leaves: store_data
+    // replaces the ideal PrimeIdeal(order) defines, so `out` takes the
+    // parent and the stored data alone.
     flint::FmpzPoly residue_polynomial;
     fmpz_poly_set_coeff_si(residue_polynomial.raw(), 1, 1);
-    PrimeIdeal prime(order);
-    if (!prime.is_defined()) {
-        return false;
-    }
-    prime.store_data(p, 1, 1, ideal, nullptr,
-                     flint::FmpzPolyConstRef(residue_polynomial), true, false);
-    out.swap(prime);
+    out.parent_ = order;
+    out.store_data(p, 1, 1, ideal, nullptr,
+                   flint::FmpzPolyConstRef(residue_polynomial), true, false);
     return true;
 }
 

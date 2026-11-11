@@ -50,6 +50,15 @@ public:
     // definition in ideal.cpp.
     static bool set_degree_one_principal(Ideal& ideal,
                                          flint::FmpzConstRef p) noexcept;
+    // Builds into `ideal`, which must be undefined (as a default-constructed
+    // Ideal), the state Ideal(order) followed by set_degree_one_principal(
+    // ideal, p) leaves, without that route's intermediate ideals.  Refuses
+    // the orders and `p` that route refuses.  On refusal or failure `ideal`
+    // is left undefined.  Used only by the degree-one class/unit shortcut
+    // (PrimeIdealAccess::set_degree_one_order_prime).
+    static bool define_degree_one_principal(Ideal& ideal,
+                                            const Order& order,
+                                            flint::FmpzConstRef p) noexcept;
 
     // Implementations of detail::set_known_two_generator_ideal and
     // detail::set_integral_ideal_known_hnf, defined in ideal.cpp.

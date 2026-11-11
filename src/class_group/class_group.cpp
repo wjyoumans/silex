@@ -7396,8 +7396,16 @@ bool ClassGroupCertificationAccess::publish_degree_one_pair(
     // generation requirement 1), and on it the principal relations
     // (p) = p, one per prime of the base, so the presentation is the
     // identity matrix and the group is trivial.
+    // The candidate is set in place to the state ClassGroupContext::define
+    // gives a fresh context, without define's second context and swap.
     ClassGroupContext candidate;
-    if (!candidate.define(order)) {
+    if (!detail::order_has_parented_basis(order) ||
+        !candidate.ensure_private_storage_()) {
+        return false;
+    }
+    candidate.parent_ = order;
+    candidate.base_ = FactorBase(order);
+    if (!candidate.base_.is_defined()) {
         return false;
     }
     candidate.set_diagnostics(diagnostics);
@@ -7417,12 +7425,20 @@ bool ClassGroupCertificationAccess::publish_degree_one_pair(
     candidate.certification_ = CertificationMode::proven;
 
     // The unit group of Z: {1, -1}, free rank 0, regulator 1.
+    // Set in place to the state OrderUnitGroup::define gives a fresh group,
+    // without define's second group and swap (order.parent() is checked
+    // above).
     OrderUnitGroup candidate_units;
-    // The torsion generator -1, set as OrderElement::set_si(-1) sets it; on
-    // an identity order basis its coordinate row is [-1] itself.
-    if (!candidate_units.define(order)) {
+    if (!order.is_defined() || !order.has_basis()) {
         return false;
     }
+    candidate_units.parent_ = order;
+    candidate_units.torsion_generator_ = OrderElement(order);
+    if (!candidate_units.torsion_generator_.is_defined()) {
+        return false;
+    }
+    // The torsion generator -1, set as OrderElement::set_si(-1) sets it; on
+    // an identity order basis its coordinate row is [-1] itself.
     if (detail::OrderAccess::basis_is_identity(order)) {
         flint::FmpzMat minus_one(1, 1);
         fmpz_set_si(fmpz_mat_entry(minus_one.raw(), 0, 0), -1);
@@ -12764,9 +12780,40 @@ bool ClassGroupContext::build_degree_one_presentation_(
     }
     base.complete_rational_prime_blocks_ = true;
 
-    // The rest of build_factor_base on that base.
+    // The rest of build_factor_base on that base.  RelationMatrix(base_)
+    // copies the base (FactorBase::set: every prime by PrimeIdeal::set, the
+    // block completeness flags, the identity).  Here the copy's primes are
+    // built again as above, which gives the same data PrimeIdeal::set
+    // copies, and the rest is copied as FactorBase::set copies it.
     const slong base_length = base.length();
-    relations_ = RelationMatrix(base_);
+    FactorBase& relation_base = relations_.base_;
+    if (relations_.is_defined() || !relation_base.define(base.parent_)) {
+        return false;
+    }
+    relation_base.primes_.reserve(static_cast<std::size_t>(base_length));
+    for (slong i = 0; i < base_length; ++i) {
+        const PrimeIdeal* prime = base.prime_at(i);
+        if (prime == nullptr || !prime->rational_prime(flint::FmpzRef(p))) {
+            return false;
+        }
+        relation_base.primes_.emplace_back();
+        if (!detail::PrimeIdealAccess::set_degree_one_order_prime(
+                    relation_base.primes_.back(), parent_,
+                    flint::FmpzConstRef(p)) ||
+            !relation_base.add_block_index(flint::FmpzConstRef(p), i)) {
+            return false;
+        }
+    }
+    if (relation_base.blocks_.size() != base.blocks_.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < relation_base.blocks_.size(); ++i) {
+        relation_base.blocks_[i].complete = base.blocks_[i].complete;
+    }
+    relation_base.complete_rational_prime_blocks_ =
+            base.complete_rational_prime_blocks_;
+    relation_base.identity_ = base.identity_;
+    relations_.rows_ = fmpz_smat::SparseMat(base_length);
     if (!relations_.is_defined() ||
         !reset_relation_modules(row_module_, relation_module_, base_length,
                                 diagnostics_, nullptr)) {
@@ -12839,8 +12886,44 @@ bool ClassGroupContext::build_degree_one_presentation_(
     quotient_.clear();
     private_storage_->invalidate_reduced_relation_kernel();
     reset_certification_metadata_();
+    if (relation_rank() != base_length) {
+        return false;
+    }
 
-    return relation_rank() == base_length && publish_presentation();
+    // publish_presentation on this state, with its two inputs set directly:
+    // the relation rows are e_1, ..., e_n, and so is the row-module HNF
+    // basis get_hnf_rows would return.  The row module's own HNF stays
+    // unrefreshed; every reader of it refreshes on demand
+    // (HnfContext::refresh).  quotient_ is cleared above, so the target is
+    // the retired presentation, as there.
+    flint::FmpzMat relation_rows(base_length, base_length);
+    flint::FmpzMat hnf_basis(base_length, base_length);
+    for (slong i = 0; i < base_length; ++i) {
+        fmpz_one(fmpz_mat_entry(relation_rows.raw(), i, i));
+        fmpz_one(fmpz_mat_entry(hnf_basis.raw(), i, i));
+    }
+    SILEX_DEBUG_CHECK(
+            diagnostics_, DiagnosticsModule::class_group,
+            DebugLevel::expensive,
+            "published relation rows lie in the row-module lattice",
+            rows_reduce_to_zero_in_lattice(
+                    row_module_, flint::FmpzMatConstRef(relation_rows)));
+    detail::FiniteAbelianGroupSmithCache& smith_cache =
+            private_storage_->published_smith_form;
+    const slong reused_before = smith_cache.reuse_count;
+    FiniteAbelianGroup& retired = private_storage_->retired_presentation;
+    if (!detail::FiniteAbelianGroupAccess::take_relation_matrix_with_hnf_basis(
+                retired, relation_rows, hnf_basis, smith_cache)) {
+        return false;
+    }
+    quotient_.swap(retired);
+    if (smith_cache.reuse_count != reused_before) {
+        SILEX_PROFILE_EVENT(
+                diagnostics_, DiagnosticsModule::class_group,
+                "class_group.publish_presentation.smith_form_reused");
+    }
+    private_storage_->invalidate_reduced_relation_kernel();
+    return true;
 }
 
 bool ClassGroupContext::build_relation_factor_base_(
