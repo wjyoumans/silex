@@ -2320,6 +2320,29 @@ bool check_degree_one_shortcut_base_matches_build(
                       << "\n";
             return false;
         }
+        // Both ideals carry the principal generator p, with the same
+        // coordinate row [p].
+        const silex::OrderElement* generator_a =
+                ideal_a.known_principal_generator();
+        const silex::OrderElement* generator_b =
+                ideal_b.known_principal_generator();
+        const slong p = sflint::fmpz_get_si(sflint::FmpzConstRef(prime_a));
+        sflint::FmpzMat coordinates_a(1, 1);
+        sflint::FmpzMat coordinates_b(1, 1);
+        if (generator_a == nullptr || generator_b == nullptr ||
+            !generator_a->equal(*generator_b) || !generator_a->equal_si(p) ||
+            !generator_b->equal_si(p) ||
+            !generator_a->get_coordinates(
+                    sflint::FmpzMatRef(coordinates_a)) ||
+            !generator_b->get_coordinates(
+                    sflint::FmpzMatRef(coordinates_b)) ||
+            !sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(coordinates_a),
+                                    sflint::FmpzMatConstRef(coordinates_b))) {
+            std::cerr << "degree-one base prime " << i
+                      << " principal generator differs from p at bound "
+                      << bound << "\n";
+            return false;
+        }
     }
     return true;
 }
