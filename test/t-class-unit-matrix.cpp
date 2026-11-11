@@ -2347,6 +2347,136 @@ bool check_degree_one_shortcut_base_matches_build(
     return true;
 }
 
+// The relation and row modules, presentation and coverage of a context
+// agree with those of `other`.
+bool degree_one_contexts_agree(silex::ClassGroupContext& context,
+                               silex::ClassGroupContext& other,
+                               const silex::Order& order,
+                               slong largest) noexcept {
+    const std::optional<sflint::FmpzMat> rows = context.relations();
+    const std::optional<sflint::FmpzMat> other_rows = other.relations();
+    const std::optional<sflint::Fmpz> class_order = context.order();
+    const std::optional<sflint::Fmpz> other_order = other.order();
+    if (!rows.has_value() || !other_rows.has_value() ||
+        !class_order.has_value() || !other_order.has_value() ||
+        !sflint::fmpz_mat_equal(sflint::FmpzMatConstRef(*rows),
+                                sflint::FmpzMatConstRef(*other_rows)) ||
+        !sflint::fmpz_equal(sflint::FmpzConstRef(*class_order),
+                            sflint::FmpzConstRef(*other_order)) ||
+        context.generator_count() != other.generator_count() ||
+        context.relation_count() != other.relation_count() ||
+        context.relation_rank() != other.relation_rank() ||
+        context.skipped_dependent_relation_count() !=
+                other.skipped_dependent_relation_count() ||
+        context.invariant_count() != other.invariant_count() ||
+        context.has_presentation() != other.has_presentation()) {
+        return false;
+    }
+    for (slong i = 0; i < context.generator_count(); ++i) {
+        bool covered = false;
+        bool other_covered = false;
+        if (!context.factor_base_prime_is_hnf_covered(covered, i) ||
+            !other.factor_base_prime_is_hnf_covered(other_covered, i) ||
+            covered != other_covered) {
+            return false;
+        }
+    }
+    return degree_one_ideal_has_coordinates(context, order, largest) ==
+                   degree_one_ideal_has_coordinates(other, order, largest) &&
+           degree_one_ideal_has_coordinates(context, order, 31) ==
+                   degree_one_ideal_has_coordinates(other, order, 31);
+}
+
+bool degree_one_append_integer(silex::ClassGroupContext& context,
+                               const silex::NumberField& field,
+                               slong value) noexcept {
+    const silex::FactorBase* base = context.factor_base();
+    if (base == nullptr) {
+        return false;
+    }
+    silex::Relation relation(*base);
+    silex::Element generator(field);
+    return generator.set_si(value) && relation.set_generator(generator) &&
+           context.append_relation(relation);
+}
+
+// Later operations on the shortcut's class group read its row and
+// relation modules: HNF coverage of each base prime, further appended
+// relations (each reduced against the row module and skipped as dependent
+// under the native policy) and a republished presentation.  Each answers as on the context the exact route builds
+// (build_factor_base, then append_relation of (p) = p for each base prime
+// and publish_presentation), so module state the shortcut leaves
+// unrefreshed cannot change a result.
+bool check_degree_one_shortcut_later_operations(
+        const FieldSetup& setup, silex::CertificationMode requested,
+        slong bound, std::initializer_list<slong> later) noexcept {
+    silex::ClassGroupComputeOptions options;
+    sflint::Fmpz factor_base_bound;
+    if (!configure_matrix_options(options, factor_base_bound,
+                                  setup.maximal_order, requested)) {
+        return false;
+    }
+    sflint::fmpz_set_si(sflint::FmpzRef(factor_base_bound), bound);
+    silex::ClassGroupContext class_group;
+    silex::OrderUnitGroup units;
+    silex::ClassGroupContext reference(setup.maximal_order);
+    if (!units.compute_with_class_group(
+                class_group, setup.maximal_order,
+                sflint::FmpzConstRef(factor_base_bound), options, 128) ||
+        !reference.build_factor_base(
+                sflint::FmpzConstRef(factor_base_bound)) ||
+        reference.factor_base() == nullptr) {
+        std::cerr << "degree-one later operations: setup failed\n";
+        return false;
+    }
+    const silex::FactorBase& base = *reference.factor_base();
+    for (slong i = 0; i < base.length(); ++i) {
+        sflint::Fmpz p;
+        if (base.prime_at(i) == nullptr ||
+            !base.prime_at(i)->rational_prime(sflint::FmpzRef(p)) ||
+            !degree_one_append_integer(
+                    reference, setup.field,
+                    sflint::fmpz_get_si(sflint::FmpzConstRef(p)))) {
+            std::cerr << "degree-one later operations: reference failed\n";
+            return false;
+        }
+    }
+    const slong largest = bound == 2 ? 2 : 29;
+    if (!reference.publish_presentation() ||
+        !degree_one_contexts_agree(class_group, reference,
+                                   setup.maximal_order, largest)) {
+        std::cerr << "degree-one shortcut context differs from the exact "
+                     "route at bound "
+                  << bound << "\n";
+        return false;
+    }
+    for (slong value : later) {
+        const bool appended =
+                degree_one_append_integer(class_group, setup.field, value);
+        if (appended != degree_one_append_integer(reference, setup.field,
+                                                  value) ||
+            !degree_one_contexts_agree(class_group, reference,
+                                       setup.maximal_order, largest)) {
+            std::cerr << "degree-one shortcut append of " << value
+                      << " differs from the exact route at bound " << bound
+                      << "\n";
+            return false;
+        }
+    }
+    if (!class_group.publish_presentation() ||
+        !reference.publish_presentation() ||
+        !degree_one_contexts_agree(class_group, reference,
+                                   setup.maximal_order, largest) ||
+        class_group.skipped_dependent_relation_count() !=
+                static_cast<slong>(later.size())) {
+        std::cerr << "degree-one shortcut republication differs from the "
+                     "exact route at bound "
+                  << bound << "\n";
+        return false;
+    }
+    return true;
+}
+
 int test_degree_one_shortcut_records() {
     const slong degree_one[] = {0};
     FieldSetup setup = setup_from_coefficients(degree_one, 1);
@@ -2357,6 +2487,12 @@ int test_degree_one_shortcut_records() {
         return 1;
     }
     for (silex::CertificationMode mode : modes) {
+        if (!check_degree_one_shortcut_later_operations(setup, mode, 2,
+                                                        {4, -2, 8}) ||
+            !check_degree_one_shortcut_later_operations(
+                    setup, mode, 30, {6, -58, 4, 2310, 841})) {
+            return 1;
+        }
         if (!check_degree_one_shortcut_record(
                     "degree-one shortcut record", setup, mode, 2, {2}) ||
             !check_degree_one_shortcut_record(
