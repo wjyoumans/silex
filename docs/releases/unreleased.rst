@@ -5355,6 +5355,23 @@ Changed
   320,926 to 222,802 (``proven``).  Instruction counts only; no wall time
   has been measured.
 
+- The ``grh`` unit search on cyclic (Galois) cubic fields, meaning a monic
+  integral defining polynomial of square discriminant, now also applies the
+  field automorphism to each accepted unit and offers the image to the unit
+  lattice.  The automorphism is built from the stored embedding roots and used
+  only after exact checks; if any check fails, the search runs as before.  The
+  lattice reaches full rank sooner and later rounds are skipped.  Units may
+  come out as different but equally valid generators.  Class groups,
+  regulators and every certification status are unchanged on the tested rows
+  (simplest cubics ``a1``, ``a2``, ``a4``, ``a8``, ``a12`` and further cyclic
+  cubics); the regulator enclosure radius and the relation counts may
+  differ.  Fields that are not cyclic cubics are unaffected (byte-identical
+  output on the non-Galois cubic and quartic controls).  Against baseline
+  commit ``15e41d4e``, warm callgrind ``Ir`` of the whole class and unit
+  transaction (``grh``) falls by about 40% on ``a1``, 37% on ``a8`` and 52% on
+  ``a12``.  ``Ir`` only; no wall-time claim.  See
+  :doc:`../reference/algorithms_and_sources`.
+
 Fixed
 -----
 

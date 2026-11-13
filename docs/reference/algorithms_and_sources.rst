@@ -4443,6 +4443,53 @@ publishes the identity relation lattice.  The exceptional route does not
 change the generic restart policy, certification labels, or failure-atomic
 publication contract.
 
+Galois images of accepted units on cyclic cubic fields
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``src/order_unit/unit_galois_images.cpp`` and
+``src/order_unit/unit_galois_images_internal.hpp`` apply an automorphism of
+the field to units accepted by the unit search and offer the images to the
+unit lattice.  Hecke.jl, commit ``44b5409``, is the reference for the method:
+``src/NumFieldOrd/NfOrd/Clgp/FindUnits.jl`` lines 115-127 and 205-213 (the
+``add_orbit`` path, which passes the image of every unit that improves a
+full-rank unit context under each generator of the automorphism group to
+``add_unit!``; it is switched off at line 65 there), lines 285-315
+(``compute_galois_closure!``, which does the same for every stored unit until
+the lattice is stable), and ``src/NumFieldOrd/NfOrd/Clgp/UnitGrpCtx.jl``
+lines 307-310 (``apply_automorphism`` on a factored element, which maps each
+factor and keeps its exponent).  No Hecke code is copied.
+
+Silex restricts the method to a field of degree 3 with a monic integral
+defining polynomial ``f`` of square discriminant.  Then ``Gal(f)`` is ``A_3``,
+the field is Galois over ``Q``, and any automorphism other than the identity
+generates the group.  The automorphism ``sigma`` is obtained from the stored
+roots ``r_0, r_1, r_2`` in the order ``EmbeddingContext`` keeps them: with the
+3-cycle ``i -> i + 1 mod 3``, ``sigma(theta) = h(theta) / f'(theta)`` where
+``h(x) = sum_i r_(i+1) f(x) / (x - r_i)``.  For ``f = x^3 + a_2 x^2 + a_1 x +
+a_0`` this is ``h = -a_2 x^2 + (a_1 - a_2^2) x + s`` with ``s = r_1 r_0^2 +
+r_2 r_1^2 + r_0 r_2^2``.  Only ``s`` is not symmetric; it is an algebraic
+integer invariant under ``A_3``, hence a rational integer, and the root balls
+give it by rounding to a unique integer.  The result is used only after exact
+checks: ``f(beta) = 0`` in the field for ``beta = h(theta) / f'(theta)``
+(``FieldHom::set_generator_image``), ``beta != theta``, and ``sigma`` maps the
+order into itself with integral coordinates (``OrderHom::image_matrix``).  A
+failed check, or a ball that does not round to a unique integer within the
+precision cap, leaves the images unavailable and the unit search runs without
+them.
+
+Silex-own addition: Hecke adds images only once the unit context has full
+rank; Silex also adds the image of each unit accepted below full rank.  The
+orbit of a lattice closes after one image of each generator, because on
+``U / torsion`` the map ``sigma`` satisfies ``1 + sigma + sigma^2 = 0`` (the
+norm of a unit is ``+-1``), so ``L + sigma L`` is ``sigma``-stable for every
+sublattice ``L``.  The images never decide anything by themselves:
+``add_independent_unit`` and ``add_dependent_unit`` test every image as they
+test any candidate, and class group, regulator and certification statuses are
+published by the unchanged class and unit paths.
+``test/t-order-unit-galois-images.cpp`` checks the automorphism (order 3,
+unavailable on a non-Galois cubic and on a quartic) and compares ``grh`` and
+``proven`` results with the images on and off.
+
 Unit groups of non-maximal orders
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
