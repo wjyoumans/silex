@@ -159,6 +159,25 @@ Added
 Changed
 -------
 
+- At full rank, the class-relation unit search now leaves its batch loop
+  when a batch ends with ``not_larger`` at ``not_larger_bound``, even while
+  relations remain unused.  This is the loop exit of Hecke
+  ``_unit_group_find_units`` (``FindUnits.jl:129``).  Silex previously drew
+  further batches until every relation had been used.  The caller validates
+  the full-rank units and refills relations as before, and a later
+  extraction, if one runs, draws from the unused relations.  Below full rank, the loop is unchanged: it still
+  runs until every relation is used, which departs from Hecke.
+  Certification checks are unchanged.
+
+  Outputs are identical to baseline commit ``a40b581b`` on every row of the
+  ``grh`` and ``proven`` class/unit corpora, with timing keys removed from
+  the JSON (rows that time out on both builds were not compared).  Measured
+  by callgrind ``Ir`` of the last warm class and unit transaction
+  (``silex-class-unit-instance --mode grh --repeat-until-ms 1``,
+  ``profile-release`` preset), ``x^4 - 3`` falls from 11.74M to 8.35M
+  (-28.9%).  The other measured rows are unchanged.  ``Ir`` only; no
+  wall-time claim.
+
 - The real quadratic form route of a ``grh`` class and unit request now
   computes the powers 1..15 of each sub-factor-base form on first use
   instead of all of them in route setup.  Each power comes from the same

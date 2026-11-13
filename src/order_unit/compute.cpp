@@ -4963,9 +4963,24 @@ bool set_class_relation_units(bool& ready,
             unit_candidate_has_unused_relations(batch_state)) {
             not_larger = 0;
         }
-        if (not_larger >= not_larger_bound &&
-            !unit_candidate_has_unused_relations(batch_state)) {
-            break;
+        // reference `_unit_group_find_units` (FindUnits.jl:129 and 257-259)
+        // resets `not_larger` above the bound while relations are unused and
+        // leaves its loop once `not_larger` reaches the bound.  Below full
+        // rank Silex leaves only when every relation is used.  At full rank
+        // it follows the reference: a batch ending at the bound with
+        // relations unused leaves the remaining batches to the next
+        // extraction, after the caller's validation of the full-rank units
+        // and its relation refill.
+        if (not_larger >= not_larger_bound) {
+            if (!unit_candidate_has_unused_relations(batch_state)) {
+                break;
+            }
+            if (out.is_set() && same_order_parent(out.parent(), &order) &&
+                out.free_rank() == rank) {
+                SILEX_PROFILE_EVENT(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                        "unit_group.set_class_relation_units.full_rank_not_larger_exit");
+                break;
+            }
         }
     }
 
