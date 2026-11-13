@@ -4,12 +4,14 @@
 // the images-added counter shows the feature ran (or was off).
 
 #include <silex/flint/arb.hpp>
+#include <silex/flint/fmpq_mat.hpp>
 #include <silex/flint/fmpq_poly.hpp>
 #include <silex/flint/fmpz.hpp>
 #include <silex/flint/fmpz_poly.hpp>
 #include <silex/class_group.hpp>
 #include <silex/factor_base.hpp>
 #include <silex/flint/fmpz_vec.hpp>
+#include <silex/order.hpp>
 #include <silex/order_unit.hpp>
 
 #include "class_group/class_group_internal.hpp"
@@ -19,6 +21,8 @@
 #include "order_unit/unit_galois_images_internal.hpp"
 #include "test_hook_access.hpp"
 #include "test_support.hpp"
+
+#include <flint/fmpq_mat.h>
 
 #include <cassert>
 #include <cstdio>
@@ -69,8 +73,9 @@ struct Run {
 };
 
 Run run_transaction(const std::vector<slong>& coefficients,
-                    silex::CertificationMode mode, bool images_disabled) {
-    ImagesSwitch images(images_disabled, false);
+                    silex::CertificationMode mode, bool images_disabled,
+                    bool perturb = false) {
+    ImagesSwitch images(images_disabled, perturb);
     silex::NumberField field;
     silex::Order order = maximal_order_of(coefficients, field);
     silex::ClassGroupComputeOptions options;
@@ -198,6 +203,33 @@ int test_prepare_unavailable() {
                                                          embeddings));
         assert(!state.available);
     }
+    {
+        // Z[2 theta] = Z + 2 theta Z + 4 theta^2 Z in the simplest cubic
+        // a = 1: sigma(theta) = -theta^2 + theta + 3, so sigma(2 theta) has
+        // theta^2 coefficient -2 and is not in the order; the image matrix
+        // is not integral and the map is rejected.
+        ImagesSwitch images(false, false);
+        silex::NumberField field;
+        silex::Order maximal = maximal_order_of(simplest_cubic(1), field);
+        sflint::FmpqMat basis(3, 3);
+        for (slong i = 0; i < 3; ++i) {
+            fmpq_set_si(fmpq_mat_entry(basis.raw(), i, i),
+                        static_cast<slong>(1) << i, 1);
+        }
+        silex::Order scaled = silex::Order::from_basis(
+                field, sflint::FmpqMatConstRef(basis));
+        assert(scaled.is_defined());
+        silex::EmbeddingContext embeddings(field);
+        silex::detail::UnitGaloisImageState state;
+        assert(silex::detail::prepare_unit_galois_images(state, scaled,
+                                                         embeddings));
+        assert(!state.available);
+        // The same field and roots give the map on the maximal order.
+        silex::detail::UnitGaloisImageState maximal_state;
+        assert(silex::detail::prepare_unit_galois_images(maximal_state,
+                                                         maximal, embeddings));
+        assert(maximal_state.available);
+    }
     return 0;
 }
 
@@ -235,8 +267,20 @@ int test_non_galois_control() {
     return 0;
 }
 
-// Proven mode: outputs equal the images-off run.  Reports in the assertion
-// of `added` nothing: whether the hook is reached is printed for the log.
+// grh with the perturbed root sum: the exact check rejects the map, so the
+// search runs without images and its outputs equal the images-off run.
+int test_perturbed_fallback() {
+    const Run perturbed = run_transaction(
+            simplest_cubic(1), silex::CertificationMode::grh, false, true);
+    const Run off = run_transaction(simplest_cubic(1),
+                                    silex::CertificationMode::grh, true);
+    expect_same(perturbed, off, 1.36504986759438, 1);
+    assert(perturbed.added == 0 && off.added == 0);
+    return 0;
+}
+
+// Proven mode: asserts only that the outputs equal the images-off run.  The
+// images-added counter of the images-on run is printed, not asserted.
 int test_proven_differentials() {
     const Row rows[] = {{1, 1.36504986759438}, {12, 0.525454682122572}};
     for (const Row& row : rows) {
@@ -261,6 +305,7 @@ int main() {
     assert(test_prepare_unavailable() == 0);
     assert(test_grh_differentials() == 0);
     assert(test_non_galois_control() == 0);
+    assert(test_perturbed_fallback() == 0);
     assert(test_proven_differentials() == 0);
     return 0;
 }
