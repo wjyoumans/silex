@@ -38,7 +38,8 @@ Fixed by the user (not reopened here):
   5.9.2-5.9.3 regulator route is accepted as proof input for `grh` real
   quadratic results, with a publish-time check that the explicit unit is a
   unit. Its design is the separate spec `docs/specs/real-quadratic-forms.md`
-  (task T-1292, under review); this spec cites it as component C4 and
+  (task T-1292, under review); this spec cited it as component C4, which
+  is retired (decision on T-1260, 2026-11-13; see Retired components), and
   does not redesign it.
 - G3 target (goals file): every component of the approved spec merged, and
   each family's route faster than that family's reference on its rows.
@@ -304,9 +305,9 @@ check (Section 7) decides.
 
 | layer | what changes | source | gain evidence | component |
 |---|---|---|---|---|
-| class group and units, real | indefinite-form route: relations from reduced forms with certified distances, regulator as a real gcd, unit checked at publish | Cohen GTM 138 Algs 5.9.2-5.9.3; Jacobson-Williams 2009 Alg 13.3; spec `docs/specs/real-quadratic-forms.md` | gate passed on the middle split, 67% of summed Ir replaced (decision on T-1260, `notes/reviews/T-1260-run2-research.md`) | C4 |
+| class group and units, real | indefinite-form route: relations from reduced forms with certified distances, regulator as a real gcd, unit checked at publish | Cohen GTM 138 Algs 5.9.2-5.9.3; Jacobson-Williams 2009 Alg 13.3; spec `docs/specs/real-quadratic-forms.md` | gate passed on the middle split, 67% of summed Ir replaced (decision on T-1260, `notes/reviews/T-1260-run2-research.md`) | C4 (retired 2026-11-13: real quadratic fields keep today's route) |
 | class group, imaginary, grh | run the existing form backend on `grh` requests, under Silex's own GRH bound and index-one test (not PARI's 0.8-1.3 window, `buch1.c:950-952`, which rests on a truncated Euler product) | PARI `buch1.c` `Buchquad_i` 969-1161, `imag_relations` 625-692 (T-1266 list 1) | none; d10000000799 at 2.08x of `bnfinit` on G1 runs the generic LLL route (T-1266) | C3 |
-| recognition | every monic quadratic gets quadratic metadata, so the imaginary form backend and the element fast paths reach `x^2-x+c` (C4 decides from the order and needs no recognition) | T-1266 list 2 b; T-1027 | small apart from routing (T-1266 list 2 b) | C2 |
+| recognition | every monic quadratic gets quadratic metadata, so the imaginary form backend and the element fast paths reach `x^2-x+c` (C4, now retired, was to decide from the order and needed no recognition) | T-1266 list 2 b; T-1027 | small apart from routing (T-1266 list 2 b) | C2 |
 | element arithmetic | the existing quadratic fast paths (`src/element/element.cpp:386, 505, 651, 680`) follow the family, not the generator shape | as above | small (T-1266) | C2 |
 | ideals | none: no quadratic-specific ideal code upstream beyond forms (Hecke `QuadBin.jl` forms only, T-1266) | - | - | - |
 | certification | none new: Silex already has the exact reduced-form count (`reduced_form_count.cpp:170`) and the sqrt(abs(d)/3) bound (Cohen GTM 138 Prop 5.3.3 and Lemma 5.3.4(1), `factor_base.cpp:2295`); PARI has no proven quadratic mode (T-1266) | - | - | - |
@@ -436,7 +437,7 @@ C7's later stages therefore opens with a value check before route code:
 profile the family's corpus rows on the base commit, state the share of
 row time the component would replace, and compare it with the bar the
 planner sets for that component. Below the bar the component is parked
-with its profile, not built. C4's check was done (decision on T-1260:
+with its profile, not built. C4 is retired (decision on T-1260, 2026-11-13); its check had been done (decision on T-1260:
 67% of summed Ir on the middle split) and its own spec repeats a value
 check after its relation step (`docs/specs/real-quadratic-forms.md`
 Section 13, step 2).
@@ -487,7 +488,7 @@ attribution there and in `docs/algorithms_and_sources.rst`.
   - the imaginary form backend's eligibility
     (`maximal_imaginary_quadratic_relation_backend.cpp:1280-1295`, today
     `backend_kind()` and `Order::quadratic_conductor`), which decides from
-    the order as C4's spec does for real fields
+    the order as the retired C4's spec does for real fields
     (`docs/specs/real-quadratic-forms.md` Section 8: degree 2, maximal,
     discriminant from `Order::discriminant`), here with D < 0;
   - the backend's omega and prime identification (`:698`, today
@@ -495,8 +496,8 @@ attribution there and in `docs/algorithms_and_sources.rst`.
     `src/prime_ideal/prime_ideal.cpp:4762-4785`), which build omega from
     the order's discriminant and the defining polynomial and identify
     primes by comparing ideals, with the helpers taking omega as a
-    parameter, the move C4's spec Section 8 describes (whichever of C2 and
-    C4 lands first makes it);
+    parameter, the move the retired C4's spec Section 8 describes (C4 is
+    retired, so C2 makes it);
   - the factor-base plan
     (`src/class_group/relation_factor_base_plan.cpp:1005, 1226`) and the
     transaction (`src/order_unit/class_unit_transaction.cpp:306-307`),
@@ -566,24 +567,6 @@ attribution there and in `docs/algorithms_and_sources.rst`.
   generators and presentation can change (the invariants stay equal);
   release notes name it (question R1).
 
-### C4 · Real quadratic indefinite-form route
-- after: none
-- compare: pari
-- interface: internal only; as `docs/specs/real-quadratic-forms.md`
-  Section 8 (new relation/unit strategy values, a new
-  `maximal_real_quadratic_relation_backend.cpp`).
-- algorithm: as that spec: Cohen GTM 138 Algs 5.9.2-5.9.3,
-  Jacobson-Williams 2009 Alg 13.3, publish-time unit check (decisions on
-  T-1260). Not redesigned here. Its eligibility is decided from the order
-  (degree 2, maximal, signature (2, 0), D > 0 within the route's integer
-  types; that spec, Section 8), not from the backend kind, so it covers
-  `x^2-x+c` and every other monic quadratic real field by itself; it does
-  not depend on C2.
-- acceptance: that spec's Sections 11 and 13; the G1/G2 real quadratic
-  sub-column vs `quadclassunit` (labelled "no unit") re-read after it
-  merges.
-- guarantees: grh as decided on T-1260; proven requests unchanged.
-
 ### C5 · Cyclotomic element layer
 - after: C1
 - compare: hecke, pari
@@ -649,6 +632,28 @@ attribution there and in `docs/algorithms_and_sources.rst`.
   certification (`hminus.gp`), so its agreement is GRH-conditional, not an
   exact check; diagnostics preset tests; math review.
 - guarantees: diagnostic only; never changes a result or a label.
+
+## Retired components
+
+Retired by the user's decision of 2026-11-13 on T-1260 (`decisions.md`, 2026-11-13, T-1260): C4 is retired from G3's spec, and real quadratic fields keep today's route (forms for relations and the class group, today's unit step); G3 is met on its other components. The last measurement behind the decision is `notes/reviews/T-1467-perf.md` in the silex-dev repo. The section below is kept for the record and is not planned.
+
+### Retired: C4 · Real quadratic indefinite-form route
+- after: none
+- compare: pari
+- interface: internal only; as `docs/specs/real-quadratic-forms.md`
+  Section 8 (new relation/unit strategy values, a new
+  `maximal_real_quadratic_relation_backend.cpp`).
+- algorithm: as that spec: Cohen GTM 138 Algs 5.9.2-5.9.3,
+  Jacobson-Williams 2009 Alg 13.3, publish-time unit check (decisions on
+  T-1260). Not redesigned here. Its eligibility is decided from the order
+  (degree 2, maximal, signature (2, 0), D > 0 within the route's integer
+  types; that spec, Section 8), not from the backend kind, so it covers
+  `x^2-x+c` and every other monic quadratic real field by itself; it does
+  not depend on C2.
+- acceptance: that spec's Sections 11 and 13; the G1/G2 real quadratic
+  sub-column vs `quadclassunit` (labelled "no unit") re-read after it
+  merges.
+- guarantees: grh as decided on T-1260; proven requests unchanged.
 
 ## 9. Questions for the user
 
@@ -750,9 +755,9 @@ family route actually runs on.
 
 ## 10. Approval
 
-**T-1269 · Approve the field-family spec and its public API** (blocks C1, C2, C3, C4, C5, C6, C7)
+**T-1269 · Approve the field-family spec and its public API** (blocks C1, C2, C3, C5, C6, C7; C4 is retired)
 Today Silex has one `NumberField` type with a quadratic backend only for `x^2-d` and no cyclotomic type; G3 needs family types and routes, and public API is yours: the spec adds `enum class NumberFieldFamily {generic, quadratic, cyclotomic}`, `NumberField::family()`, `QuadraticField::{by_radicand(d), by_discriminant(D), from_field(K), is_defined(), field(), radicand(out), discriminant(out), is_imaginary(), generator_in_radicand(u,v,w)}` and `CyclotomicField::{by_order(n), from_field(K), is_defined(), field(), order(), conductor(), degree(), torsion_order(), apply_automorphism(out,x,k)}`, as handles over a shared `NumberField` (no subclass, no interning), with exact-polynomial recognition (exactly Phi_n, and every monic integral quadratic) so `by_polynomial` fields take the same routes. `backend_kind()`, `NumberField::quadratic_radicand` and `Order::quadratic_conductor` keep today's values; what existing requests can see is a different published class group presentation (generators, relations; invariants equal) where C2 or C3 moves them to the form backend.
-a. yes, approve it as written, with these recommendations; it merges as it is, and C1, C2, C4, C5, C6, C7 are planned wave by wave, C3 after its value check:
+a. yes, approve it as written, with these recommendations; it merges as it is, and C1, C2, C5, C6, C7 are planned wave by wave, C3 after its value check:
    - N1 b: `QuadraticField::by_discriminant(D)` uses PARI's `quadpoly(D)` (`x^2-x+(1-D)/4` when D = 1 mod 4, else `x^2-D/4`); `by_radicand(d)` keeps `x^2-d`.
    - N2 a: `CyclotomicField::by_order(n)` keeps n as given (Phi_n); `by_order(1)`, `by_order(2)` are defined handles on Q with `family()` generic; n = 3, 4, 6 have `family()` quadratic and `from_field` still accepts them.
    - R1 c: the imaginary form backend reaches `x^2-x+c` fields on proven requests (C2), then grh requests (C3, after its value check, keeping `exact_class_number` below |D| = 2^34 and `belabas_friedman` above); those requests can publish different class group generators.
