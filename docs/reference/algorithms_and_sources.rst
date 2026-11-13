@@ -4450,14 +4450,23 @@ Galois images of accepted units on cyclic cubic fields
 ``src/order_unit/unit_galois_images_internal.hpp`` apply an automorphism of
 the field to units accepted by the unit search and offer the images to the
 unit lattice.  Hecke.jl, commit ``44b5409``, is the reference for the method:
-``src/NumFieldOrd/NfOrd/Clgp/FindUnits.jl`` lines 115-127 and 205-213 (the
+``src/NumFieldOrd/NfOrd/Unit/FindUnits.jl`` lines 115-127 and 205-213 (the
 ``add_orbit`` path, which passes the image of every unit that improves a
 full-rank unit context under each generator of the automorphism group to
 ``add_unit!``; it is switched off at line 65 there), lines 285-315
 (``compute_galois_closure!``, which does the same for every stored unit until
-the lattice is stable), and ``src/NumFieldOrd/NfOrd/Clgp/UnitGrpCtx.jl``
+the lattice is stable), and ``src/NumFieldOrd/NfOrd/Unit/UnitGrpCtx.jl``
 lines 307-310 (``apply_automorphism`` on a factored element, which maps each
 factor and keeps its exponent).  No Hecke code is copied.
+
+The images are offered at every unit-acceptance site of the class-relation
+unit step (``set_class_relation_units`` and
+``improve_full_rank_class_relation_units`` in
+``src/order_unit/compute.cpp``).  These sites do not check the certification
+mode, so the images apply in ``grh`` runs and in any ``proven`` run that
+reaches that step.  This is sound in either mode: an image is a unit of the
+same order, and the certification checks below do not depend on where a unit
+came from.
 
 Silex restricts the method to a field of degree 3 with a monic integral
 defining polynomial ``f`` of square discriminant.  Then ``Gal(f)`` is ``A_3``,
@@ -4487,8 +4496,10 @@ sublattice ``L``.  The images never decide anything by themselves:
 test any candidate, and class group, regulator and certification statuses are
 published by the unchanged class and unit paths.
 ``test/t-order-unit-galois-images.cpp`` checks the automorphism (order 3,
-unavailable on a non-Galois cubic and on a quartic) and compares ``grh`` and
-``proven`` results with the images on and off.
+unavailable on a non-Galois cubic, on a quartic, with a perturbed root sum,
+and on an order ``sigma`` does not map into itself) and compares ``grh`` and
+``proven`` results with the images on and off, and ``grh`` results with the
+perturbed root sum and with the images off.
 
 Unit groups of non-maximal orders
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
