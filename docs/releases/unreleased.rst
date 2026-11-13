@@ -159,6 +159,18 @@ Added
 Changed
 -------
 
+- The real quadratic form route of a ``grh`` class and unit request now
+  computes the powers 1..15 of each sub-factor-base form on first use
+  instead of all of them in route setup.  Each power comes from the same
+  chain (P^(j+1) = P^j * P, reduced), so the values are unchanged and only
+  powers no walk uses are skipped.  Outputs are identical on every real
+  quadratic row of the ``grh`` and ``proven`` corpora (JSON compared after
+  removing timing keys).  Against baseline commit ``82f9a3ac``, warm
+  per-repeat callgrind ``Ir`` of the class and unit transaction
+  (``silex-class-unit-instance --mode grh``, ``benchmarks`` preset) falls
+  from 7.35M to 7.13M (-3.0%) on ``x^2 - 10007`` and from 8.60M to 8.46M
+  (-1.6%) on ``x^2 - 31333``; most powers are still used by the walks.
+  ``Ir`` only; no wall-time claim.
 - ``PrimeIdeal::valuation`` of an ideal with no stored principal generator
   now reads the powers P^2, P^3, ... from the prime's power cache, which the
   element valuation already uses, instead of rebuilding them with
