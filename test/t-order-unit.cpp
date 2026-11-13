@@ -18417,8 +18417,14 @@ int test_grh_validation_skips_unit_rebuild_from_unchanged_class_context() {
             diagnostics, true,
             silex::diagnostics_module_bit(silex::DiagnosticsModule::unit_group),
             torsion_event_callback, &counter);
+    // The skip needs a second validation round.  With the unit Galois
+    // images on, a12 reaches a full unit lattice in the first round and the
+    // later rounds are skipped (count 0, previously 3); this test keeps the
+    // images off so the skip itself stays covered.
+    silex::detail::TestHookAccess::set_unit_galois_images(true, false);
     const TransactionRun run = run_transaction(
             cubic, silex::CertificationMode::grh, 5000, 500, &diagnostics);
+    silex::detail::TestHookAccess::set_unit_galois_images(false, false);
     assert(run.ok && run.audit.final_result_published);
     assert(run.audit.class_group_certification ==
            silex::CertificationMode::grh);

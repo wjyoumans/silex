@@ -4288,6 +4288,71 @@ bool unknown_small_index_saturation(
     return true;
 }
 
+namespace {
+
+// The Galois image of the accepted unit `unit` on a cyclic cubic field
+// (unit_galois_images_internal.hpp), or none.  A failed construction turns
+// the images off for this extraction state, which then runs as without
+// them.
+bool accepted_unit_galois_image(FactoredElement& image,
+                                RelationUnitExtractionState& extraction_state,
+                                const Order& order,
+                                EmbeddingContext& embeddings,
+                                const FactoredElement& unit) noexcept {
+    bool has_image = false;
+    if (!unit_galois_image(has_image, image,
+                           extraction_state.unit_galois_images, order,
+                           embeddings, unit)) {
+        extraction_state.unit_galois_images.prepared = true;
+        extraction_state.unit_galois_images.order = order;
+        extraction_state.unit_galois_images.available = false;
+        return false;
+    }
+    return has_image;
+}
+
+// Adds `image`, the Galois image of a unit that just changed the full-rank
+// `units` without stopping the validation, through add_dependent_unit, as
+// reference FindUnits.jl:205-213 passes phi(y) to add_unit! after the
+// validation of y; when it changes `units`, asks the validation again.
+bool add_full_rank_unit_galois_image(
+        bool& stop,
+        OrderUnitGroup& units,
+        const FactoredElement& image,
+        const Order& order,
+        const ClassGroupContext& class_group,
+        EmbeddingContext& embeddings,
+        AnalyticClassRegulatorCache& analytic_cache,
+        RelationUnitExtractionState& extraction_state,
+        slong precision,
+        DependentUnitIndexFallback* fallback,
+        ulong validation_bf_max_cutoff,
+        bool accept_grh_generation) noexcept {
+    stop = false;
+    bool changed = false;
+    {
+        SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                            "unit_group.unit_galois_image.add_dependent_unit");
+        if (!add_dependent_unit(changed, units, image, embeddings,
+                                extraction_state, precision, fallback)) {
+            return false;
+        }
+    }
+    if (!changed) {
+        return true;
+    }
+    note_unit_galois_image_added(extraction_state.unit_galois_images);
+    SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                        "unit_group.unit_galois_image.validation_stop_after_improvement");
+    validation_stop_after_improvement(
+            stop, extraction_state, units, class_group, analytic_cache,
+            order, precision, validation_bf_max_cutoff,
+            accept_grh_generation);
+    return true;
+}
+
+}  // namespace
+
 bool improve_full_rank_class_relation_units(
         bool& improved,
         OrderUnitGroup& out,
@@ -4417,6 +4482,23 @@ bool improve_full_rank_class_relation_units(
                 if (stop) {
                     finished = true;
                     break;
+                }
+                FactoredElement image;
+                if (accepted_unit_galois_image(image, extraction_state,
+                                               order, embeddings,
+                                               candidate)) {
+                    if (!add_full_rank_unit_galois_image(
+                                stop, out, image, order, class_group,
+                                embeddings, analytic_cache,
+                                extraction_state, precision, grh_fallback,
+                                validation_bf_max_cutoff,
+                                accept_grh_generation)) {
+                        return false;
+                    }
+                    if (stop) {
+                        finished = true;
+                        break;
+                    }
                 }
             } else {
                 ++not_larger;
@@ -4693,6 +4775,23 @@ bool set_class_relation_units(bool& ready,
                         finished = true;
                         break;
                     }
+                    FactoredElement image;
+                    if (accepted_unit_galois_image(image, extraction_state,
+                                                   order, embeddings,
+                                                   candidate)) {
+                        if (!add_full_rank_unit_galois_image(
+                                    stop, out, image, order, class_group,
+                                    embeddings, analytic_cache,
+                                    extraction_state, precision,
+                                    grh_fallback, validation_bf_max_cutoff,
+                                    accept_grh_generation)) {
+                            return false;
+                        }
+                        if (stop) {
+                            finished = true;
+                            break;
+                        }
+                    }
                 } else {
                     ++not_larger;
                 }
@@ -4717,6 +4816,29 @@ bool set_class_relation_units(bool& ready,
             }
             done[i] = 1;
             not_larger = 0;
+            // The image of an accepted unit goes to the partial context
+            // while it is below full rank, and to add_dependent_unit after
+            // the validation otherwise (unit_galois_images_internal.hpp).
+            FactoredElement image;
+            bool image_pending = accepted_unit_galois_image(
+                    image, extraction_state, order, embeddings, candidate);
+            if (image_pending && !partial_units.full_rank) {
+                bool image_added = false;
+                {
+                    SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                                        "unit_group.unit_galois_image.add_independent_unit");
+                    if (!partial_units.add_independent_unit(
+                                image_added, image, embeddings, precision,
+                                class_group.diagnostics())) {
+                        return false;
+                    }
+                }
+                if (image_added) {
+                    note_unit_galois_image_added(
+                            extraction_state.unit_galois_images);
+                }
+                image_pending = false;
+            }
             if (partial_units.full_rank) {
                 bool stop = false;
                 if (!publish_full_rank(stop)) {
@@ -4725,6 +4847,20 @@ bool set_class_relation_units(bool& ready,
                 if (stop) {
                     finished = true;
                     break;
+                }
+                if (image_pending) {
+                    if (!add_full_rank_unit_galois_image(
+                                stop, out, image, order, class_group,
+                                embeddings, analytic_cache,
+                                extraction_state, precision, grh_fallback,
+                                validation_bf_max_cutoff,
+                                accept_grh_generation)) {
+                        return false;
+                    }
+                    if (stop) {
+                        finished = true;
+                        break;
+                    }
                 }
             }
         }
@@ -4787,6 +4923,23 @@ bool set_class_relation_units(bool& ready,
                     if (stop) {
                         finished = true;
                         break;
+                    }
+                    FactoredElement image;
+                    if (accepted_unit_galois_image(image, extraction_state,
+                                                   order, embeddings,
+                                                   candidates[i])) {
+                        if (!add_full_rank_unit_galois_image(
+                                    stop, out, image, order, class_group,
+                                    embeddings, analytic_cache,
+                                    extraction_state, precision,
+                                    grh_fallback, validation_bf_max_cutoff,
+                                    accept_grh_generation)) {
+                            return false;
+                        }
+                        if (stop) {
+                            finished = true;
+                            break;
+                        }
                     }
                 }
             }

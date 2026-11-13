@@ -17,6 +17,7 @@
 
 #include "../factored_element/factor_screen_hash_internal.hpp"
 #include "../lat/certified_lll_internal.hpp"
+#include "unit_galois_images_internal.hpp"
 
 namespace silex::detail {
 
@@ -228,6 +229,10 @@ struct RelationUnitExtractionState {
     // cyclotomic units (detail::real_cyclotomic_field_units); empty
     // otherwise.
     std::vector<FactoredElement> seed_units;
+    // The automorphism of a cyclic cubic field whose images the unit search
+    // adds after each unit it accepts (unit_galois_images_internal.hpp),
+    // prepared on first use.
+    UnitGaloisImageState unit_galois_images;
 
     const Element* expanded_reduce_mod_units_log_generator(
             slong index,

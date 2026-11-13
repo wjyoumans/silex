@@ -278,6 +278,7 @@ add_library(silex
     src/order_unit/relation_kernel.cpp
     src/order_unit/saturation.cpp
     src/order_unit/t2_minimum_regulator_bound.cpp
+    src/order_unit/unit_galois_images.cpp
     src/order_unit/validation.cpp
     src/prime_ideal/prime_ideal.cpp
     src/relation/relation.cpp
@@ -1074,6 +1075,16 @@ if(SILEX_BUILD_TESTS)
     add_test(NAME silex-order-unit-incremental
         COMMAND t-silex-order-unit-incremental)
     list(APPEND SILEX_TEST_NAMES silex-order-unit-incremental)
+
+    add_executable(t-silex-order-unit-galois-images
+        test/t-order-unit-galois-images.cpp)
+    target_link_libraries(t-silex-order-unit-galois-images PRIVATE Silex::silex)
+    target_include_directories(t-silex-order-unit-galois-images PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    silex_apply_target_warnings(t-silex-order-unit-galois-images)
+    add_test(NAME silex-order-unit-galois-images
+        COMMAND t-silex-order-unit-galois-images)
+    list(APPEND SILEX_TEST_NAMES silex-order-unit-galois-images)
 
     add_executable(t-silex-zeta test/t-zeta.cpp)
     target_link_libraries(t-silex-zeta PRIVATE Silex::silex)

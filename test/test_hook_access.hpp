@@ -34,6 +34,7 @@
 #include "order_unit/compute_internal.hpp"
 #include "order_unit/order_unit_internal.hpp"
 #include "order_unit/precision_cap_internal.hpp"
+#include "order_unit/unit_galois_images_internal.hpp"
 #include "prime_ideal/prime_ideal_internal.hpp"
 #include "relation/relation_internal.hpp"
 #include "sunit/sunit_internal.hpp"
@@ -298,6 +299,26 @@ public:
     static void reset_imaginary_quadratic_family_fallbacks() noexcept {
         ImaginaryQuadraticFormRouteTestSeams::fallbacks_.store(
                 0, std::memory_order_relaxed);
+    }
+
+    // Turns the unit Galois images off (disabled) or makes the rounded root
+    // sum wrong by one so the exact check rejects the map (perturb).  Both
+    // false restore production behavior.
+    static void set_unit_galois_images(bool disabled, bool perturb) noexcept {
+        UnitGaloisImageTestSeams::disabled_.store(
+                disabled, std::memory_order_relaxed);
+        UnitGaloisImageTestSeams::perturb_.store(
+                perturb, std::memory_order_relaxed);
+    }
+
+    // Number of images that changed a unit lattice since the last reset.
+    static slong unit_galois_images_added() noexcept {
+        return UnitGaloisImageTestSeams::added_.load(
+                std::memory_order_relaxed);
+    }
+
+    static void reset_unit_galois_images_added() noexcept {
+        UnitGaloisImageTestSeams::added_.store(0, std::memory_order_relaxed);
     }
 
     // Labels a set unit group proven without any check.  Tests use it to
