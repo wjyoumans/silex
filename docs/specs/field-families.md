@@ -437,10 +437,10 @@ C7's later stages therefore opens with a value check before route code:
 profile the family's corpus rows on the base commit, state the share of
 row time the component would replace, and compare it with the bar the
 planner sets for that component. Below the bar the component is parked
-with its profile, not built. C4 is retired (decision on T-1260, 2026-11-13); its check had been done (decision on T-1260:
-67% of summed Ir on the middle split) and its own spec repeats a value
-check after its relation step (`docs/specs/real-quadratic-forms.md`
-Section 13, step 2).
+with its profile, not built. C4 is retired (decision on T-1260,
+2026-11-13); its check had been done (67% of summed Ir on the middle
+split), and its own spec repeats a value check after its relation step
+(`docs/specs/real-quadratic-forms.md` Section 13, step 2).
 
 ## Components
 
@@ -635,7 +635,13 @@ attribution there and in `docs/algorithms_and_sources.rst`.
 
 ## Retired components
 
-Retired by the user's decision of 2026-11-13 on T-1260 (`decisions.md`, 2026-11-13, T-1260): C4 is retired from G3's spec, and real quadratic fields keep today's route (forms for relations and the class group, today's unit step); G3 is met on its other components. The last measurement behind the decision is `notes/reviews/T-1467-perf.md` in the silex-dev repo. The section below is kept for the record and is not planned.
+Retired by the user's decision of 2026-11-13 on T-1260 (`decisions.md`,
+2026-11-13, T-1260): C4 is retired from G3's spec, and real quadratic
+fields keep today's route (forms for relations and the class group,
+today's unit step). G3 can then be met on its other components. The last
+measurement behind the decision is `notes/reviews/T-1467-perf.md` in the
+silex-dev repo. The section below is kept for the record and is not
+planned.
 
 ### Retired: C4 · Real quadratic indefinite-form route
 - after: none
