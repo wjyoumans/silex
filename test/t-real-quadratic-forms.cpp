@@ -1214,6 +1214,13 @@ int test_subfactor_base_decline() {
     check(!detail::quadratic_subfactor_base_declines_at_bound(
                   sflint::FmpzConstRef(five), sflint::FmpzConstRef(zero)),
           "decline: zero bound keeps the form route", 0);
+    // A bound that does not fit a word is never a certain decline.
+    sflint::Fmpz huge;
+    ::fmpz_one(huge.raw());
+    ::fmpz_mul_2exp(huge.raw(), huge.raw(), 63);
+    check(!detail::quadratic_subfactor_base_declines_at_bound(
+                  sflint::FmpzConstRef(five), sflint::FmpzConstRef(huge)),
+          "decline: word-sized-overflow bound keeps the form route", 0);
     return failures == 0 ? 0 : 1;
 }
 

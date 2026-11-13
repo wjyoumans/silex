@@ -171,6 +171,20 @@ Changed
   from 7.35M to 7.13M (-3.0%) on ``x^2 - 10007`` and from 8.60M to 8.46M
   (-1.6%) on ``x^2 - 31333``; most powers are still used by the walks.
   ``Ir`` only; no wall-time claim.
+
+- A ``grh`` class and unit transaction on a maximal real quadratic order
+  whose factor base has too few split primes for the binary-form route (for
+  example discriminants 5 and 210) now takes the LLL relation route
+  directly, instead of entering the form route, declining, and rebuilding
+  the base.  The choice is made from the discriminant and the first
+  attempt's bound by the same split-prime count the route's own decline
+  used, so published results are identical (outputs compared on 12 rows
+  against the base commit).  Callgrind ``Ir`` per warm class and unit
+  transaction (``silex-class-unit-instance --mode grh``,
+  ``profile-release``) falls from 3,434,140 to 3,071,654 (-10.6%) on
+  ``x^2 - 5`` and from 5,646,507 to 5,242,687 (-7.1%) on ``x^2 - 210``.
+  ``Ir`` only; no wall-time claim.
+
 - ``PrimeIdeal::valuation`` of an ideal with no stored principal generator
   now reads the powers P^2, P^3, ... from the prime's power cache, which the
   element valuation already uses, instead of rebuilding them with

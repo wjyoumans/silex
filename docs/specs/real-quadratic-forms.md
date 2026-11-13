@@ -270,7 +270,12 @@ sub-factor-base needs (2, or 3 when D has more than 16 bits; for example
 D = 5, 12, 40, 60, 840, 4620 and 120120), the route declines
 (`unavailable`, Q-U3) and the LLL route runs the order from scratch. The base
 is not grown to make the route applicable, although [PARI] would raise its
-bound. This is internal routing with identical published results.
+bound. This case is decided at policy selection, before the route runs:
+a precheck counts the split primes of D up to the first attempt's
+factor-base bound and selects the LLL route directly when there are too few,
+so the LLL route takes over the norm-bounded base already built. The run-time
+`unavailable` path stays for the other reasons the setup can decline. This is
+internal routing with identical published results.
 
 ### 5.2 Relation generation ([C] Algorithm 5.9.2; [JW] Algorithm 13.3, steps 1-3)
 

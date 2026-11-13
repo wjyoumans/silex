@@ -353,6 +353,10 @@ bool select_policy(
         // the small-field bound when that base is selected, else the
         // selected bound.  Its decline there switches the rest of the
         // transaction, fallback and retry included, to the LLL route.
+        // The test seam grh_small_field_attempt_skipped() is excluded:
+        // under it the route first runs in the fallback at the selected
+        // bound, and this predicate may then choose LLL where the route
+        // would have run.
         const flint::Fmpz& first_attempt_bound =
                 grh_small_field.selected ? grh_small_field.bound
                                          : selected_bound;
