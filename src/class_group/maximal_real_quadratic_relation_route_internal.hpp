@@ -44,6 +44,8 @@ struct RealQuadraticFormRouteState {
     std::vector<slong> subfactor_base;
     // subfactor_powers[i][j]: the reduced form of the (j + 1)-th power of the
     // prime form of form_primes[subfactor_base[i]], I(form) = mu P^(j + 1).
+    // Each list holds the powers computed so far (on first use); its
+    // capacity is reserved for all 15 in setup.
     std::vector<std::vector<DistancedIndefiniteForm>> subfactor_powers;
     // reduced_prime_forms[i]: the reduced form of the prime form of
     // form_primes[i], I(form) = mu P.

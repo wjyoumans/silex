@@ -119,6 +119,44 @@ bool add_prime_form_row(flint::FmpzMat& row,
                               factorization, primes, exponent);
 }
 
+// The reduced form of the `exponent`-th power of the form of
+// subfactor_base[index], 1 <= exponent <= 15.  powsubFBquad computes the
+// powers 1..15 of each sub-factor-base form in setup, each from the previous
+// one; here each power is computed the same way on first use, so the values
+// are the same and only the unused powers are skipped.  Returns nullptr on
+// failure.
+const detail::DistancedIndefiniteForm* subfactor_power(
+        detail::RealQuadraticFormRouteState& state,
+        std::size_t index,
+        slong exponent) noexcept {
+    if (exponent < 1 || exponent > detail::kQuadraticRandomExponentMax) {
+        return nullptr;
+    }
+    std::vector<detail::DistancedIndefiniteForm>& powers =
+            state.subfactor_powers[index];
+    const std::size_t wanted = static_cast<std::size_t>(exponent);
+    const detail::DistancedIndefiniteForm& prime_form =
+            state.reduced_prime_forms[static_cast<std::size_t>(
+                    state.subfactor_base[index])];
+    // `powers` was reserved for all 15 powers in setup, so emplace_back
+    // never reallocates.
+    while (powers.size() < wanted) {
+        powers.emplace_back();
+        const bool ok =
+                powers.size() == 1
+                        ? copy_distanced_form(powers[0], prime_form,
+                                              state.context.field)
+                        : detail::distanced_form_compose(
+                                  powers.back(), state.context,
+                                  powers[powers.size() - 2], prime_form);
+        if (!ok) {
+            powers.pop_back();
+            return nullptr;
+        }
+    }
+    return &powers[wanted - 1];
+}
+
 // Starts a walk at a random product of sub-factor-base powers (random_form,
 // exponents random_bits(4), retried while all are zero), composed with the
 // target prime in the second phase (real_relations: QFR3_comp with
@@ -135,9 +173,12 @@ bool start_walk(detail::RealQuadraticFormRouteState& state) noexcept {
             if (exponent == 0) {
                 continue;
             }
-            const detail::DistancedIndefiniteForm& power =
-                    state.subfactor_powers[i][static_cast<std::size_t>(
-                            exponent - 1)];
+            const detail::DistancedIndefiniteForm* power_pointer =
+                    subfactor_power(state, i, exponent);
+            if (power_pointer == nullptr) {
+                return false;
+            }
+            const detail::DistancedIndefiniteForm& power = *power_pointer;
             if (!set) {
                 if (!copy_distanced_form(state.walk, power, field)) {
                     return false;
@@ -277,25 +318,12 @@ bool real_quadratic_form_route_setup(RealQuadraticFormRouteState& state,
         }
     }
     // powsubFBquad: the powers 1..15 of each sub-factor-base form, each from
-    // the previous one.
+    // the previous one, computed on first use by subfactor_power.
     state.subfactor_powers.clear();
     state.subfactor_powers.resize(state.subfactor_base.size());
-    for (std::size_t i = 0; i < state.subfactor_base.size(); ++i) {
-        std::vector<DistancedIndefiniteForm>& powers =
-                state.subfactor_powers[i];
-        powers.resize(static_cast<std::size_t>(kQuadraticRandomExponentMax));
-        const DistancedIndefiniteForm& prime_form =
-                state.reduced_prime_forms[static_cast<std::size_t>(
-                        state.subfactor_base[i])];
-        if (!copy_distanced_form(powers[0], prime_form, field)) {
-            return false;
-        }
-        for (std::size_t j = 1; j < powers.size(); ++j) {
-            if (!distanced_form_compose(powers[j], state.context,
-                                        powers[j - 1], prime_form)) {
-                return false;
-            }
-        }
+    for (std::vector<DistancedIndefiniteForm>& powers :
+         state.subfactor_powers) {
+        powers.reserve(static_cast<std::size_t>(kQuadraticRandomExponentMax));
     }
 
     state.factor_base_length = base.length();

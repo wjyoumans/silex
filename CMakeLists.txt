@@ -749,6 +749,17 @@ if(SILEX_BUILD_TESTS)
             silex-real-quadratic-forms-${real_quadratic_forms_part})
     endforeach()
 
+    add_executable(t-silex-real-quadratic-form-powers
+        test/t-real-quadratic-form-powers.cpp)
+    target_link_libraries(t-silex-real-quadratic-form-powers
+        PRIVATE Silex::silex)
+    target_include_directories(t-silex-real-quadratic-form-powers PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    silex_apply_target_warnings(t-silex-real-quadratic-form-powers)
+    add_test(NAME silex-real-quadratic-form-powers
+        COMMAND t-silex-real-quadratic-form-powers)
+    list(APPEND SILEX_TEST_NAMES silex-real-quadratic-form-powers)
+
     add_executable(t-silex-reduced-form-count
         test/t-reduced-form-count.cpp)
     target_link_libraries(t-silex-reduced-form-count
