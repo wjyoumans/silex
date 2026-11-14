@@ -180,6 +180,23 @@ Changed
   (-28.9%).  The other measured rows are unchanged.  ``Ir`` only; no
   wall-time claim.
 
+- After a refill that leaves the class order unchanged, the full-rank
+  ``grh`` unit extraction now reads the kernel units of only the relations
+  no batch has read, when every such relation lies in the lattice of the
+  relations already read; it stops if none changes the units and otherwise
+  runs the batch loop as before.  Other cases take the previous path.  This
+  departs from Hecke, which reruns the whole search (see
+  :doc:`../reference/algorithms_and_sources`).  On four rows of the ``grh``
+  class/unit corpora the returned unit generators differ from before and are
+  equally valid: the class group, labels and relation counts are equal and
+  the regulator enclosures overlap (regulator decimal equal to 30 digits)
+  (``x^10 - x - 1``, ``x^4 - x - 1``, ``x^5 - x - 1`` and ``random_d7_h4_s52``).  The
+  other 186 compared rows are identical with timing keys removed.  Warm
+  per-repeat callgrind ``Ir`` (``profile-release``, ``silex-class-unit-instance
+  --mode grh``): ``t1`` falls from 21.89M to 18.00M (-17.8%); ``x^4 - 3``,
+  ``x^4 - 7`` and ``simplest_cubic_a1`` are unchanged; the other eight rows
+  that take the route fall 2% to 12%.  ``Ir`` only; no wall-time claim.
+
 - The real quadratic form route of a ``grh`` class and unit request now
   computes the powers 1..15 of each sub-factor-base form on first use
   instead of all of them in route setup.  Each power comes from the same

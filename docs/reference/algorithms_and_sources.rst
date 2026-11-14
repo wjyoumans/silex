@@ -3926,6 +3926,21 @@ index check in that extraction.  The two further batches the old loop drew
 improved no unit.  The exit changes no certification check: whatever units
 the search returns are validated as before.
 
+After a refill that leaves the class order unchanged, at full rank on
+``grh``, Silex first reads the kernel units of only the relations no batch
+has read, instead of rerunning the search as Hecke does (``FindUnits.jl:129-260``,
+called at ``Clgp.jl:230-231`` after the refill at ``Clgp.jl:295-305``).
+This is a departure from Hecke.  It applies only when every unread relation
+lies in the lattice spanned by the relations already read, so that the unit
+lattice of all relations is the product of the lattice already searched and
+the lattice of the unread rows; the argument is in the comment on
+``unread_relation_unit_candidates`` in ``src/order_unit/compute.cpp``.  If
+no candidate changes the units the extraction ends, otherwise the batch loop
+runs as before, and in every other case the previous path is taken.  The
+rows already read were searched earlier, as in Hecke, which gives no
+completeness guarantee for them either.  Publication still rests on the
+``grh`` validation index check, which is unchanged.
+
 The linear solve behind this step uses a Dixon lifting loop adapted from
 FLINT 3.6.0 ``src/fmpq_mat/solve_dixon.c`` (``_fmpq_mat_solve_dixon``; bound,
 prime, schedule and exact check unchanged).  Silex keeps the prime and the
