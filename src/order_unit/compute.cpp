@@ -4965,12 +4965,14 @@ bool set_class_relation_units(bool& ready,
         }
         // reference `_unit_group_find_units` (FindUnits.jl:129 and 257-259)
         // resets `not_larger` above the bound while relations are unused and
-        // leaves its loop once `not_larger` reaches the bound.  Below full
-        // rank Silex leaves only when every relation is used.  At full rank
-        // it follows the reference: a batch ending at the bound with
-        // relations unused leaves the remaining batches to the next
-        // extraction, after the caller's validation of the full-rank units
-        // and its relation refill.
+        // leaves its loop once `not_larger` reaches the bound.  In this
+        // batch loop, below full rank, Silex leaves only when every
+        // relation is used.  At full rank it follows the reference: a batch
+        // ending at the bound with relations unused leaves the remaining
+        // batches to the next extraction, after the caller's validation of
+        // the full-rank units and its relation refill.  The loop in
+        // improve_full_rank_class_relation_units still waits until every
+        // relation is used, a remaining departure from the reference.
         if (not_larger >= not_larger_bound) {
             if (!unit_candidate_has_unused_relations(batch_state)) {
                 break;

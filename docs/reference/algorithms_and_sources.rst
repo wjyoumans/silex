@@ -3911,13 +3911,14 @@ are still unused (lines 257-258).  Otherwise Hecke leaves the loop once
 ``not_larger`` reaches the bound (line 129), so Hecke also stops on this
 count, not on the index alone.
 
-Below full rank, Silex leaves the loop only when every relation has been
-used.  This departs from Hecke.  At full rank, Silex follows Hecke: a batch
-that ends with ``not_larger`` at the bound leaves the loop even when
-relations are unused.  The caller then validates the full-rank units, which
-are ready as before, and refills relations.  A later extraction, if one
-runs (``improve_full_rank_class_relation_units``), draws from the unused
-relations.
+Silex follows Hecke's exit only in the batch loop of
+``set_class_relation_units``, and only at full rank: a batch that ends with
+``not_larger`` at the bound leaves that loop even when relations are unused.
+The caller then validates the full-rank units, which are ready as before,
+and refills relations.  A later extraction, if one runs, draws from the
+unused relations.  Two loops still leave only when every relation has been
+used, which departs from Hecke: the batch loop below full rank, and the
+full-rank improvement loop (``improve_full_rank_class_relation_units``).
 Before this rule, Silex kept drawing batches at full rank until every
 relation was used.  On ``x^4 - 3`` (``grh``), the first full-rank batch ends
 at the bound.  The candidate class order of 2 means no unit set passes the

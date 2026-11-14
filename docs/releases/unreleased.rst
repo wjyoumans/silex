@@ -165,8 +165,10 @@ Changed
   ``_unit_group_find_units`` (``FindUnits.jl:129``).  Silex previously drew
   further batches until every relation had been used.  The caller validates
   the full-rank units and refills relations as before, and a later
-  extraction, if one runs, draws from the unused relations.  Below full rank, the loop is unchanged: it still
-  runs until every relation is used, which departs from Hecke.
+  extraction, if one runs, draws from the unused relations.  This applies to the
+  batch loop of ``set_class_relation_units`` only.  That loop below full rank
+  and the full-rank improvement loop are unchanged: they still run until
+  every relation is used, which departs from Hecke.
   Certification checks are unchanged.
 
   Outputs are identical to baseline commit ``a40b581b`` on every row of the
