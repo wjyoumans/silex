@@ -540,6 +540,43 @@ bool compute_field_automorphism_order_bound(FieldAutomorphismOrderBound& out,
     return true;
 }
 
+// True when f(beta) != 0 in K is shown at a root of f modulo the prime p,
+// for a monic integral f with roots `roots` modulo p.  When p does not
+// divide the denominator of beta, x -> r for a root r of f modulo p is a
+// ring map Z_(p)[x]/(f) -> F_p, so f(beta) = 0 in K would give
+// f(beta(r)) = 0 in F_p for every such r.  False when p divides the
+// denominator (nothing is shown).  This only rejects candidates that the
+// exact check (FieldHom::set_generator_image) would reject; a candidate it
+// does not reject still takes the exact check.
+bool root_test_fails_at_residue_roots(const Element& beta,
+                                      const flint::FmpzPoly& f,
+                                      ulong p,
+                                      const std::vector<ulong>& roots) noexcept {
+    flint::FmpqPoly value;
+    if (!beta.get_fmpq_poly(flint::FmpqPolyRef(value))) {
+        return false;
+    }
+    const ulong den = fmpz_fdiv_ui(fmpq_poly_denref(value.raw()), p);
+    if (den == 0) {
+        return false;
+    }
+    flint::FmpzPoly numerator;
+    fmpq_poly_get_numerator(numerator.raw(), value.raw());
+    flint::NmodPoly f_mod_p(p);
+    flint::NmodPoly beta_mod_p(p);
+    fmpz_poly_get_nmod_poly(f_mod_p.raw(), f.raw());
+    fmpz_poly_get_nmod_poly(beta_mod_p.raw(), numerator.raw());
+    nmod_poly_scalar_mul_nmod(beta_mod_p.raw(), beta_mod_p.raw(),
+                              n_invmod(den, p));
+    for (const ulong r : roots) {
+        const ulong at_r = nmod_poly_evaluate_nmod(beta_mod_p.raw(), r);
+        if (nmod_poly_evaluate_nmod(f_mod_p.raw(), at_r) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 bool field_automorphism_order_bound_prefix(slong& bound,
@@ -697,8 +734,12 @@ bool prepare_field_automorphism_images(CyclotomicGaloisImages& out,
             }
             // set_generator_image keeps the map only when f(image) = 0
             // exactly; any other outcome leaves this root for a higher
-            // precision.
-            if (image.equal(generator) || !hom.set_generator_image(image)) {
+            // precision.  A nonzero f(image(r)) modulo p at a root r of f
+            // modulo p skips the exact evaluation for a candidate it would
+            // reject anyway.
+            if (image.equal(generator) ||
+                root_test_fails_at_residue_roots(image, f, p, roots) ||
+                !hom.set_generator_image(image)) {
                 continue;
             }
             OrderHom order_hom(next.order, next.order);

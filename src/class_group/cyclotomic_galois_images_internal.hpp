@@ -229,6 +229,13 @@ bool prepare_cyclotomic_galois_images(CyclotomicGaloisImages& out,
 //   degree and b the bit size of the largest coefficient of f, instead of
 //   the reference's a priori exponent (_lifting_expo, Hensel.jl:674-721);
 //   a root not reconstructed within the budget is not used.
+// - Before the exact check, a candidate beta is evaluated modulo the
+//   lifting prime p at each root r of f modulo p (x -> r is a ring map
+//   Z_(p)[x]/(f) -> F_p when p does not divide the denominator of beta);
+//   a nonzero f(beta(r)) shows f(beta) != 0 in K, and the candidate is
+//   dropped without the exact evaluation.  This is a cost shortcut only:
+//   it drops no candidate the exact check would keep, and every kept map
+//   still passes the exact check.
 // `exponents` is left empty and `conductor` 0.  Leaves `available` false for
 // a field of degree below 2, a defining polynomial that is not monic and
 // integral, or a field with no automorphism found.  Fails only when an exact
