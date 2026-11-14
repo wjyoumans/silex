@@ -4353,6 +4353,329 @@ bool add_full_rank_unit_galois_image(
 
 }  // namespace
 
+namespace {
+
+// The relation-kernel unit candidates of the extra relations no candidate
+// batch has read yet (outside state.relations_used), when every one of them
+// lies in the row lattice of the basis relations.  The basis relations B
+// (relation_basis_extra_indices) are square and nonsingular; when an unread
+// extra relation n has an integral solution c of c * B = n, the vector
+// (c, -e_n) is an integral relation-kernel vector, so the kernel of the
+// rows B plus the unread rows N has the Z-basis [B^-T N | -I] and its
+// coordinates on N take every integral value.  Every kernel vector v of all
+// relations then splits as v = v_N + (v - v_N) with v_N in that kernel
+// (with the N-coordinates of v) and v - v_N a kernel vector of B and the
+// rows already read.  The units of the whole relation kernel are therefore
+// the product of the units of the read rows' kernel and the units of this
+// candidate set, which is the reduced (LLL, as unit_candidate_witnesses
+// reduces its kernel) basis of [B^-T N | -I]; each candidate is built as
+// ClassGroupRelationAccess::push_relation_witnesses builds one.  Sets
+// `complete` and adds N to the read relations only then; any other case
+// (no unread relation, an unread relation outside the basis lattice, a
+// selection state the next unit_candidate_witnesses call would reset, any
+// failure) leaves `complete` false, `out` empty and `state` as it was.
+bool unread_relation_unit_candidates(
+        std::vector<FactoredElement>& out,
+        bool& complete,
+        RelationUnitCandidateBatchState& state,
+        const ClassGroupContext& class_group) noexcept {
+    out.clear();
+    complete = false;
+    const Order* order = class_group.parent();
+    const NumberField* field = order == nullptr ? nullptr : order->parent();
+    const slong generators = class_group.generator_count();
+    const slong relation_count = class_group.relation_count();
+    if (field == nullptr || generators <= 0 ||
+        class_group.relation_rank() < generators) {
+        return true;
+    }
+    std::vector<slong> basis_indices;
+    std::vector<slong> extra_indices;
+    if (!relation_basis_extra_indices(basis_indices, extra_indices,
+                                      class_group) ||
+        static_cast<slong>(basis_indices.size()) != generators ||
+        extra_indices.empty()) {
+        return true;
+    }
+    // unit_candidate_sync_relation_state clears the read rows in this
+    // case; the full batch loop then reads every row again.
+    const slong extra_count = static_cast<slong>(extra_indices.size());
+    if (state.extra_relation_count > extra_count ||
+        static_cast<slong>(state.relations_used.size()) > extra_count) {
+        return true;
+    }
+    std::vector<slong> unread;
+    for (slong index : extra_indices) {
+        if (std::find(state.relations_used.begin(),
+                      state.relations_used.end(),
+                      index) == state.relations_used.end()) {
+            unread.push_back(index);
+        }
+    }
+    if (unread.empty()) {
+        return true;
+    }
+    std::optional<flint::FmpzMat> rows = class_group.relations();
+    if (!rows.has_value() ||
+        flint::fmpz_mat_nrows(flint::FmpzMatConstRef(*rows)) !=
+                relation_count ||
+        flint::fmpz_mat_ncols(flint::FmpzMatConstRef(*rows)) != generators) {
+        return true;
+    }
+    const slong unread_count = static_cast<slong>(unread.size());
+    // basis^T and the unread rows transposed, as unit_candidate_witnesses
+    // passes them to solve_unit_candidate_system (the same Dixon cache).
+    flint::FmpzMat basis_transpose(generators, generators);
+    flint::FmpzMat unread_transpose(generators, unread_count);
+    for (slong i = 0; i < generators; ++i) {
+        for (slong j = 0; j < generators; ++j) {
+            flint::fmpz_set(
+                    flint::fmpz_mat_entry(basis_transpose, j, i),
+                    flint::fmpz_mat_entry(flint::FmpzMatConstRef(*rows),
+                                          basis_indices[i], j));
+        }
+    }
+    for (slong i = 0; i < unread_count; ++i) {
+        for (slong j = 0; j < generators; ++j) {
+            flint::fmpz_set(
+                    flint::fmpz_mat_entry(unread_transpose, j, i),
+                    flint::fmpz_mat_entry(flint::FmpzMatConstRef(*rows),
+                                          unread[i], j));
+        }
+    }
+    flint::Fmpz denominator;
+    flint::FmpzMat solution_transpose(generators, unread_count);
+    if (!solve_unit_candidate_system(
+                solution_transpose, denominator, state,
+                flint::FmpzMatConstRef(basis_transpose),
+                flint::FmpzMatConstRef(unread_transpose),
+                class_group.diagnostics()) ||
+        flint::fmpz_is_zero(flint::FmpzConstRef(denominator))) {
+        return true;
+    }
+    for (slong i = 0; i < generators; ++i) {
+        for (slong j = 0; j < unread_count; ++j) {
+            if (!flint::fmpz_divisible(
+                        flint::fmpz_mat_entry(
+                                flint::FmpzMatConstRef(solution_transpose),
+                                i, j),
+                        flint::FmpzConstRef(denominator))) {
+                return true;
+            }
+        }
+    }
+    flint::FmpzMat kernel_rows(unread_count, generators + unread_count);
+    flint::fmpz_mat_zero(flint::FmpzMatRef(kernel_rows));
+    for (slong i = 0; i < unread_count; ++i) {
+        for (slong j = 0; j < generators; ++j) {
+            flint::fmpz_divexact(
+                    flint::fmpz_mat_entry(kernel_rows, i, j),
+                    flint::fmpz_mat_entry(
+                            flint::FmpzMatConstRef(solution_transpose), j,
+                            i),
+                    flint::FmpzConstRef(denominator));
+        }
+        flint::fmpz_set_si(
+                flint::fmpz_mat_entry(kernel_rows, i, generators + i), -1);
+    }
+    if (unread_count > 1) {
+        reduce_unit_candidate_kernel(kernel_rows, class_group.diagnostics());
+    }
+
+    std::vector<FactoredElement> candidates;
+    candidates.reserve(static_cast<std::size_t>(unread_count));
+    flint::FmpzMat coefficients(1, relation_count);
+    Element generator(*field);
+    if (!generator.is_defined()) {
+        return true;
+    }
+    for (slong i = 0; i < unread_count; ++i) {
+        flint::fmpz_mat_zero(flint::FmpzMatRef(coefficients));
+        for (slong j = 0; j < generators; ++j) {
+            flint::fmpz_set(
+                    flint::fmpz_mat_entry(coefficients, 0, basis_indices[j]),
+                    flint::fmpz_mat_entry(
+                            flint::FmpzMatConstRef(kernel_rows), i, j));
+        }
+        for (slong j = 0; j < unread_count; ++j) {
+            flint::fmpz_set(
+                    flint::fmpz_mat_entry(coefficients, 0, unread[j]),
+                    flint::fmpz_mat_entry(
+                            flint::FmpzMatConstRef(kernel_rows), i,
+                            generators + j));
+        }
+        FactoredElement candidate(*field);
+        if (!candidate.is_defined() || !candidate.one()) {
+            return true;
+        }
+        for (slong r = 0; r < relation_count; ++r) {
+            flint::FmpzConstRef exponent = flint::fmpz_mat_entry(
+                    flint::FmpzMatConstRef(coefficients), 0, r);
+            if (flint::fmpz_is_zero(exponent)) {
+                continue;
+            }
+            if (!class_group.relation_generator(generator, r) ||
+                !multiply_element_power_fmpz(candidate, generator,
+                                             exponent)) {
+                return true;
+            }
+        }
+        candidate.normalize();
+        candidates.push_back(std::move(candidate));
+    }
+
+    // The state unit_candidate_sync_relation_state leaves, with the unread
+    // rows read.
+    state.relations_used.erase(
+            std::remove_if(state.relations_used.begin(),
+                           state.relations_used.end(),
+                           [&extra_indices](slong index) noexcept {
+                               return !std::binary_search(
+                                       extra_indices.begin(),
+                                       extra_indices.end(), index);
+                           }),
+            state.relations_used.end());
+    state.extra_relation_count = extra_count;
+    for (slong index : unread) {
+        state.relations_used.push_back(index);
+    }
+    out.swap(candidates);
+    complete = true;
+    return true;
+}
+
+// One candidate batch of improve_full_rank_class_relation_units on the
+// full-rank `out`: reduces and sorts `candidates`, then tests and adds each
+// in turn, counting the ones that leave the units unchanged in
+// `not_larger`, and LLL-reduces the stored units.  Sets `improved` when a
+// candidate (or its Galois image) changed the units and `finished` when the
+// validation stop fired.
+bool improve_full_rank_units_with_batch(
+        bool& finished,
+        bool& improved,
+        slong& not_larger,
+        std::vector<FactoredElement>& candidates,
+        OrderUnitGroup& out,
+        const Order& order,
+        const ClassGroupContext& class_group,
+        EmbeddingContext& embeddings,
+        AnalyticClassRegulatorCache& analytic_cache,
+        RelationUnitExtractionState& extraction_state,
+        slong precision,
+        DependentUnitIndexFallback* grh_fallback,
+        ulong validation_bf_max_cutoff,
+        bool accept_grh_generation) noexcept {
+    finished = false;
+    bool candidates_reduced = false;
+    {
+        SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                            "unit_group.compute_with_relation_class_group.unit_extraction.reduce_relation_units_modulo_batch");
+        candidates_reduced = reduce_relation_units_modulo(
+                candidates, out, embeddings,
+                extraction_state.torsion_precision, &extraction_state);
+    }
+    if (!candidates_reduced) {
+        return false;
+    }
+    if (!sort_unit_candidates_by_log_height(
+                candidates, embeddings,
+                &extraction_state.factored_log_memo)) {
+        return false;
+    }
+    if (candidates.empty()) {
+        ++not_larger;
+    }
+
+    for (FactoredElement& candidate : candidates) {
+        // reference `_unit_group_find_units` only verifies these kernel
+        // elements are units under `@hassert`; production follows the
+        // relation-kernel construction and goes straight to reduction and
+        // torsion testing.
+        bool candidate_reduced = false;
+        {
+            SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                                "unit_group.compute_with_relation_class_group.unit_extraction.reduce_relation_units_modulo_single");
+            candidate_reduced = reduce_relation_units_modulo(
+                    candidate, out, embeddings,
+                    extraction_state.torsion_precision,
+                    &extraction_state);
+        }
+        if (!candidate_reduced) {
+            return false;
+        }
+
+        RelationTorsionStatus torsion_status =
+                RelationTorsionStatus::inconclusive;
+        if (!unit_candidate_torsion_status(
+                    torsion_status, extraction_state, candidate,
+                    embeddings)) {
+            return false;
+        }
+        if (torsion_status != RelationTorsionStatus::non_torsion) {
+            ++not_larger;
+            continue;
+        }
+
+        bool changed = false;
+        if (!add_dependent_unit(changed, out, candidate,
+                                embeddings, extraction_state, precision,
+                                grh_fallback)) {
+            return false;
+        }
+        if (changed) {
+            improved = true;
+            not_larger = 0;
+            bool stop = false;
+            {
+                SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                                    "unit_group.compute_with_relation_class_group.unit_extraction.validation_stop_after_improvement");
+                validation_stop_after_improvement(
+                        stop, extraction_state, out, class_group,
+                        analytic_cache, order, precision,
+                        validation_bf_max_cutoff,
+                        accept_grh_generation);
+            }
+            if (stop) {
+                finished = true;
+                break;
+            }
+            FactoredElement image;
+            if (accepted_unit_galois_image(image, extraction_state,
+                                           order, embeddings,
+                                           candidate)) {
+                if (!add_full_rank_unit_galois_image(
+                            stop, out, image, order, class_group,
+                            embeddings, analytic_cache,
+                            extraction_state, precision, grh_fallback,
+                            validation_bf_max_cutoff,
+                            accept_grh_generation)) {
+                    return false;
+                }
+                if (stop) {
+                    finished = true;
+                    break;
+                }
+            }
+        } else {
+            ++not_larger;
+        }
+    }
+
+    bool stored_units_reduced = false;
+    if (!reduce_stored_relation_units(
+                stored_units_reduced, out, embeddings,
+                extraction_state.torsion_precision,
+                &extraction_state.factored_log_memo)) {
+        return false;
+    }
+    if (stored_units_reduced) {
+        extraction_state.clear_dependent_unit_cache();
+    }
+    return true;
+}
+
+}  // namespace
+
 bool improve_full_rank_class_relation_units(
         bool& improved,
         OrderUnitGroup& out,
@@ -4365,7 +4688,8 @@ bool improve_full_rank_class_relation_units(
         slong rank,
         slong outer_add,
         ulong validation_bf_max_cutoff,
-        bool accept_grh_generation) noexcept {
+        bool accept_grh_generation,
+        bool unread_relations_first) noexcept {
     improved = false;
     if (!out.is_set() || !same_order_parent(out.parent(), &order) ||
         out.free_rank() != rank || rank <= 0 || outer_add < 0 ||
@@ -4389,6 +4713,50 @@ bool improve_full_rank_class_relation_units(
 
     RelationUnitCandidateBatchState& batch_state =
             extraction_state.unit_candidate_batch;
+
+    // A Silex departure from the reference, which reruns its whole
+    // candidate search here (FindUnits.jl:129-260, called again by
+    // Clgp.jl:230-231 after a refill that leaves the class number
+    // unchanged, Clgp.jl:295-305): the candidates of the unread relations
+    // come first (unread_relation_unit_candidates).  Their kernel units
+    // together with those of the relations read before generate the units
+    // of the whole relation kernel, so when none of them changes the units,
+    // the batches below could only find again a unit of the read rows'
+    // kernel, which the earlier extractions searched; the extraction ends
+    // there.  When one changes the units, the batch loop below runs as
+    // before.
+    if (unread_relations_first) {
+        std::vector<FactoredElement> candidates;
+        bool complete = false;
+        if (!unread_relation_unit_candidates(candidates, complete,
+                                             batch_state, class_group)) {
+            return false;
+        }
+        if (complete) {
+            SILEX_PROFILE_EVENT(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                                "unit_group.compute_with_relation_class_group.unit_extraction.unread_relations_batch");
+            bool finished = false;
+            bool batch_improved = false;
+            slong batch_not_larger = 0;
+            if (!improve_full_rank_units_with_batch(
+                        finished, batch_improved, batch_not_larger,
+                        candidates, out, order, class_group, embeddings,
+                        analytic_cache, extraction_state, precision,
+                        grh_fallback, validation_bf_max_cutoff,
+                        accept_grh_generation)) {
+                return false;
+            }
+            if (batch_improved) {
+                SILEX_PROFILE_EVENT(class_group.diagnostics(), DiagnosticsModule::unit_group,
+                                    "unit_group.compute_with_relation_class_group.unit_extraction.unread_relations_batch_improved");
+                improved = true;
+            }
+            if (finished || !batch_improved) {
+                return true;
+            }
+        }
+    }
+
     slong add = outer_add + 2;
     slong new_add = 0;
     slong not_larger = 0;
@@ -4409,111 +4777,13 @@ bool improve_full_rank_class_relation_units(
         if (not_larger_bound <= 0) {
             return true;
         }
-        bool candidates_reduced = false;
-        {
-            SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
-                                "unit_group.compute_with_relation_class_group.unit_extraction.reduce_relation_units_modulo_batch");
-            candidates_reduced = reduce_relation_units_modulo(
-                    candidates, out, embeddings,
-                    extraction_state.torsion_precision, &extraction_state);
-        }
-        if (!candidates_reduced) {
-            return false;
-        }
-        if (!sort_unit_candidates_by_log_height(
-                    candidates, embeddings,
-                    &extraction_state.factored_log_memo)) {
-            return false;
-        }
-        if (candidates.empty()) {
-            ++not_larger;
-        }
-
         bool finished = false;
-        for (FactoredElement& candidate : candidates) {
-            // reference `_unit_group_find_units` only verifies these kernel
-            // elements are units under `@hassert`; production follows the
-            // relation-kernel construction and goes straight to reduction and
-            // torsion testing.
-            bool candidate_reduced = false;
-            {
-                SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
-                                    "unit_group.compute_with_relation_class_group.unit_extraction.reduce_relation_units_modulo_single");
-                candidate_reduced = reduce_relation_units_modulo(
-                        candidate, out, embeddings,
-                        extraction_state.torsion_precision,
-                        &extraction_state);
-            }
-            if (!candidate_reduced) {
-                return false;
-            }
-
-            RelationTorsionStatus torsion_status =
-                    RelationTorsionStatus::inconclusive;
-            if (!unit_candidate_torsion_status(
-                        torsion_status, extraction_state, candidate,
-                        embeddings)) {
-                return false;
-            }
-            if (torsion_status != RelationTorsionStatus::non_torsion) {
-                ++not_larger;
-                continue;
-            }
-
-            bool changed = false;
-            if (!add_dependent_unit(changed, out, candidate,
-                                    embeddings, extraction_state, precision,
-                                    grh_fallback)) {
-                return false;
-            }
-            if (changed) {
-                improved = true;
-                not_larger = 0;
-                bool stop = false;
-                {
-                    SILEX_PROFILE_SCOPE(class_group.diagnostics(), DiagnosticsModule::unit_group,
-                                        "unit_group.compute_with_relation_class_group.unit_extraction.validation_stop_after_improvement");
-                    validation_stop_after_improvement(
-                            stop, extraction_state, out, class_group,
-                            analytic_cache, order, precision,
-                            validation_bf_max_cutoff,
-                            accept_grh_generation);
-                }
-                if (stop) {
-                    finished = true;
-                    break;
-                }
-                FactoredElement image;
-                if (accepted_unit_galois_image(image, extraction_state,
-                                               order, embeddings,
-                                               candidate)) {
-                    if (!add_full_rank_unit_galois_image(
-                                stop, out, image, order, class_group,
-                                embeddings, analytic_cache,
-                                extraction_state, precision, grh_fallback,
-                                validation_bf_max_cutoff,
-                                accept_grh_generation)) {
-                        return false;
-                    }
-                    if (stop) {
-                        finished = true;
-                        break;
-                    }
-                }
-            } else {
-                ++not_larger;
-            }
-        }
-
-        bool stored_units_reduced = false;
-        if (!reduce_stored_relation_units(
-                    stored_units_reduced, out, embeddings,
-                    extraction_state.torsion_precision,
-                    &extraction_state.factored_log_memo)) {
+        if (!improve_full_rank_units_with_batch(
+                    finished, improved, not_larger, candidates, out, order,
+                    class_group, embeddings, analytic_cache,
+                    extraction_state, precision, grh_fallback,
+                    validation_bf_max_cutoff, accept_grh_generation)) {
             return false;
-        }
-        if (stored_units_reduced) {
-            extraction_state.clear_dependent_unit_cache();
         }
         if (finished) {
             return true;
@@ -4544,7 +4814,8 @@ bool set_class_relation_units(bool& ready,
                                     slong rank,
                                     slong outer_add,
                                     ulong validation_bf_max_cutoff,
-                                    bool accept_grh_generation) noexcept {
+                                    bool accept_grh_generation,
+                                    bool unread_relations_first) noexcept {
     ready = false;
     improved = 0;
     const NumberField* field = order.parent();
@@ -4570,7 +4841,7 @@ bool set_class_relation_units(bool& ready,
                     changed, out, order, class_group, embeddings,
                     analytic_cache, extraction_state, precision, rank,
                     outer_add, validation_bf_max_cutoff,
-                    accept_grh_generation)) {
+                    accept_grh_generation, unread_relations_first)) {
             return false;
         }
         (void)changed;
@@ -5696,6 +5967,9 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                     SILEX_PROFILE_EVENT(active_diagnostics,
                                         DiagnosticsModule::unit_group,
                                         "unit_group.class_relation_units");
+                    // After a refill that left the class order unchanged
+                    // a full-rank extraction reads the new relations first
+                    // (improve_full_rank_class_relation_units).
                     if (!set_class_relation_units(
                                 candidate_units_ready, unit_improved,
                                 candidate_units, order,
@@ -5703,7 +5977,10 @@ bool OrderUnitGroup::compute_with_relation_class_group_(
                                 analytic_cache, relation_unit_state,
                                 precision, rank, unit_add,
                                 refresh_options.validation_bf_max_cutoff,
-                                refresh_options.accept_grh_generation)) {
+                                refresh_options.accept_grh_generation,
+                                options.requested_certification ==
+                                                CertificationMode::grh &&
+                                        previous_refill_class_unchanged)) {
                         return false;
                     }
                 }

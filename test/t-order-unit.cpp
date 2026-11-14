@@ -9967,6 +9967,114 @@ int test_grh_full_rank_not_larger_exit() {
     return 0;
 }
 
+struct UnreadRelationsEventCounter {
+    slong batches = 0;
+    slong improved = 0;
+};
+
+void unread_relations_event_callback(void* user,
+                                     silex::DiagnosticsModule,
+                                     silex::ProfileEvent event,
+                                     const char*,
+                                     const char* label) noexcept {
+    UnreadRelationsEventCounter* counter =
+            static_cast<UnreadRelationsEventCounter*>(user);
+    if (event != silex::ProfileEvent::event || label == nullptr) {
+        return;
+    }
+    if (std::strcmp(label,
+                    "unit_group.compute_with_relation_class_group."
+                    "unit_extraction.unread_relations_batch") == 0) {
+        ++counter->batches;
+    } else if (std::strcmp(label,
+                           "unit_group.compute_with_relation_class_group."
+                           "unit_extraction.unread_relations_batch_"
+                           "improved") == 0) {
+        ++counter->improved;
+    }
+}
+
+// After a grh refill that leaves the class order unchanged, a full-rank unit
+// extraction reads the kernel units of the relations no candidate batch has
+// read yet first, when they lie in the basis relations' lattice, and ends
+// there unless one of them changes the units.  On the simplest quartic t = 1
+// (x^4 - x^3 - 6x^2 + x + 1) the units are full rank after the second round
+// while the candidate class order is 2; the next two refills leave it at 2,
+// each of those extractions reads only the two new relations and keeps the
+// units, and the third refill brings the order to 1.  The result is h = 1
+// with the gp 2.17.4 bnfinit regulator 3.4619887322750688291...  On
+// x^4 - x - 1 the new relations of the one such extraction improve the
+// units, so the batch loop runs after them; gp 2.17.4 gives h = 1 and
+// regulator 0.37819933245956905563...
+int test_grh_unread_relation_units_first() {
+    auto run = [](const std::vector<slong>& coefficients,
+                  slong expected_rank, slong expected_batches,
+                  slong expected_improved, const char* expected_regulator) {
+        sflint::FmpzPoly polynomial;
+        for (std::size_t i = 0; i < coefficients.size(); ++i) {
+            fmpz_poly_set_coeff_si(polynomial.raw(), static_cast<slong>(i),
+                                   coefficients[i]);
+        }
+        const silex::NumberField field = silex::test::field_by_polynomial(
+                sflint::FmpzPolyConstRef(polynomial));
+        silex::Order order(field);
+        assert(order.maximal_order(silex::test::equation_order(field)));
+        assert(order.is_maximal());
+        sflint::Fmpz bound;
+        assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                    order));
+        silex::ClassGroupComputeOptions options;
+        options.max_candidates = 5000;
+        options.max_relations = 500;
+        options.zeta_bf_max_cutoff = 20000;
+        options.requested_certification = silex::CertificationMode::grh;
+
+        silex::DiagnosticsContext diagnostics;
+        silex::diagnostics_context_init(diagnostics);
+        UnreadRelationsEventCounter counter;
+        silex::diagnostics_set_profiling(
+                diagnostics, true,
+                silex::diagnostics_module_bit(
+                        silex::DiagnosticsModule::unit_group),
+                unread_relations_event_callback, &counter);
+        silex::ClassGroupContext class_group;
+        silex::OrderUnitGroup units;
+        class_group.set_diagnostics(&diagnostics);
+        units.set_diagnostics(&diagnostics);
+        options.diagnostics = &diagnostics;
+        assert(units.compute_with_class_group(class_group, order,
+                                              sflint::FmpzConstRef(bound),
+                                              options, 128));
+        class_group.set_diagnostics(nullptr);
+        units.set_diagnostics(nullptr);
+        assert(class_group.certification_status() ==
+               silex::CertificationMode::grh);
+        assert(units.certification_status() == silex::CertificationMode::grh);
+        sflint::Fmpz h;
+        assert(class_group.order(sflint::FmpzRef(h)));
+        assert(sflint::fmpz_equal_si(h, 1));
+        assert(units.free_rank() == expected_rank);
+        sflint::Arb regulator;
+        assert(units.regulator(sflint::ArbRef(regulator)));
+        sflint::Arb expected;
+        assert(arb_set_str(expected.raw(), expected_regulator, 128) == 0);
+        assert(arb_overlaps(regulator.raw(), expected.raw()) != 0);
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+        assert(counter.batches == expected_batches);
+        assert(counter.improved == expected_improved);
+#else
+        (void)expected_batches;
+        (void)expected_improved;
+        assert(counter.batches == 0);
+        assert(counter.improved == 0);
+#endif
+    };
+
+    run({1, 1, -6, -1, 1}, 3, 2, 0, "3.4619887322750688291 +/- 1e-15");
+    run({-1, -1, 0, 0, 1}, 2, 1, 1, "0.37819933245956905563 +/- 1e-15");
+    return 0;
+}
+
 // The exact imaginary-quadratic index route may report index one under a
 // proven request only after it has published the pair proven.  With torsion
 // that Silex did not compute (Z[i] with an under-claimed w = 2), the route
@@ -20082,6 +20190,7 @@ int main() {
     test_grh_cyclotomic_seed_units();
     test_grh_real_cyclotomic_seed_units();
     test_grh_full_rank_not_larger_exit();
+    test_grh_unread_relation_units_first();
     test_unit_proofs_require_computed_torsion();
     test_unit_proofs_require_computed_torsion_positive_rank();
     test_cached_torsion_is_valid();

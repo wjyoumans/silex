@@ -1413,6 +1413,11 @@ struct ValidationUnitRefreshOptions {
     RelationSaturationMemo* relation_saturation_memo = nullptr;
 };
 
+// The relation-kernel unit extraction of the class/unit loop.  With
+// `unread_relations_first` a full-rank `out` is first improved with the
+// kernel units of the relations no candidate batch has read yet
+// (improve_full_rank_class_relation_units, compute.cpp); the grh loop sets
+// it after a refill that left the class order unchanged.
 bool set_class_relation_units(bool& ready,
                                     slong& improved,
                                     OrderUnitGroup& out,
@@ -1425,7 +1430,9 @@ bool set_class_relation_units(bool& ready,
                                     slong rank,
                                     slong outer_add,
                                     ulong validation_bf_max_cutoff,
-                                    bool accept_grh_generation) noexcept;
+                                    bool accept_grh_generation,
+                                    bool unread_relations_first =
+                                            false) noexcept;
 // Floating-point unit-rank precheck of a grh unit extraction (reference
 // buch2.c 2.17.3:2959-3005, compute_multiple_of_R, whose rank defect
 // makes Buchall_param ask for more relations before it reads any unit,
