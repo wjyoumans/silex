@@ -4373,7 +4373,9 @@ namespace {
 // `complete` and adds N to the read relations only then; any other case
 // (no unread relation, an unread relation outside the basis lattice, a
 // selection state the next unit_candidate_witnesses call would reset, any
-// failure) leaves `complete` false, `out` empty and `state` as it was.
+// failure) leaves `complete` false and `out` empty, and the read-row state
+// unchanged; the Dixon solve cache in `state` may be refreshed (it is checked
+// against the basis before reuse).
 bool unread_relation_unit_candidates(
         std::vector<FactoredElement>& out,
         bool& complete,
@@ -4722,7 +4724,11 @@ bool improve_full_rank_class_relation_units(
     // together with those of the relations read before generate the units
     // of the whole relation kernel, so when none of them changes the units,
     // the batches below could only find again a unit of the read rows'
-    // kernel, which the earlier extractions searched; the extraction ends
+    // kernel, which the earlier extractions searched (not exhausted: a
+    // later batch mixing read rows never sampled together before, or
+    // sampled against another basis, may find a unit outside the current
+    // generators; the early exit can skip it and rests on the grh index
+    // check, at worst costing an extra refill round); the extraction ends
     // there.  When one changes the units, the batch loop below runs as
     // before.
     if (unread_relations_first) {

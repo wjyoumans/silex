@@ -3929,7 +3929,8 @@ the search returns are validated as before.
 After a refill that leaves the class order unchanged, at full rank on
 ``grh``, Silex first reads the kernel units of only the relations no batch
 has read, instead of rerunning the search as Hecke does (``FindUnits.jl:129-260``,
-called at ``Clgp.jl:230-231`` after the refill at ``Clgp.jl:295-305``).
+called at ``Clgp.jl:230-231`` after the refill at ``Clgp.jl:295-305``,
+all in commit 44b5409).
 This is a departure from Hecke.  It applies only when every unread relation
 lies in the lattice spanned by the relations already read, so that the unit
 lattice of all relations is the product of the lattice already searched and

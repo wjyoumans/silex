@@ -191,7 +191,8 @@ Changed
   equally valid: the class group, labels and relation counts are equal and
   the regulator enclosures overlap (regulator decimal equal to 30 digits)
   (``x^10 - x - 1``, ``x^4 - x - 1``, ``x^5 - x - 1`` and ``random_d7_h4_s52``).  The
-  other 186 compared rows are identical with timing keys removed.  Warm
+  other 185 compared rows are identical with timing keys removed, and one
+  row (``cyclotomic_real_163_deg81``) times out on both builds.  Warm
   per-repeat callgrind ``Ir`` (``profile-release``, ``silex-class-unit-instance
   --mode grh``): ``t1`` falls from 21.89M to 18.00M (-17.8%); ``x^4 - 3``,
   ``x^4 - 7`` and ``simplest_cubic_a1`` are unchanged; the other eight rows
