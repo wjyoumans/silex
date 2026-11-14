@@ -9,6 +9,7 @@
 #include "test_support.hpp"
 
 #include <cassert>
+#include <initializer_list>
 #include <utility>
 
 namespace {
@@ -88,6 +89,118 @@ silex::OrderHom local_order_hom() {
     silex::OrderHom hom(order, order);
     assert(hom.set_field_homomorphism(identity));
     return hom;
+}
+
+silex::NumberField field_from(std::initializer_list<slong> coefficients) noexcept {
+    sflint::FmpqPoly polynomial;
+    slong i = 0;
+    for (const slong c : coefficients) {
+        sflint::fmpq_poly_set_coeff_si(polynomial, i++, c);
+    }
+    return silex::test::field_by_polynomial(
+        sflint::FmpqPolyConstRef(polynomial));
+}
+
+// Row i of the image matrix of `hom` is the target coordinates of the image
+// of source basis element i, each found here by FieldHom::apply and
+// Order::coordinates; `expected` (row-major, n_s x n_t) is the same matrix
+// worked out by hand.
+void check_order_image_matrix(const silex::Order& source,
+                              const silex::Order& target,
+                              const silex::FieldHom& field_hom,
+                              std::initializer_list<slong> expected) noexcept {
+    silex::OrderHom hom(source, target);
+    assert(hom.set_field_homomorphism(field_hom));
+    const slong rows = source.degree();
+    const slong cols = target.degree();
+    sflint::FmpzMat matrix(rows, cols);
+    assert(hom.image_matrix(sflint::FmpzMatRef(matrix)));
+
+    sflint::FmpqMat basis(rows, rows);
+    sflint::FmpqMat basis_row(1, rows);
+    sflint::FmpqMat coords(1, cols);
+    sflint::FmpqPoly polynomial;
+    silex::Element x(*source.parent());
+    silex::Element y(*target.parent());
+    assert(source.get_basis(sflint::FmpqMatRef(basis)));
+    for (slong i = 0; i < rows; ++i) {
+        fmpq_poly_zero(polynomial.raw());
+        for (slong j = 0; j < rows; ++j) {
+            fmpq_poly_set_coeff_fmpq(polynomial.raw(), j,
+                                     fmpq_mat_entry(basis.raw(), i, j));
+        }
+        assert(x.set_fmpq_poly(sflint::FmpqPolyConstRef(polynomial)));
+        assert(field_hom.apply(y, x));
+        assert(target.coordinates(sflint::FmpqMatRef(coords), y));
+        for (slong j = 0; j < cols; ++j) {
+            assert(fmpz_is_one(fmpq_mat_entry_den(coords.raw(), 0, j)));
+            assert(fmpz_equal(fmpq_mat_entry_num(coords.raw(), 0, j),
+                              fmpz_mat_entry(matrix.raw(), i, j)));
+        }
+    }
+    slong at = 0;
+    for (const slong value : expected) {
+        assert(fmpz_mat_entry_is_si(matrix, at / cols, at % cols, value));
+        ++at;
+    }
+    assert(at == rows * cols);
+}
+
+// OrderHom image matrices of maps whose source basis has denominators, of
+// degree four, and between fields of different degrees.
+void test_order_image_matrices() {
+    // Q(sqrt 5), order basis (1, (1 + x) / 2), x -> -x: (1 - x) / 2 is
+    // 1 - (1 + x) / 2.
+    silex::NumberField q5 = quadratic_field(5);
+    silex::Order golden(q5);
+    sflint::FmpqMat golden_basis(2, 2);
+    set_matrix_entry_si(golden_basis, 0, 0, 1);
+    fmpq_set_si(fmpq_mat_entry(golden_basis.raw(), 1, 0), 1, 2);
+    fmpq_set_si(fmpq_mat_entry(golden_basis.raw(), 1, 1), 1, 2);
+    assert(golden.set_basis(sflint::FmpqMatConstRef(golden_basis)));
+    silex::FieldHom conjugation(q5, q5);
+    silex::Element minus_x(q5);
+    set_linear(minus_x, 0, -1);
+    assert(conjugation.set_generator_image(minus_x));
+    check_order_image_matrix(golden, golden, conjugation, {1, 0, 1, -1});
+
+    // Q(zeta_8) = Q[x]/(x^4 + 1), x -> x^3: 1, x^3, x^6 = -x^2, x^9 = x.
+    silex::NumberField zeta8 = field_from({1, 0, 0, 0, 1});
+    silex::Order zeta8_order = silex::test::equation_order(zeta8);
+    silex::FieldHom cube(zeta8, zeta8);
+    silex::Element x_cubed(zeta8);
+    sflint::FmpqPoly cubed;
+    sflint::fmpq_poly_set_coeff_si(cubed, 3, 1);
+    assert(x_cubed.set_fmpq_poly(sflint::FmpqPolyConstRef(cubed)));
+    assert(cube.set_generator_image(x_cubed));
+    check_order_image_matrix(zeta8_order, zeta8_order, cube,
+                             {1, 0, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0});
+    // On Z[2x], x -> x^3 sends 2x to 2x^3, a quarter of the basis element
+    // 8x^3: not integral, so the map is refused.
+    silex::Order scaled(zeta8);
+    sflint::FmpqMat scaled_basis(4, 4);
+    set_matrix_entry_si(scaled_basis, 0, 0, 1);
+    set_matrix_entry_si(scaled_basis, 1, 1, 2);
+    set_matrix_entry_si(scaled_basis, 2, 2, 4);
+    set_matrix_entry_si(scaled_basis, 3, 3, 8);
+    assert(scaled.set_basis(sflint::FmpqMatConstRef(scaled_basis)));
+    silex::OrderHom refused(scaled, scaled);
+    assert(!refused.set_field_homomorphism(cube));
+    assert(!refused.has_field_homomorphism());
+
+    // Q(sqrt 2) -> Q(2^(1/4)), x -> y^2: 1 and y^2.
+    silex::NumberField quartic = field_from({-2, 0, 0, 0, 1});
+    silex::Order quartic_order = silex::test::equation_order(quartic);
+    silex::NumberField q2 = quadratic_field(2);
+    silex::Order q2_order = silex::test::equation_order(q2);
+    silex::FieldHom embed(q2, quartic);
+    silex::Element y_squared(quartic);
+    sflint::FmpqPoly squared;
+    sflint::fmpq_poly_set_coeff_si(squared, 2, 1);
+    assert(y_squared.set_fmpq_poly(sflint::FmpqPolyConstRef(squared)));
+    assert(embed.set_generator_image(y_squared));
+    check_order_image_matrix(q2_order, quartic_order, embed,
+                             {1, 0, 0, 0, 0, 0, 1, 0});
 }
 
 }  // namespace
@@ -309,6 +422,8 @@ int main() {
     assert(local_input.set_si(9));
     assert(local_hom.apply(local_output, local_input));
     assert(local_output.equal_si(9));
+
+    test_order_image_matrices();
 
     return 0;
 }

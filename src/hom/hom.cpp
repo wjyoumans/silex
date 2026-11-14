@@ -88,6 +88,45 @@ void set_fmpz_row_from_integral_fmpq_row(flint::FmpzMat& matrix,
     }
 }
 
+// Power-basis coordinates of beta^j, 0 <= j < count, one row per power.
+bool set_power_rows(flint::FmpqMat& out,
+                    const Element& beta,
+                    slong count) noexcept {
+    const NumberField* parent = beta.parent();
+    const nf_struct* field = parent == nullptr ? nullptr
+                                               : parent->raw_flint_field();
+    if (field == nullptr || count < 1) {
+        return false;
+    }
+
+    const slong degree = parent->degree();
+    flint::FmpqMat rows(count, degree);
+    flint::NfElem power(field);
+    flint::NfElem next(field);
+    flint::FmpqPoly polynomial;
+    flint::Fmpq coefficient;
+    nf_elem_one(power.raw(), field);
+    for (slong i = 0; i < count; ++i) {
+        if (i > 0) {
+            nf_elem_mul(next.raw(), power.raw(), beta.raw_flint_element(),
+                        field);
+            nf_elem_swap(power.raw(), next.raw(), field);
+        }
+        nf_elem_get_fmpq_poly(polynomial.raw(), power.raw(), field);
+        for (slong j = 0; j < degree; ++j) {
+            fmpq_poly_get_coeff_fmpq(coefficient.raw(), polynomial.raw(), j);
+            fmpq_set(fmpq_mat_entry(rows.raw(), i, j), coefficient.raw());
+        }
+    }
+
+    out = std::move(rows);
+    return true;
+}
+
+// The image of basis element b_i = sum_j B[i][j] x^j is
+// sum_j B[i][j] beta^j, so the power coordinates of all images are the
+// rows of B * P with P[j] = beta^j: the same exact values as evaluating
+// each b_i at beta, with n - 1 field multiplications instead of n per row.
 bool set_order_image_matrix(flint::FmpzMat& out,
                             const Order& source,
                             const Order& target,
@@ -104,23 +143,28 @@ bool set_order_image_matrix(flint::FmpzMat& out,
     const slong target_degree = target.degree();
     flint::FmpzMat matrix(source_degree, target_degree);
     flint::FmpqMat source_basis(source_degree, source_degree);
-    flint::FmpqMat basis_row(1, source_degree);
+    flint::FmpqMat powers(0, 0);
+    flint::FmpqMat images(source_degree, target_degree);
+    flint::FmpqMat image_row(1, target_degree);
     flint::FmpqMat coords(1, target_degree);
-    Element x(*source.parent());
+    Element beta(*target.parent());
     Element y(*target.parent());
 
-    if (!source.get_basis(flint::FmpqMatRef(source_basis))) {
+    if (!source.get_basis(flint::FmpqMatRef(source_basis)) ||
+        !field_hom.generator_image(beta) ||
+        !set_power_rows(powers, beta, source_degree) ||
+        fmpq_mat_ncols(powers.raw()) != target_degree) {
         return false;
     }
+    fmpq_mat_mul(images.raw(), source_basis.raw(), powers.raw());
 
     for (slong i = 0; i < source_degree; ++i) {
-        for (slong j = 0; j < source_degree; ++j) {
-            fmpq_set(fmpq_mat_entry(basis_row.raw(), 0, j),
-                     fmpq_mat_entry(source_basis.raw(), i, j));
+        for (slong j = 0; j < target_degree; ++j) {
+            fmpq_set(fmpq_mat_entry(image_row.raw(), 0, j),
+                     fmpq_mat_entry(images.raw(), i, j));
         }
         if (!set_element_from_power_row(
-                    x, flint::FmpqMatConstRef(basis_row)) ||
-            !field_hom.apply(y, x) ||
+                    y, flint::FmpqMatConstRef(image_row)) ||
             !target.coordinates(flint::FmpqMatRef(coords), y) ||
             !fmpq_mat_entries_are_integral(flint::FmpqMatConstRef(coords))) {
             return false;
