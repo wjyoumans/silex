@@ -167,3 +167,72 @@ So recognition costs about 612M on 33r, all of it already in today's
 (T-1493, T-1497) counted roots_of_unity as removable, which this design
 does not achieve. Making the torsion search itself cheaper needs a
 source and is listed as an open lead (Section 7).
+
+## 4. The stored record and where it lives
+
+The record is internal:
+
+```
+struct CyclotomicRecognition {      // detail, not installed
+    ulong index = 0;                // n, 0 when not recognized
+    flint::FmpqPoly zeta;           // exact order n, power coordinates
+    // Filled by step 3 on first use by a consumer that needs it:
+    flint::FmpqMat zeta_powers_inverse;   // Z^(-1), d x d
+};
+```
+
+`index` is n with n != 2 (mod 4) (from w = 2n take zeta_n = -zeta_w, as
+`src/unit/cyclotomic_units.cpp:84-89` already does for Phi_m fields), so
+that a recognized field and the Phi_n field of the same Q(zeta_n) use the
+same n, the value `fmpz_poly_is_cyclotomic` returns for the Phi_n with
+n != 2 (mod 4). The choice of zeta among the primitive n-th roots does not
+matter to any consumer: sigma_k(zeta^a) = (zeta^a)^k, so the automorphism
+sigma_k is the same for every choice, and the n-only closed forms do not
+read zeta.
+
+Where it lives is a determinism question. A route must be a function of
+the request, never of cache state. The `roots_of_unity` memo is
+thread-local with 8 entries (`src/unit/roots_of_unity.cpp:778`) and is
+cleared between repeats by the instance tool
+(`tools/class_unit_instance.cpp:1758`), so a consumer that only peeks the
+memo would choose its route by history. Two placements avoid that:
+
+- **(a) Owned by the class-unit transaction (recommended).** The
+  transaction runs the procedure once, before
+  `grh_factor_base_bound` (`src/order_unit/class_unit_transaction.cpp:465`,
+  the first consumer), where it is about to need w anyway, and hands a
+  const pointer to the consumers below through the internal contexts they
+  already take. A consumer with a null pointer keeps today's exact Phi_n
+  test. Requests outside the transaction (a bare zeta bound, a public
+  unit call) are unchanged and pay nothing.
+- **(b) Set once on the shared field data, computed on demand.** Every
+  consumer would call the procedure itself, so a zeta-only or
+  unit-only request on a filter-passing field would pay the torsion
+  computation it does not pay today (612M on 33r). Placing a derived
+  cache on `NumberFieldData` also touches parent identity (shared data of
+  every handle). Not recommended.
+
+## 5. Consumers
+
+Seeded by this design (each falls back to today's code when the record
+is absent):
+
+| consumer | file:line | needs | why the closed form transfers | 33r saving |
+|---|---|---|---|---|
+| split test in compact reconstruction | `src/factored_element/compact_reconstruction.cpp:1093-1111` (`defining_polynomial_splits`), recognized at :1231-1238, generic test :700-728 | n | for monic integral f and p not dividing disc(f): f mod p is squarefree and p does not divide the index, so f mod p factors as p does in O_K (Dedekind-Kummer, Cohen GTM 138, Section 4.8.2); p is unramified, so it splits completely exactly when p = 1 (mod n) (Washington, Theorem 2.13). For p dividing disc(f), f mod p is not squarefree, so it is not a product of distinct linear factors. So: splits exactly when p = 1 (mod n) and disc(f) mod p != 0. disc(f) is computed once per reconstruction; the per-prime test is two word remainders. Rational or non-monic f keeps the generic test. | 480M ceiling (T-1497, 197 powmod tests); `nmod_poly_roots` (52M, :462-475) stays |
+| grh factor-base bound: residue degrees | `src/zeta/zeta.cpp:2729-2756` (`bf_cyclotomic_residue_degrees_ui`), index set at :2641-2647 | n | these forms are reached only through `bf_residue_degree_context_uses_defining_polynomial` (:2680-2695), which excludes p dividing disc(O) and, on a non-equation order (:2657-2666), p dividing [O : Z[theta]]; at the remaining primes f mod p factors as p does (Dedekind-Kummer), and p not dividing n has residue degree the order of p modulo n (Washington, Theorem 2.13). The present comment derives the form from Phi_n mod p (Lidl and Niederreiter, Theorem 2.47(ii)); the recognized case needs the field-level argument instead, stated in the code. | with the next row: 172M to about 2M, the plain row's cost (T-1497) |
+| grh factor-base bound: linear counts | `src/zeta/zeta.cpp:2990-3002`; the batch fill skips such fields at :3087-3088 | n | as above, f = 1 count of the same factorization | (in the row above) |
+| Galois images | selection `src/class_group/relation_candidate.cpp:2061-2071`, setup `src/class_group/cyclotomic_galois_images.cpp:239-275`, index-permutation images :46-151 | zeta | Row j of the matrix of sigma_k on the order basis B is computed today as B P_k B^(-1) with P_k the index permutation x^i -> x^(ik mod n) reduced mod Phi_n (:46-55, Hecke `Map/automorphisms.jl:29-35`). With the order basis written in zeta-power coordinates, B' = B Z^(-1), the same routine gives B' P_k B'^(-1), the matrix of sigma_k on the same basis: sigma_k : zeta -> zeta^k is an automorphism of K = Q(zeta) because Phi_n is irreducible (Washington, Theorem 2.5). The existing integrality check (:52-55) keeps its failure meaning. The routine needs Phi_n and B' as inputs instead of reading the defining polynomial (:68-70). The automorphism finder (:600-764) then does not run. | finder 656M after T-1496, less the image setup (unmeasured; the plain row's whole transaction is 175M) |
+
+Not seeded, kept on the exact Phi_n test:
+
+| consumer | file:line | why kept |
+|---|---|---|
+| field family | `src/number_field/number_field.cpp:208-213` | public (`NumberField::family()`); Q1 |
+| `CyclotomicField::from_field`, `is_defined`, `order` | `src/number_field/cyclotomic_field.cpp:23-39` | public; Q1, Q2 |
+| `CyclotomicOrderData` | `src/order/order.cpp:124-134` | requires the order basis to be the Phi_n power basis (:125-127); feeds the relative class number diagnostic (C7) |
+| cyclotomic embeddings | `src/embedding/embedding.cpp:586-593` | needs theta = P(zeta) and the embedding route of C5; not planned here |
+| cyclotomic units | `src/unit/cyclotomic_units.cpp:79-90` | the units 1 - zeta^a are polynomials in zeta, so the record could feed them, but this is component C6's scope (`docs/specs/field-families.md`, C6), parked pending its gate; not planned here |
+| split-prime resultant closed form | `src/class_group/relation_candidate.cpp:493-512` | builds the roots of f mod p from a primitive root of unity mod p, so a recognized field needs theta = P(zeta) (step 3); its cost on 33r is unmeasured; a later task if a profile shows it |
+| zeta reference contexts | `src/zeta/zeta.cpp:6499-6500`, :6558-6561, :6621-6624 | zero the indices on purpose to compare against the generic route |
+| psi_n fields up to isomorphism | `src/unit/roots_of_unity.cpp:954-964` | a real field has w = 2, so the torsion certificate does not exist; out of scope |
