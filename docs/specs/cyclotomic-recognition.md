@@ -101,7 +101,7 @@ path (`src/unit/roots_of_unity.cpp:701-757`) computes a proven multiple
 w of the torsion order (`proven_root_bound`, :576-580), searches a root
 of each prime-power part (`search_roots_for_bound`, :620), and succeeds
 only after `has_exact_order(result, bound)` certifies the product
-(:691-694; the fail-closed rule is stated at :610-614). So when it
+(:694; the fail-closed rule is stated at :610-614). So when it
 returns (w, zeta) with phi(w) = d, zeta is a certified primitive w-th
 root of unity and K = Q(zeta_w). Nothing is added to what proves w today.
 
@@ -132,8 +132,10 @@ question Q2.
    proves nothing.
 2. **Proof.** Call `roots_of_unity` (memoized,
    `src/unit/roots_of_unity.cpp:802-835`). Recognition succeeds when the
-   returned w has phi(w) = d. The record is (w, zeta) with zeta the
-   returned generator, in the field's own power coordinates.
+   returned w has phi(w) = d. The record is (n, zeta_n) in the field's
+   own power coordinates: n = w and zeta_n the returned generator, or,
+   when w = 2 (mod 4), n = w / 2 and zeta_n = -(the generator)
+   (Section 4).
 3. **Inverse expression, on demand.** For consumers of the third kind,
    form Z, the d x d rational matrix whose row j holds the coordinates of
    zeta^j, j < d. Z is invertible because 1, zeta, ..., zeta^(d-1) is a
@@ -183,9 +185,10 @@ struct CyclotomicRecognition {      // detail, not installed
 
 `index` is n with n != 2 (mod 4) (from w = 2n take zeta_n = -zeta_w, as
 `src/unit/cyclotomic_units.cpp:86-91` already does for Phi_m fields), so
-that a recognized field and the Phi_n field of the same Q(zeta_n) use the
-same n, the value `fmpz_poly_is_cyclotomic` returns for the Phi_n with
-n != 2 (mod 4). The choice of zeta among the primitive n-th roots does not
+a recognized field and the field of Phi_n, n != 2 (mod 4), use the same
+n. (A field given by Phi_66 records 66 today; it is the same field as
+Q(zeta_33), and the n-only closed forms give the same answer for 33 and
+66 at every odd prime.) The choice of zeta among the primitive n-th roots does not
 matter to any consumer: sigma_k(zeta^a) = (zeta^a)^k, so the automorphism
 sigma_k is the same for every choice, and the n-only closed forms do not
 read zeta.
@@ -219,10 +222,10 @@ is absent):
 
 | consumer | file:line | needs | why the closed form transfers | 33r saving |
 |---|---|---|---|---|
-| split test in compact reconstruction | `src/factored_element/compact_reconstruction.cpp:1093-1111` (`defining_polynomial_splits`), recognized at :1231-1238, generic test :700-728 | n | for monic integral f and p not dividing disc(f): f mod p is squarefree and p does not divide the index, so f mod p factors as p does in O_K (Dedekind-Kummer, Cohen GTM 138, Theorem 4.8.13); p is unramified, so it splits completely exactly when p = 1 (mod n) (Washington, Theorem 2.13). For p dividing disc(f), f mod p is not squarefree, so it is not a product of distinct linear factors. So: splits exactly when p = 1 (mod n) and disc(f) mod p != 0. disc(f) is computed once per reconstruction; the per-prime test is two word remainders. Rational or non-monic f keeps the generic test. | 480M ceiling (T-1497, 197 powmod tests); `nmod_poly_roots` (52M, :462-475) stays |
+| split test in compact reconstruction | `src/factored_element/compact_reconstruction.cpp:1091-1111` (`defining_polynomial_splits`), recognized at :1230-1237, generic test :700-728 | n | for monic integral f and p not dividing disc(f): f mod p is squarefree and p does not divide the index, so f mod p factors as p does in O_K (Dedekind-Kummer, Cohen GTM 138, Theorem 4.8.13); p is unramified, so it splits completely exactly when p = 1 (mod n) (Washington, Theorem 2.13). For p dividing disc(f), f mod p is not squarefree, so it is not a product of distinct linear factors. So: splits exactly when p = 1 (mod n) and disc(f) mod p != 0. disc(f) is computed once per reconstruction; the per-prime test is two word remainders. Rational or non-monic f keeps the generic test. | 480M ceiling (T-1497, 197 powmod tests); `nmod_poly_roots` (52M, :462-475) stays |
 | grh factor-base bound: residue degrees | `src/zeta/zeta.cpp:2727-2756` (`bf_cyclotomic_residue_degrees_ui`), index set at :2641-2647 | n | these forms are reached only through `bf_residue_degree_context_uses_defining_polynomial` (:2681-2694), which excludes p dividing disc(O) and, on a non-equation order (:2657-2666), p dividing [O : Z[theta]]; at the remaining primes f mod p factors as p does (Dedekind-Kummer), and p not dividing n has residue degree the order of p modulo n (Washington, Theorem 2.13). The present comment derives the form from Phi_n mod p (Lidl and Niederreiter, Theorem 2.47(ii)); the recognized case needs the field-level argument instead, stated in the code. | with the next row: 172M to about 2M, the plain row's cost (T-1497) |
 | grh factor-base bound: linear counts | `src/zeta/zeta.cpp:2990-3002`; the batch fill skips such fields at :3087-3088 | n | as above, f = 1 count of the same factorization | (in the row above) |
-| Galois images | selection `src/class_group/relation_candidate.cpp:2061-2071`, setup `src/class_group/cyclotomic_galois_images.cpp:239-275`, index-permutation images :46-151 | zeta | Row j of the matrix of sigma_k on the order basis B is computed today as B P_k B^(-1) with P_k the index permutation x^i -> x^(ik mod n) reduced mod Phi_n (:46-55, Hecke `Map/automorphisms.jl:29-35`). With the order basis written in zeta-power coordinates, B' = B Z^(-1), the same routine gives B' P_k B'^(-1), the matrix of sigma_k on the same basis: sigma_k : zeta -> zeta^k is an automorphism of K = Q(zeta) because Phi_n is irreducible (Washington, Theorem 2.5). The existing integrality check (:52-55) keeps its failure meaning. The routine needs Phi_n and B' as inputs instead of reading the defining polynomial (:68-70). The automorphism finder (:600-764) then does not run. | finder 656M after T-1496, less the image setup (unmeasured; the plain row's whole transaction is 175M) |
+| Galois images | selection `src/class_group/relation_candidate.cpp:2061-2071`, setup `src/class_group/cyclotomic_galois_images.cpp:239-275`, index-permutation images :46-151 | zeta | The matrix of sigma_k on the order basis B is computed today as B P_k B^(-1) with P_k the index permutation x^i -> x^(ik mod n) reduced mod Phi_n (:46-55, Hecke `Map/automorphisms.jl:29-35`). With the order basis written in zeta-power coordinates, B' = B Z^(-1), the same routine gives B' P_k B'^(-1), the matrix of sigma_k on the same basis: sigma_k : zeta -> zeta^k is an automorphism of K = Q(zeta) because Phi_n is irreducible (Washington, Theorem 2.5). The existing integrality check (:52-55) keeps its failure meaning. The routine needs Phi_n and B' as inputs instead of reading the defining polynomial (:68-70). The automorphism finder (:600-764) then does not run. | finder 656M after T-1496, less the image setup (unmeasured; the plain row's whole transaction is 175M) |
 
 Not seeded, kept on the exact Phi_n test:
 
@@ -255,7 +258,7 @@ see, per seeded consumer:
   A recognized field takes the Phi_n image rule instead of the finder's,
   including at degrees below `kCappedFieldAutomorphismImageMinDegree` = 9
   (`src/class_group/class_group_storage_internal.hpp:99`), where today a
-  non-Phi_n field gets no images at all (`relation_candidate.cpp:2066-2068`).
+  non-Phi_n field gets no images at all (`src/class_group/relation_candidate.cpp:2067-2070`).
   So `cyclotomic_15_phi8_reduced` and `cyclotomic_24_phi8_reduced` would
   get image relations they lack today, and their relation sets and
   published generators can differ, invariants equal. On degree >= 9 rows
@@ -368,7 +371,7 @@ each needs a silex-perf full comparison; I3 also needs a math review.
   `BoundedCompactReconstructionOptions`
   (`src/factored_element/compact_reconstruction_internal.hpp:26-30`) from
   the unit stage (`src/order_unit/compute.cpp:2844`);
-  `defining_polynomial_splits` (:1093-1111) takes the n and disc(f) form
+  `defining_polynomial_splits` (:1091-1111) takes the n and disc(f) form
   for monic integral f. Test: closed form equals
   `splits_into_distinct_linear_factors` on the reduced rows over a prime
   range including primes dividing disc(f) (lowered `prime_search_start`).
