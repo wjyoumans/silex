@@ -1470,6 +1470,17 @@ int test_roots_of_unity_memo() {
     return 0;
 }
 
+// Whether `root` has the coordinate polynomial `expected`, written in the
+// fmpq_poly_get_str format.
+bool root_has_coefficients(const silex::Element& root,
+                           const char* expected) noexcept {
+    sflint::FmpqPoly actual;
+    sflint::FmpqPoly wanted;
+    return root.get_fmpq_poly(sflint::FmpqPolyRef(actual)) &&
+           fmpq_poly_set_str(wanted.raw(), expected) == 0 &&
+           fmpq_poly_equal(actual.raw(), wanted.raw()) != 0;
+}
+
 // The Hensel search for a root of Phi_m on its own: it finds primitive m-th
 // roots of unity that exist and reports failure for those that do not.
 int test_cyclotomic_root_hensel() {
@@ -1482,6 +1493,47 @@ int test_cyclotomic_root_hensel() {
     assert(has_exact_order(root, 3));
     assert(silex::detail::cyclotomic_root_hensel(root, field9, 18));
     assert(has_exact_order(root, 18));
+
+    // The prime, residue root and so the returned root are pinned: the
+    // closed-form residue root count in the prime selection must not change
+    // which root is lifted.
+    assert(silex::detail::cyclotomic_root_hensel(root, field9, 9));
+    assert(root_has_coefficients(
+            root, "6  1288/7957 97952/151183 54320/151183 19032/151183 "
+                  "2399/151183 2648/151183"));
+    assert(silex::detail::cyclotomic_root_hensel(root, field9, 3));
+    assert(root_has_coefficients(
+            root, "6  -32/109 -1632/2071 -288/2071 -265/2071 -42/2071 "
+                  "-36/2071"));
+    const slong zeta33[] = {1,     -5,    0,     15,    145,   -616,  1116,
+                            -1631, 2453,  -3302, 3750,  -3713, 3223,  -2424,
+                            1571,  -869,  402,   -151,  44,    -9,    1};
+    silex::NumberField field33 = integer_polynomial_field(zeta33, 21);
+    silex::Element root33(field33);
+    assert(silex::detail::cyclotomic_root_hensel(root33, field33, 11));
+    assert(has_exact_order(root33, 11));
+    assert(root_has_coefficients(
+            root33,
+            "20  12302082786004275011/34215144944329275037 "
+            "-139773029467051798730/34215144944329275037 "
+            "-221724518607864795488/34215144944329275037 "
+            "-191012087061997224028/34215144944329275037 "
+            "6342195939342754865121/34215144944329275037 "
+            "-15111544016704791302744/34215144944329275037 "
+            "21403689658602462164213/34215144944329275037 "
+            "-32486877041211891023781/34215144944329275037 "
+            "47358003673885160888305/34215144944329275037 "
+            "-56886997547821807396095/34215144944329275037 "
+            "58880721922034909493718/34215144944329275037 "
+            "-53557804736195535016230/34215144944329275037 "
+            "42119238370158488997593/34215144944329275037 "
+            "-28478271246702492494324/34215144944329275037 "
+            "16439378041789620714258/34215144944329275037 "
+            "-7944483924262761532213/34215144944329275037 "
+            "3119172632669767523662/34215144944329275037 "
+            "-954287229377275140072/34215144944329275037 "
+            "206492101889161574851/34215144944329275037 "
+            "-24785908938136990189/34215144944329275037"));
 
     // Q(zeta_9) has no primitive 4th, 5th or 27th root of unity; the root is
     // left unchanged.

@@ -4117,9 +4117,19 @@ enum class CyclotomicPrimeStatus { selected, no_root, unsupported };
 // primes the reference prefers fewer residue roots, then larger residue
 // degree, and stops once STABILIZED (2 for n >= 10, else 0) primes in a row
 // do not improve the choice.
+//
+// The reference counts residue roots as deg gcd(f, T^q - T) (line 157).  For
+// f = Phi_m the count has a closed form, used here instead of root finding:
+// p > deg f + 1 = phi(m) + 1 forces p not to divide m (p | m would give
+// p - 1 | phi(m)), and then Phi_m factors over F_q, q = p^(deg g), into
+// irreducibles of degree ord_m(q) (Lidl and Niederreiter, Finite Fields,
+// Theorem 2.47(ii)).  So Phi_m has phi(m) = deg f roots in F_q when
+// q = 1 mod m and none otherwise.  Only the selected prime's root is found,
+// by fq_cyclotomic_root, so the chosen prime and root are as before.
 CyclotomicPrimeStatus select_cyclotomic_prime(
         CyclotomicResidueRoot& out,
         const flint::FmpzPoly& f,
+        ulong m,
         const nf_struct* raw_field,
         slong degree) noexcept {
     const slong f_degree = fmpz_poly_degree(f.raw());
@@ -4174,9 +4184,8 @@ CyclotomicPrimeStatus select_cyclotomic_prime(
                 continue;
             }
 
-            FqPolyFactor roots(field.raw());
-            fq_poly_roots(roots.raw(), f_mod.raw(), 0, field.raw());
-            const slong num = roots.raw()->num;
+            const slong num =
+                    n_powmod2(p % m, residue_degree, m) == 1 ? f_degree : 0;
             if (num == 0 || num < f_degree) {
                 return CyclotomicPrimeStatus::no_root;
             }
@@ -4984,7 +4993,7 @@ bool cyclotomic_root_hensel(Element& root,
     flint::FmpzPoly f;
     fmpz_poly_cyclotomic(f.raw(), m);
     CyclotomicResidueRoot residue;
-    if (select_cyclotomic_prime(residue, f, raw_field, degree) !=
+    if (select_cyclotomic_prime(residue, f, m, raw_field, degree) !=
         CyclotomicPrimeStatus::selected) {
         return false;
     }
