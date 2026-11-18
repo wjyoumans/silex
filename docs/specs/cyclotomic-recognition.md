@@ -21,7 +21,7 @@ in millions (M).
 
 ## 1. Inputs and fixed decisions
 
-Fixed by the user (not reopened here):
+Fixed decisions (not reopened here; all by the user except where marked):
 
 - **Field-family spec** (decision 2026-11-06, T-1269 a, re-approved as
   T-1475): `docs/specs/field-families.md` Section 3.2 says recognition is
@@ -35,9 +35,9 @@ Fixed by the user (not reopened here):
 - **Reduced cyclotomic rows** (decision 2026-11-13, T-1471 b and T-1474):
   the corpus holds Q(zeta_m) for m = 15, 21, 24, 33, 36 under the least-T2
   non-cyclotomic generator, family `cyclotomic_reduced`.
-- **Failure semantics of new routes** (decisions on T-1338 Q3 and F1 a):
-  an added route that fails at run time falls back to today's route and
-  adds no new failure reason. This note follows that pattern and asks
+- **Failure semantics of new routes** (F1 a, a user decision; T-1338 Q3,
+  an orchestrator decision applying F1 a): an added route that fails at
+  run time falls back to today's route and adds no new failure reason. This note follows that pattern and asks
   (Q4) whether it applies here as well.
 
 Evidence (private notes):
@@ -94,22 +94,42 @@ A field K of degree d is isomorphic to Q(zeta_w) exactly when it contains
 an element zeta of exact multiplicative order w with phi(w) = d:
 Q(zeta) is a subfield of K of degree phi(w), since Phi_w is irreducible
 over Q (Washington, *Introduction to Cyclotomic Fields*, 2nd ed., 1997,
-Theorem 2.5), and equal degree gives Q(zeta) = K.
+Theorem 2.5; theorem number unverified, see Section 10), and equal
+degree gives Q(zeta) = K.
 
-`roots_of_unity` already produces exactly this certificate. Its generic
-path (`src/unit/roots_of_unity.cpp:701-757`) computes a proven multiple
-w of the torsion order (`proven_root_bound`, :576-580), searches a root
-of each prime-power part (`search_roots_for_bound`, :620), and succeeds
-only after `has_exact_order(result, bound)` certifies the product
-(:694; the fail-closed rule is stated at :610-614). So when it
-returns (w, zeta) with phi(w) = d, zeta is a certified primitive w-th
-root of unity and K = Q(zeta_w). Nothing is added to what proves w today.
+`roots_of_unity` supplies the candidate, but recognition does not rely
+on how it certifies. Its generic path
+(`src/unit/roots_of_unity.cpp:701-757`) computes a proven multiple w of
+the torsion order (`proven_root_bound`, :576-580), searches a root of
+each prime-power part (`search_roots_for_bound`, :620), and checks
+`has_exact_order(result, bound)` on the product (:694; the fail-closed
+rule is stated at :610-614). Other paths return without that final
+check: the translate path certifies inside `cyclotomic_translate_root`
+(:466-470), the radicand -1 and -3 cases and x^4 + 1 return closed-form
+generators (:715-731, :59-80), and memo hits return the stored entry
+(:810-819). So recognition checks the certificate itself: it calls
+`has_exact_order(zeta_n, n)` (`src/element/hensel.cpp:4420-4444`: z^n = 1
+and z^(n/p) != 1 for each prime p dividing n) on the record it builds,
+a few powerings in degree d. When that holds and phi(n) = d, K =
+Q(zeta_n), whatever path `roots_of_unity` took. Nothing is added to
+what proves w today.
 
 The automorphism finder (`prepare_field_automorphism_images`,
 `src/class_group/cyclotomic_galois_images.cpp:600-764`) is not
 a certificate: finding d automorphisms proves K Galois, and an abelian
 group, but many abelian fields of degree d are not cyclotomic. It is also
 the cost this note wants to avoid, so it is not used for recognition.
+
+**Lineage.** Neither upstream system recognizes Q(zeta_n) up to
+isomorphism. Hecke's `is_cyclotomic_type` (v0.39.17
+`src/NumField/Field.jl:282-288`) only reads the `:cyclo` attribute set
+when the field is built as a cyclotomic field, and PARI's shortcut in
+`nfrootsof1` (2.17.3 `src/basemath/nffactor.c:2155-2166`) tests whether
+the defining polynomial is a translate of polcyclo, a test on the exact
+polynomial. The torsion computation follows PARI `nfrootsof1`, as today;
+the rule that phi(w) = d identifies K with Q(zeta_w) is a local
+derivation from the irreducibility of Phi_w (Washington, above), with no
+upstream counterpart.
 
 Since w is even, w = 2n with n odd when w = 2 (mod 4) (Q(zeta_33) =
 Q(zeta_66) has w = 66). Which of n and w the record carries as its index
@@ -131,8 +151,11 @@ question Q2.
    integer square. The filter only decides whether step 2 runs; it
    proves nothing.
 2. **Proof.** Call `roots_of_unity` (memoized,
-   `src/unit/roots_of_unity.cpp:802-835`). Recognition succeeds when the
-   returned w has phi(w) = d. The record is (n, zeta_n) in the field's
+   `src/unit/roots_of_unity.cpp:802-835`). Recognition succeeds when
+   d >= 2, the returned w has phi(w) = d, and `has_exact_order(zeta_n, n)`
+   holds (Section 3.1). (Q has w = 2 and phi(2) = 1 = d; step 1's r1 = 0
+   filter already excludes it, and the d >= 2 condition makes step 2
+   exclude it on its own.) The record is (n, zeta_n) in the field's
    own power coordinates: n = w and zeta_n the returned generator, or,
    when w = 2 (mod 4), n = w / 2 and zeta_n = -(the generator)
    (Section 4).
@@ -203,10 +226,25 @@ memo would choose its route by history. Two placements avoid that:
 - **(a) Owned by the class-unit transaction (recommended).** The
   transaction runs the procedure once, before
   `grh_factor_base_bound` (`src/order_unit/class_unit_transaction.cpp:465`,
-  the first consumer), where it is about to need w anyway, and hands a
-  const pointer to the consumers below through the internal contexts they
-  already take. A consumer with a null pointer keeps today's exact Phi_n
-  test. Requests outside the transaction (a bare zeta bound, a public
+  the first consumer), and hands a const pointer to the consumers below.
+  Most of them take no argument that can carry it today, so I1 and I2
+  add a parameter along each path: from `grh_factor_base_bound` into
+  `grh_factor_base_bound_with_diagnostics(out, order, diagnostics,
+  bach_selected)` (`src/zeta/zeta_internal.hpp:181`, `src/zeta/zeta.cpp:6140`,
+  called at `class_unit_transaction.cpp:484-485`) and on to the residue
+  degree context; and from `run_class_unit_attempt`
+  (`class_unit_transaction.cpp:904`, unit call at :955) through
+  `OrderUnitGroup::compute_with_class_group` (`src/order_unit/compute.cpp:6462`),
+  `set_class_relation_units` (:4811), `reduce_stored_relation_units`
+  (:3164), `reduce_stored_units_vector` (:3053), and
+  `transform_factored_units_wide` (:2910) or `rebuild_large_stored_units`
+  (:3019), to `rebuild_wide_unit_generators` (:2829), whose
+  `bounded_compact_reconstruct` call (:2844-2846) passes no
+  `BoundedCompactReconstructionOptions` today. The record carries its
+  field, and each consumer checks that the record's field is its own
+  parent (the order's field) before using it; a record for another
+  parent is treated as absent. A consumer with a null or foreign record
+  keeps today's exact Phi_n test. Requests outside the transaction (a bare zeta bound, a public
   unit call) are unchanged and pay nothing.
 - **(b) Set once on the shared field data, computed on demand.** Every
   consumer would call the procedure itself, so a zeta-only or
@@ -225,7 +263,7 @@ is absent):
 | split test in compact reconstruction | `src/factored_element/compact_reconstruction.cpp:1091-1111` (`defining_polynomial_splits`), recognized at :1230-1237, generic test :700-728 | n | for monic integral f and p not dividing disc(f): f mod p is squarefree and p does not divide the index, so f mod p factors as p does in O_K (Dedekind-Kummer, Cohen GTM 138, Theorem 4.8.13); p is unramified, so it splits completely exactly when p = 1 (mod n) (Washington, Theorem 2.13). For p dividing disc(f), f mod p is not squarefree, so it is not a product of distinct linear factors. So: splits exactly when p = 1 (mod n) and disc(f) mod p != 0. disc(f) is computed once per reconstruction; the per-prime test is two word remainders. Rational or non-monic f keeps the generic test. | 480M ceiling (T-1497, 197 powmod tests); `nmod_poly_roots` (52M, :462-475) stays |
 | grh factor-base bound: residue degrees | `src/zeta/zeta.cpp:2727-2756` (`bf_cyclotomic_residue_degrees_ui`), index set at :2641-2647 | n | these forms are reached only through `bf_residue_degree_context_uses_defining_polynomial` (:2681-2694), which excludes p dividing disc(O) and, on a non-equation order (:2657-2666), p dividing [O : Z[theta]]; at the remaining primes f mod p factors as p does (Dedekind-Kummer), and p not dividing n has residue degree the order of p modulo n (Washington, Theorem 2.13). The present comment derives the form from Phi_n mod p (Lidl and Niederreiter, Theorem 2.47(ii)); the recognized case needs the field-level argument instead, stated in the code. | with the next row: 172M to about 2M, the plain row's cost (T-1497) |
 | grh factor-base bound: linear counts | `src/zeta/zeta.cpp:2990-3002`; the batch fill skips such fields at :3087-3088 | n | as above, f = 1 count of the same factorization | (in the row above) |
-| Galois images | selection `src/class_group/relation_candidate.cpp:2061-2071`, setup `src/class_group/cyclotomic_galois_images.cpp:239-275`, index-permutation images :46-151 | zeta | The matrix of sigma_k on the order basis B is computed today as B P_k B^(-1) with P_k the index permutation x^i -> x^(ik mod n) reduced mod Phi_n (:46-55, Hecke `Map/automorphisms.jl:29-35`). With the order basis written in zeta-power coordinates, B' = B Z^(-1), the same routine gives B' P_k B'^(-1), the matrix of sigma_k on the same basis: sigma_k : zeta -> zeta^k is an automorphism of K = Q(zeta) because Phi_n is irreducible (Washington, Theorem 2.5). The existing integrality check (:52-55) keeps its failure meaning. The routine needs Phi_n and B' as inputs instead of reading the defining polynomial (:68-70). The automorphism finder (:600-764) then does not run. | finder 656M after T-1496, less the image setup (unmeasured; the plain row's whole transaction is 175M) |
+| Galois images | selection `src/class_group/relation_candidate.cpp:2061-2071`, setup `src/class_group/cyclotomic_galois_images.cpp:239-275`, index-permutation images :46-151 | zeta | The matrix of sigma_k on the order basis B is computed today as B P_k B^(-1) with P_k the index permutation x^i -> x^(ik mod n) reduced mod Phi_n (:46-55, Hecke `Map/automorphisms.jl:29-35`). With the order basis written in zeta-power coordinates, B' = B Z^(-1), the same routine gives B' P_k B'^(-1), the matrix of sigma_k on the same basis: sigma_k : zeta -> zeta^k is an automorphism of K = Q(zeta) because Phi_n is irreducible (Washington, Theorem 2.5, number unverified; Section 10). The existing integrality check (:52-55) keeps its failure meaning. The routine needs Phi_n and B' as inputs instead of reading the defining polynomial (:68-70). The automorphism finder (:600-764) then does not run. | finder 656M after T-1496, less the image setup (unmeasured; the plain row's whole transaction is 175M) |
 
 Not seeded, kept on the exact Phi_n test:
 
@@ -239,6 +277,10 @@ Not seeded, kept on the exact Phi_n test:
 | split-prime resultant closed form | `src/class_group/relation_candidate.cpp:493-512` | builds the roots of f mod p from a primitive root of unity mod p, so a recognized field needs theta = P(zeta) (step 3); its cost on 33r is unmeasured; a later task if a profile shows it |
 | zeta reference contexts | `src/zeta/zeta.cpp:6499-6500`, :6558-6561, :6621-6624 | zero the indices on purpose to compare against the generic route |
 | psi_n fields up to isomorphism | `src/unit/roots_of_unity.cpp:954-964` | a real field has w = 2, so the torsion certificate does not exist; out of scope |
+| conjugate T2 basis reuse | `src/class_group/factor_base_honesty.cpp:1727` (`prepare_cyclotomic_galois_images`) | I3 changes that function's inputs; this caller passes a null record and keeps today's Phi_n-only images; its cost on 33r is unmeasured |
+| small-field finder sites | `src/order_unit/class_unit_transaction.cpp:629`, :1273, :1339 (`prepare_field_automorphism_images`) | the small-field paths (degree 4 to 20, `kSmallFieldGaloisImageMinDegree` = 4, `src/class_group/class_group_storage_internal.hpp:65`; `kGrhSmallFieldMaxDegree` = 20, `src/order_unit/class_unit_transaction_internal.hpp:406`) cover all five reduced rows, but they are not in the 33r projection (T-1493 places that row's finder in the `relation_candidate` branch); kept on the finder, a later task if a profile shows them |
+| degree-4 Galois prepass | `src/class_group/relation_production.cpp:79` (`activate_proven_galois_images`) | runs the finder only for proven degree-4 Galois orders; no reduced row has degree 4 |
+| Phi_n torsion bound | `src/unit/roots_of_unity.cpp:147-149` (`cyclotomic_polynomial_index`, used by `cyclotomic_root_bound` at :563) | feeds the torsion computation that recognition calls, so seeding it from the record would be circular |
 
 ## 6. Public behavior
 
@@ -273,9 +315,12 @@ to today's route (Q4).
 
 Starting point: 3481M, the latest measured transaction (T-1496). T-1483
 merged after it (`cab6914a`); its effect on 33r is unmeasured and is not
-counted. Savings are ceilings from the cited attributions; the ceilings
-here do not overlap (split test inside the unit stage, grh bound,
-finder, ideal Gram LLL are disjoint call trees per T-1497).
+counted. Savings are ceilings from the cited attributions. T-1497 says
+its ceilings overlap and gives them only as a bound; this note infers
+that the four used here do not, because they sit in disjoint call trees
+(the split test under `rebuild_wide_unit_generators` in the unit stage,
+the grh bound, the finder, the ideal Gram LLL). That inference is not
+measured.
 
 | step | change (M) | evidence |
 |---|---|---|
@@ -378,7 +423,10 @@ each needs a silex-perf full comparison; I3 also needs a math review.
   Acceptance: unit-stage Ir on 33r falls by up to 480M; outputs identical.
 - **I3 · Galois images from the stored zeta.** `prepare_cyclotomic_galois_images`
   and the selection at `src/class_group/relation_candidate.cpp:2061-2071`
-  take the record; `append_index_permutation_images` takes Phi_n and the
+  take the record (the selection passes it; the other caller,
+  `src/class_group/factor_base_honesty.cpp:1727`, passes null; the
+  small-field finder sites and the degree-4 prepass of Section 5 are
+  unchanged); `append_index_permutation_images` takes Phi_n and the
   basis B Z^(-1) as inputs. Tests: on 21r, 33r, 36r the image matrices
   equal the finder's as a set; on a Phi_n field the refactored routine
   gives today's matrices. Value check first (stop bar): image setup Ir on
@@ -392,9 +440,16 @@ each needs a silex-perf full comparison; I3 also needs a math review.
 - Washington, *Introduction to Cyclotomic Fields*, 2nd ed., 1997:
   Theorem 2.13 (splitting of p not dividing n in Q(zeta_n); already cited
   at `src/class_group/relation_candidate.cpp:482-483` and
-  `src/unit/roots_of_unity.cpp:999`); Theorem 2.5 (irreducibility of
-  Phi_n, degree phi(n)) and Proposition 2.7 (discriminant of Q(zeta_n)):
-  numbers to be confirmed against the book in the math review.
+  `src/unit/roots_of_unity.cpp:999`); Proposition 2.7 (discriminant of
+  Q(zeta_n); formula checked in review against PARI `nfdisc(polcyclo(n))`
+  for n = 15, 25, 33, 36, 44); Theorem 2.5 (irreducibility of Phi_n,
+  degree phi(n)): theorem number unverified, no copy of the book was
+  checked. The fact itself is standard; a checked citation (for example
+  Lang, *Cyclotomic Fields I and II*) should replace it before I3.
+- Hecke v0.39.17 `src/NumField/Field.jl:282-288` (`is_cyclotomic_type`,
+  attribute only) and PARI 2.17.3 `src/basemath/nffactor.c:2155-2166`
+  (`nfrootsof1` translate test): the upstream checks Section 3.1 compares
+  against; neither recognizes up to isomorphism.
 - Cohen, *A Course in Computational Algebraic Number Theory*, GTM 138:
   Theorem 4.8.13 (Dedekind-Kummer) and Proposition 4.4.4
   (disc(f) = [O_K : Z[theta]]^2 disc(K)), both already cited in the tree
