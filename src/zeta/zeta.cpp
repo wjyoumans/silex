@@ -1815,8 +1815,9 @@ bool bf_linear_factor_count_from_squarefree_nmod(
 // bf_linear_factor_count_from_squarefree_nmod computes through FLINT.  It
 // serves the batched counts of bf_fill_linear_factor_count_batch for degree
 // d at most kWordFrobeniusMaxDegree and p below
-// word_frobenius_prime_limit(d), and the per-prime counts of
-// bf_word_linear_factor_count_ui for d at least 3 in the same range.  x^p
+// word_frobenius_prime_limit(d), the per-prime counts of
+// bf_word_linear_factor_count_ui for d at least 3 in the same range, and
+// the cubic residue degrees of bf_word_cubic_residue_degrees_ui.  x^p
 // mod f comes from word_x_power_mod
 // (residue_field/word_frobenius_internal.hpp), whose comment bounds every
 // unreduced sum of the kernel; the Euclidean steps below form single
@@ -2492,9 +2493,10 @@ bool bf_residue_degrees_from_distinct_deg_nmod(
 // prime p at which the discriminant is a non-square, without x^p mod f.
 // Returns false, and leaves `out` alone, for any other degree, for p = 2,
 // and when the discriminant is a square or 0 modulo p; those primes keep
-// the root count of bf_residue_degrees_from_small_squarefree_nmod.  An
-// order discriminant that is the square of an integer (a cyclic cubic) is
-// a square modulo every p, so the context flag
+// the root count (bf_word_cubic_residue_degrees_ui, or
+// bf_residue_degrees_from_small_squarefree_nmod at or above the word
+// kernel's prime limit).  An order discriminant that is the square of an
+// integer (a cyclic cubic) is a square modulo every p, so the context flag
 // cubic_nonsquare_discriminant skips the Jacobi symbol for it.
 //
 // Stickelberger's theorem (R. G. Swan, Factorization of polynomials over
@@ -2530,8 +2532,77 @@ bool bf_cubic_nonsquare_discriminant_residue_degrees_ui(
     return true;
 }
 
+// `value` modulo p in [0, p), as fmpz_fdiv_ui, without its call for a
+// small (non-mpz) integer.
+ulong bf_fmpz_fdiv_ui_inline(const flint::Fmpz& value, ulong p) noexcept {
+    const fmpz raw = *value.raw();
+    if (COEFF_IS_MPZ(raw)) {
+        return fmpz_fdiv_ui(value.raw(), p);
+    }
+    if (raw >= 0) {
+        return static_cast<ulong>(raw) % p;
+    }
+    const ulong residue = (UWORD(0) - static_cast<ulong>(raw)) % p;
+    return residue == 0 ? 0 : p - residue;
+}
+
+// The residue degrees of a cubic defining polynomial f modulo a prime p
+// below word_frobenius_prime_limit(3), from its root count
+// deg gcd(f, x^p - x) by the word-size kernel
+// (bf_word_linear_factor_count<3>), the same quantity
+// bf_linear_factor_count_from_squarefree_nmod computes through FLINT's
+// _nmod_poly_powmod_ui_binexp and _nmod_poly_gcd (FLINT 3.5
+// nmod_poly/powmod_binexp.c, nmod_poly/gcd.c) for the root-count path of
+// bf_residue_degrees_from_small_squarefree_nmod.  Returns false, leaving
+// `out` alone, for any other degree, for p at or above the limit, and for
+// a root count other than 0, 1 or 3; those primes keep that path.
+//
+// f is monic integral (bf_init_residue_degree_context), so its leading
+// coefficient is 1 modulo every p and is not reduced.  The route's gate
+// (bf_residue_degree_context_uses_defining_polynomial) has excluded p
+// dividing the order discriminant or the equation-order index, so f is
+// squarefree modulo p (disc(f) = [O : Z[theta]]^2 disc(O), Cohen, GTM 138,
+// Proposition 4.4.4) and splits into distinct monic irreducible factors
+// whose degrees sum to 3.  The number of its roots in F_p is the number of
+// linear factors, deg gcd(f, x^p - x), since x^p - x is the product of the
+// x - a over F_p (Lidl and Niederreiter, Finite Fields, 2nd ed., 1997,
+// Lemma 2.4).  Of the partitions of 3, {3} has no linear factor, {1, 2}
+// one, and {1, 1, 1} three, so the count determines the degrees; the lists
+// are those of the root-count path, in its order.  A count of 2 cannot
+// occur for a squarefree cubic and falls back with it.
+bool bf_word_cubic_residue_degrees_ui(std::vector<slong>& out,
+                                      const BfResidueDegreeContext& context,
+                                      ulong p) noexcept {
+    if (context.defining_degree != 3 ||
+        context.defining_coefficients.size() != 4 || p < 2 ||
+        p >= word_frobenius_prime_limit(3)) {
+        return false;
+    }
+    std::array<ulong, 4> f;
+    for (std::size_t i = 0; i < 3; ++i) {
+        f[i] = bf_fmpz_fdiv_ui_inline(context.defining_coefficients[i], p);
+    }
+    f[3] = 1;
+    const slong count =
+            bf_word_linear_factor_count<3>(f.data(), word_modulus(p));
+    switch (count) {
+    case 0:
+        out.assign(1, 3);
+        return true;
+    case 1:
+        out.assign({1, 2});
+        return true;
+    case 3:
+        out.assign(3, 1);
+        return true;
+    default:
+        return false;
+    }
+}
+
 // `discriminant_character` false skips
-// bf_cubic_nonsquare_discriminant_residue_degrees_ui, as a test reference.
+// bf_cubic_nonsquare_discriminant_residue_degrees_ui, and `word_root_count`
+// false skips bf_word_cubic_residue_degrees_ui, as test references.
 bool bf_residue_degrees_from_equation_order_nmod(
         std::vector<slong>& out,
         const Order& order,
@@ -2539,7 +2610,8 @@ bool bf_residue_degrees_from_equation_order_nmod(
         std::vector<slong>& degree_scratch,
         ulong modulus,
         const DiagnosticsContext* diagnostics,
-        bool discriminant_character = true) noexcept {
+        bool discriminant_character = true,
+        bool word_root_count = true) noexcept {
     SILEX_PROFILE_SCOPE(
             diagnostics, DiagnosticsModule::unit_group,
             "unit_group.zeta_bf.term.prime_decomposition_type.nmod");
@@ -2551,6 +2623,14 @@ bool bf_residue_degrees_from_equation_order_nmod(
     if (discriminant_character &&
         bf_cubic_nonsquare_discriminant_residue_degrees_ui(out, context,
                                                            modulus)) {
+        return true;
+    }
+    // A cubic below the word kernel's prime limit takes its degrees from
+    // the word-size root count, before the order data's stored degrees,
+    // which never hold a cubic's (see below).  `word_root_count` false
+    // skips it, as a test reference.
+    if (word_root_count &&
+        bf_word_cubic_residue_degrees_ui(out, context, modulus)) {
         return true;
     }
 
@@ -6644,6 +6724,9 @@ bool ZetaBfTestEntry::cyclotomic_residue_degrees(
     return true;
 }
 
+// The reference degrees skip both the non-square discriminant shortcut and
+// the word-size cubic root count (bf_word_cubic_residue_degrees_ui), so
+// they come from FLINT's root count or distinct-degree factorization.
 bool ZetaBfTestEntry::cubic_residue_degrees(
         std::vector<ulong>& primes,
         std::vector<std::vector<slong>>& degrees,
@@ -6679,7 +6762,7 @@ bool ZetaBfTestEntry::cubic_residue_degrees(
                                                                 p) ||
             !bf_residue_degrees_from_equation_order_nmod(
                     reference, order, context, degree_scratch, p, nullptr,
-                    false)) {
+                    false, false)) {
             reference.clear();
         }
         std::vector<slong> shortcut;
