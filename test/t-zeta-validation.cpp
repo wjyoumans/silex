@@ -3200,14 +3200,17 @@ bool check_cyclotomic_residue_degrees() noexcept {
 // (disc(O) / p) = -1, with {1, 2}; at the primes the route covers, the
 // root-count path gives {1, 2} exactly there (Stickelberger's theorem).
 // `shortcut` counts the primes the shortcut answers within the route, and
-// `word` the other primes the route covers below the word kernel's prime
-// limit 2^30, which the word-size root count answers unless the
-// polynomial is psi_n (closed form).
+// `below` the other primes the route covers that are below 2^30, the word
+// kernel's prime limit: the primes where the word-size root count may
+// answer (it does not where the polynomial is psi_n, which the closed
+// form answers).  The counter is by prime size only; the test does not
+// observe which path answered, so the degree comparison with FLINT is the
+// check, and `below`/`above` only show the window sampled both sides.
 bool check_cubic_residue_degree_field(const silex::Order& order,
                                       ulong first,
                                       ulong end,
                                       slong& shortcut,
-                                      slong& word) noexcept {
+                                      slong& below) noexcept {
     std::vector<ulong> primes;
     std::vector<std::vector<slong>> degrees;
     std::vector<std::vector<slong>> reference;
@@ -3247,7 +3250,7 @@ bool check_cubic_residue_degree_field(const silex::Order& order,
         if (nonsquare) {
             ++shortcut;
         } else if (p < (UWORD(1) << 30)) {
-            ++word;
+            ++below;
         }
     }
     return covered > 0;
@@ -3266,28 +3269,30 @@ bool check_cubic_residue_degrees() noexcept {
                            {16, -5, -11}, {200, 1, 0}, {-8, -2, -1}};
     const slong cyclic[][3] = {{-1, -4, -1}, {-1, -15, -12}, {1, -3, 0}};
     // The S_3 cubics' primes with (disc(O) / p) = +1 and the cyclic
-    // cubics' primes take the word-size root count below 2^30 and FLINT's
-    // above it; the window around 2^30 crosses that limit.
+    // cubics' primes may take the word-size root count below 2^30 and
+    // take FLINT's above it (psi_9 takes the closed form throughout).  The
+    // counts only show that primes on both sides of 2^30 were compared
+    // with FLINT; the window around 2^30 crosses that limit.
     constexpr ulong kEnd = 20000;
     constexpr ulong kLimit = UWORD(1) << 30;
     constexpr ulong kWindow = 4000;
     for (const auto& coefficients : s3) {
         slong shortcut = 0;
-        slong word = 0;
+        slong below = 0;
         if (!check_cubic_residue_degree_field(
                     setup_from_coefficients(coefficients, 3).maximal_order,
-                    2, kEnd, shortcut, word) ||
-            shortcut < 500 || word < 500) {
+                    2, kEnd, shortcut, below) ||
+            shortcut < 500 || below < 500) {
             return false;
         }
     }
     for (const auto& coefficients : cyclic) {
         slong shortcut = 0;
-        slong word = 0;
+        slong below = 0;
         if (!check_cubic_residue_degree_field(
                     setup_from_coefficients(coefficients, 3).maximal_order,
-                    2, kEnd, shortcut, word) ||
-            shortcut != 0 || word < 1000) {
+                    2, kEnd, shortcut, below) ||
+            shortcut != 0 || below < 1000) {
             return false;
         }
     }
