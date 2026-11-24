@@ -159,6 +159,20 @@ Added
 Changed
 -------
 
+- The proven HNF unit route now builds the units once, from the zeta
+  product, instead of first building them against the analytic-finish
+  estimate and rebuilding after that build was rejected.  Outputs are
+  unchanged: all 184 rows of the ``proven`` class/unit corpus that finish on
+  both builds are identical with timing keys removed (six large cyclotomic
+  rows time out on both builds and were not compared), and certification is
+  unchanged.  Warm per-repeat callgrind ``Ir``
+  (``silex-class-unit-instance --mode proven``, ``profile-release``
+  preset) falls from 12.12M to 10.98M (-9.4%) on ``simplest_cubic_a12`` and
+  from 7.99M to 7.14M (-10.6%) on ``simplest_cubic_a1``; rows that do not
+  take the route are unchanged.  The event
+  ``unit_group.hnf_units.route_product_index_gt_one`` is removed.  ``Ir``
+  only; no wall-time claim.
+
 - At full rank, the class-relation unit search now leaves its batch loop
   when a batch ends with ``not_larger`` at ``not_larger_bound``, even while
   relations remain unused.  This is the loop exit of Hecke
