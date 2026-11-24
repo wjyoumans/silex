@@ -1,7 +1,8 @@
 // Galois images of accepted units on cyclic cubic fields (T-1476): the
 // preparation of the automorphism, and grh/proven differentials of the unit
 // search with the images on and off.  The certified outputs must coincide;
-// the images-added counter shows the feature ran (or was off).
+// the images-added counter shows the feature ran (or was off).  Also pins
+// the proven outputs of a = 1 and a = 12 on the proven HNF unit route.
 
 #include <silex/flint/arb.hpp>
 #include <silex/flint/fmpq_mat.hpp>
@@ -9,7 +10,9 @@
 #include <silex/flint/fmpz.hpp>
 #include <silex/flint/fmpz_poly.hpp>
 #include <silex/class_group.hpp>
+#include <silex/diagnostics.hpp>
 #include <silex/factor_base.hpp>
+#include <silex/factored_element.hpp>
 #include <silex/flint/fmpz_vec.hpp>
 #include <silex/order.hpp>
 #include <silex/order_unit.hpp>
@@ -23,9 +26,11 @@
 #include "test_support.hpp"
 
 #include <flint/fmpq_mat.h>
+#include <flint/fmpq_poly.h>
 
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -298,6 +303,97 @@ int test_proven_differentials() {
     return 0;
 }
 
+
+void count_hnf_units_scope(void* user, silex::DiagnosticsModule,
+                           silex::ProfileEvent event, const char*,
+                           const char* label) noexcept {
+    if (event == silex::ProfileEvent::begin_scope && label != nullptr &&
+        std::strcmp(label, "unit_group.hnf_units") == 0) {
+        ++*static_cast<slong*>(user);
+    }
+}
+
+struct ProvenPin {
+    slong a;
+    const char* regulator;
+    const char* generators[2];
+};
+
+// Proven a = 1 and a = 12 build their units on the proven HNF unit route
+// (unit_group.hnf_units), from the zeta product.  The published pair is
+// pinned exactly: proven class group and units, trivial class group,
+// torsion order 2, the regulator and both free generators (power-basis
+// coefficients, FLINT fmpq_poly string form).
+int test_proven_hnf_units_pinned() {
+    const ProvenPin pins[] = {
+            {1, "1.36504986759438259563508380480 +/- 1e-28",
+             {"3  2 2 -1", "3  -3 -1 1"}},
+            {12, "0.525454682122572388338826045448 +/- 1e-28",
+             {"3  -13/9 -25/9 2/9", "3  5/9 14/9 -1/9"}}};
+    for (const ProvenPin& pin : pins) {
+        silex::NumberField field;
+        silex::Order order = maximal_order_of(simplest_cubic(pin.a), field);
+        silex::DiagnosticsContext diagnostics;
+        silex::diagnostics_context_init(diagnostics);
+        slong hnf_scopes = 0;
+        silex::diagnostics_set_profiling(
+                diagnostics, true,
+                silex::diagnostics_module_bit(
+                        silex::DiagnosticsModule::unit_group),
+                count_hnf_units_scope, &hnf_scopes);
+        silex::ClassGroupComputeOptions options;
+        options.max_candidates = 5000;
+        options.max_relations = 500;
+        options.requested_certification = silex::CertificationMode::proven;
+        options.diagnostics = &diagnostics;
+        sflint::Fmpz bound;
+        assert(silex::factor_base_class_group_bound(sflint::FmpzRef(bound),
+                                                    order));
+        silex::ClassGroupContext class_group;
+        silex::OrderUnitGroup units;
+        silex::detail::ClassUnitTransactionReport audit;
+        assert(silex::detail::compute_class_unit_transaction(
+                units, class_group, order, sflint::FmpzConstRef(bound),
+                options, 128, audit));
+        assert(audit.final_result_published);
+        assert(class_group.certification_status() ==
+               silex::CertificationMode::proven);
+        assert(units.certification_status() ==
+               silex::CertificationMode::proven);
+        sflint::Fmpz class_order;
+        assert(class_group.order(sflint::FmpzRef(class_order)));
+        assert(::fmpz_is_one(class_order.raw()));
+        assert(class_group.invariant_count() == 0);
+        const auto torsion = units.torsion_order();
+        assert(torsion.has_value() && ::fmpz_equal_si(torsion->raw(), 2));
+        assert(units.free_rank() == 2);
+        const auto regulator = units.regulator();
+        sflint::Arb expected;
+        assert(regulator.has_value() &&
+               ::arb_set_str(expected.raw(), pin.regulator, 128) == 0 &&
+               ::arb_overlaps(expected.raw(), regulator->raw()) != 0 &&
+               ::arb_rel_accuracy_bits(regulator->raw()) >= 100);
+        for (slong i = 0; i < 2; ++i) {
+            silex::FactoredElement compact(field);
+            silex::Element generator(field);
+            sflint::FmpqPoly actual;
+            sflint::FmpqPoly pinned;
+            assert(units.free_generator(compact, i) &&
+                   compact.evaluate(generator) &&
+                   generator.get_fmpq_poly(sflint::FmpqPolyRef(actual)) &&
+                   ::fmpq_poly_set_str(pinned.raw(),
+                                       pin.generators[i]) == 0 &&
+                   ::fmpq_poly_equal(actual.raw(), pinned.raw()) != 0);
+        }
+#if defined(SILEX_ENABLE_PROFILING) && SILEX_ENABLE_PROFILING
+        assert(hnf_scopes == 1);
+#else
+        assert(hnf_scopes == 0);
+#endif
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -307,5 +403,6 @@ int main() {
     assert(test_non_galois_control() == 0);
     assert(test_perturbed_fallback() == 0);
     assert(test_proven_differentials() == 0);
+    assert(test_proven_hnf_units_pinned() == 0);
     return 0;
 }

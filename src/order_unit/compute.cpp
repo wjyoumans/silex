@@ -6839,36 +6839,12 @@ bool OrderUnitGroup::compute_with_class_group(
                                            work_precision);
                         };
 
-                flint::Arb finish_hR;
-                slong finish_product_precision = 0;
-                if (candidate_class_group.analytic_finish_product(
-                            flint::ArbRef(finish_hR),
-                            finish_product_precision) &&
-                    finish_product_precision >= work_precision) {
-                    OrderUnitGroup route_product_units(order);
-                    flint::Arb candidate_hR;
-                    if (build_units_with_product(
-                                route_product_units,
-                                flint::ArbConstRef(finish_hR)) &&
-                        route_product_units.class_regulator_product(
-                                flint::ArbRef(candidate_hR),
-                                candidate_class_group,
-                                work_precision) &&
-                        detail::
-                                class_regulator_index_is_one_from_candidate_product(
-                                        flint::ArbConstRef(candidate_hR),
-                                        flint::ArbConstRef(finish_hR),
-                                        work_precision,
-                                        active_diagnostics)) {
-                        candidate_units.swap(route_product_units);
-                        return true;
-                    }
-                    SILEX_PROFILE_EVENT(
-                            active_diagnostics,
-                            DiagnosticsModule::unit_group,
-                            "unit_group.hnf_units.route_product_index_gt_one");
-                }
-
+                // The units are built from the zeta product, not first from
+                // the class group's analytic finish product: that product is
+                // the inverse-residue estimate, a point value whose ball is
+                // far tighter than its error, so an index-one check of units
+                // built from it against it does not pass.  The proven
+                // certification below uses the zeta product either way.
                 if (!analytic_cache.ensure(
                             order, work_precision, active_diagnostics,
                             candidate_class_group.factor_base(),
