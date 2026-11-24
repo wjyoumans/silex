@@ -1293,6 +1293,22 @@ int test_maximal_order_equation_index_from_discriminants() {
         assert(cached_index_is(maximal, entry.expected));
         assert(cached_index_is(maximal, entry.expected));  // cache hit
     }
+
+    // 2x^2 - 10 is not monic: theta = sqrt(5) is integral, Z[theta] has index
+    // 2 in O_K = Z[(1 + sqrt 5) / 2], but disc(2x^2 - 10) / disc(O_K) =
+    // 80 / 5 = 4^2.  The discriminant route must decline, leaving the basis
+    // comparison.
+    {
+        sflint::FmpqPoly polynomial;
+        sflint::fmpq_poly_set_coeff_si(polynomial, 0, -10);
+        sflint::fmpq_poly_set_coeff_si(polynomial, 2, 2);
+        silex::NumberField field = field_by_polynomial(polynomial);
+        silex::Order equation = silex::test::equation_order(field);
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(equation));
+        assert(maximal.is_maximal());
+        assert(cached_index_is(maximal, 2));
+    }
     return 0;
 }
 

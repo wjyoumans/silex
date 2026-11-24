@@ -1866,8 +1866,8 @@ bool OrderAccess::equation_order_index(flint::FmpzRef out,
                     index, data.parent_, order)) {
 #ifndef NDEBUG
             flint::Fmpz checked;
-            assert(!equation_order_index_by_basis(checked, data.parent_,
-                                                  order) ||
+            assert(equation_order_index_by_basis(checked, data.parent_,
+                                                 order) &&
                    fmpz_equal(checked.raw(), index.raw()) != 0);
 #endif
         } else if (!equation_order_index_by_basis(index, data.parent_,
