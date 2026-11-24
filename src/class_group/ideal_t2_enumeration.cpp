@@ -1464,7 +1464,7 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
     // to reject.  From the hint on, the attempts are those of the full loop.
     // An ideal whose full loop would accept a coarser scale instead gets the
     // basis reduced from the hint's rounding: the same lattice, accepted by
-    // the same LLL bound test.  When no scale at or above the hint is
+    // the same acceptance test.  When no scale at or above the hint is
     // accepted, the loop runs again from the first scale, so the fallback and
     // failure results are those of the full loop.
     slong start_rounding_scale = kT2EnumerationInitialRoundingScale;
