@@ -6840,10 +6840,14 @@ bool OrderUnitGroup::compute_with_class_group(
                         };
 
                 // The units are built from the zeta product, not first from
-                // the class group's analytic finish product: that product is
-                // the inverse-residue estimate, a point value whose ball is
-                // far tighter than its error, so an index-one check of units
-                // built from it against it does not pass.  The proven
+                // the class group's analytic finish product: that product
+                // is the inverse-residue estimate when it passes, and falls
+                // back to the zeta product when the estimate fails.  The
+                // estimate is a point value whose ball is far tighter than
+                // its error, so an index-one check of units built from it
+                // against it was rejected on every corpus row (observed,
+                // not guaranteed).  Building from the zeta enclosure gives
+                // the same coordinates in either case, and the proven
                 // certification below uses the zeta product either way.
                 if (!analytic_cache.ensure(
                             order, work_precision, active_diagnostics,
