@@ -945,14 +945,18 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
                             "class_group.honesty_t2_enumeration_data");
         // The proof route starts at the source's class-group proof
         // precision (kT2EnumerationProofInitialPrecision); relation search
-        // keeps its own start.
+        // keeps its own start.  It also requires the accepted basis to
+        // reproduce d (T2BasisAcceptance::lll_bounds_and_determinant), so a
+        // coarse rounding that meets only the loose LLL bounds is reduced
+        // again from a finer scale; relation search keeps lll_bounds.
         if (!build_finite_ideal_t2_enumeration_data_with_retry(
                     t2_context, ideal, diagnostics, embedding_cache,
                     effort.factor_attempts,
                     kT2EnumerationProofInitialPrecision,
                     exact_quadratic ? T2EnumerationGram::exact_quadratic
                     : arb_only      ? T2EnumerationGram::arb
-                                    : T2EnumerationGram::double_rows)) {
+                                    : T2EnumerationGram::double_rows,
+                    T2BasisAcceptance::lll_bounds_and_determinant)) {
             return RequiredPrimeWitnessSearchResult::failed;
         }
     }
@@ -992,7 +996,8 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
                         t2_context, ideal, diagnostics, embedding_cache,
                         effort.factor_attempts,
                         kT2EnumerationProofInitialPrecision,
-                        T2EnumerationGram::double_rows)) {
+                        T2EnumerationGram::double_rows,
+                        T2BasisAcceptance::lll_bounds_and_determinant)) {
                 return RequiredPrimeWitnessSearchResult::failed;
             }
         }
@@ -1022,7 +1027,8 @@ RequiredPrimeWitnessSearchResult enumerate_required_prime_witness(
                         t2_context, ideal, diagnostics, embedding_cache,
                         effort.factor_attempts,
                         kT2EnumerationProofInitialPrecision,
-                        T2EnumerationGram::arb)) {
+                        T2EnumerationGram::arb,
+                        T2BasisAcceptance::lll_bounds_and_determinant)) {
                 return RequiredPrimeWitnessSearchResult::failed;
             }
         }

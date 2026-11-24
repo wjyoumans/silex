@@ -159,6 +159,26 @@ Added
 Changed
 -------
 
+- In the ``proven`` factor-base honesty witness search, the Arb T2 setup of a
+  witness ideal now accepts a reduced basis only when the double
+  Gram-Schmidt pivots of its Gram matrix reproduce the exact
+  ``d = |disc| N(I)^2`` within ``2^-20`` in ``log2 d``.  The double-row
+  route already applied this test to its own data.  A basis that fails it is
+  reduced again from the next finer rounding scale.  On a badly conditioned
+  maximal-order basis, a coarse rounding gave bases that met the loose LLL
+  bounds but were far from reduced, so the stage-0 enumeration ran out of
+  attempts and the search fell back to random twists.  Relation search is
+  unchanged.  Every witness is still verified exactly, and certification is
+  unchanged.  All 184 rows of the ``proven`` class/unit corpus that finish on
+  both builds are identical with timing keys removed.  Six large cyclotomic
+  rows time out at 300 s on both builds and were not compared.  Whole-run
+  ``instructions:u`` (``silex-class-unit-instance --mode proven``,
+  ``profile-release`` preset) falls from 203.77G to 21.60G (-89.4%) on
+  ``cyclotomic_33_phi20_reduced``.  Every other row changes by at most
+  0.04% in either direction.  ``grh`` outputs and instruction counts of
+  ``cyclotomic_33_phi20_reduced`` and ``cyclotomic_33_phi20`` are
+  unchanged.  Instruction counts only; no wall-time claim.
+
 - The proven HNF unit route now builds the units once, from the zeta
   product, instead of first building them against the analytic-finish
   estimate and rebuilding after that build was rejected.  Outputs are

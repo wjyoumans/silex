@@ -61,6 +61,24 @@ enum class T2EnumerationGram {
     exact_quadratic,
 };
 
+// Which reduced bases the rounding-scale loop of the Arb setup accepts.
+// `lll_bounds` (the relation-search route) accepts the first one that meets
+// the LLL bounds of the reference ideal LLL.  `lll_bounds_and_determinant`
+// (the factor-base honesty witness search) also requires that the product of
+// the double Gram-Schmidt pivots of its quadratic-form data reproduce the
+// exact d = |disc| N(I)^2 within 2^-20 in log2, the test the double_rows
+// route applies to its own data.  A basis reduced from a coarse rounding of a
+// badly conditioned order basis can meet the LLL bounds (their slack is
+// 2^(n (n - 1) / 2) on the diagonal product) and still be so far from
+// reduced in the T2 form that the double Gram-Schmidt of its Gram midpoints
+// does not reproduce d; such a basis is then reduced again from the next
+// finer full-rank scale, as on a failed bound test.  Both tests only select
+// the reduced basis: every witness is verified exactly.
+enum class T2BasisAcceptance {
+    lll_bounds,
+    lll_bounds_and_determinant,
+};
+
 struct FiniteIdealT2EnumerationData {
     flint::FmpzMat basis{0, 0};
     std::vector<double> quadratic_form_data;
@@ -150,7 +168,8 @@ bool build_finite_ideal_t2_enumeration_data_with_retry(
         slong target_factor_attempts = kMaxFactorAttempts,
         slong initial_precision =
                 kT2EnumerationRelationSearchInitialPrecision,
-        T2EnumerationGram gram = T2EnumerationGram::arb) noexcept;
+        T2EnumerationGram gram = T2EnumerationGram::arb,
+        T2BasisAcceptance acceptance = T2BasisAcceptance::lll_bounds) noexcept;
 
 double arb_midpoint_double(flint::ArbConstRef value) noexcept;
 

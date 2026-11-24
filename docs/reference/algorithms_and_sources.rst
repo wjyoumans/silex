@@ -1798,6 +1798,31 @@ start-precision change above.  The diagnostics profile labels of the route are
 ``double_rows_arb_fallback``, ``lll_reduction_reused``, and
 ``class_group.honesty_enumerate_witness.double_rows_arb_retry``.
 
+In the honesty search the Arb route applies rule 3 as well, as a test of the
+reduced basis (``T2BasisAcceptance::lll_bounds_and_determinant``; the ``grh``
+and ``proven`` relation searches keep ``lll_bounds``).  A scale's basis is
+accepted only when it meets the LLL bounds and the product of the double
+Gram-Schmidt pivots of its Gram midpoints reproduces ``d`` within ``2^-20`` in
+``log2 d``.  Otherwise the same lattice is reduced again from the next finer
+full-rank scale, as on a failed bound test, and the first basis with
+quadratic-form data stays the fallback.  When ``d`` is not available the test
+is not decided and does not reject.  This is a Silex choice, not reference
+behavior.  PARI rounds the embeddings of a T2-reduced integral basis, but
+Silex rounds those of its maximal-order basis, and that basis can be badly
+conditioned.  On ``cyclotomic_33_phi20_reduced`` the bases LLL-reduced from
+the first full-rank roundings (scales 8, 16 and 32) meet the bound test: its
+slack on the diagonal product is ``2^(n (n - 1) / 2)``, which is ``2^190`` in
+degree 20.  Yet these bases are so far from reduced in the T2 form that their
+double pivots span about 14 decimal orders and miss ``d`` by tens of bits.
+Their enumeration ball is large, so the 500-attempt stage-0 cap ended before
+a witness for 32 of 41 targets, and the search fell back to random twists.
+The test rejects those bases, and the setup of most witness ideals of that
+field then accepts at scale 64, the last scale of the honesty search's first
+precision.  Like the bound test, this test only selects the reduced
+basis: every witness passes the exact ``factor_base_principal_witness``
+check, and the lattice is unchanged.  Its profile event is
+``class_group.finite_enumeration_setup.determinant_mismatch``.
+
 In degree 2 the ``proven`` honesty search first takes an exact integer route
 (``T2EnumerationGram::exact_quadratic``, ``t2_exact_quadratic_setup`` in
 ``ideal_t2_enumeration.cpp``) instead of the Arb or double-row setup.  The

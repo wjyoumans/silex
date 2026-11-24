@@ -1084,11 +1084,20 @@ static bool reduce_finite_enumeration_basis_from_scale(
 
 enum class T2BasisSelection { failed, fallback, accepted };
 
+static bool double_gram_schmidt_reproduces_determinant(
+        const std::vector<double>& quadratic_form_data,
+        slong degree,
+        double log2_determinant) noexcept;
+
 // The rounding-scale loop of one T2 enumeration setup, started at
 // start_rounding_scale (see build_finite_ideal_t2_enumeration_data_at_precision
 // for the rule).  On `accepted`, basis and quadratic_form_data hold the
 // reduced basis accepted at accepted_rounding_scale; on `fallback`, they hold
-// the first reduced basis that had quadratic-form data.
+// the first reduced basis that had quadratic-form data.  Under
+// T2BasisAcceptance::lll_bounds_and_determinant a basis is accepted only when
+// its double Gram-Schmidt pivots also reproduce d (the double_rows route's
+// test, double_gram_schmidt_reproduces_determinant); when d is not available
+// that test is not decided and does not reject, as the LLL-bound test.
 static T2BasisSelection select_finite_enumeration_basis(
         flint::FmpzMat& basis,
         std::vector<double>& quadratic_form_data,
@@ -1102,6 +1111,7 @@ static T2BasisSelection select_finite_enumeration_basis(
         slong precision,
         slong embedding_precision,
         slong start_rounding_scale,
+        T2BasisAcceptance acceptance,
         T2LllReductions* reductions,
         const DiagnosticsContext* diagnostics) noexcept {
     const slong degree = flint::fmpz_mat_nrows(original_basis);
@@ -1134,7 +1144,14 @@ static T2BasisSelection select_finite_enumeration_basis(
             have_quadratic_form =
                     quadratic_form_data_from_arb_gram(quadratic_form_data,
                                                       gram);
-            if (have_quadratic_form && within_lll_bounds) {
+            const bool reproduces_determinant =
+                    !have_quadratic_form ||
+                    acceptance == T2BasisAcceptance::lll_bounds ||
+                    !std::isfinite(log2_determinant) ||
+                    double_gram_schmidt_reproduces_determinant(
+                            quadratic_form_data, degree, log2_determinant);
+            if (have_quadratic_form && within_lll_bounds &&
+                reproduces_determinant) {
                 accepted_rounding_scale = rounding_scale;
                 return T2BasisSelection::accepted;
             }
@@ -1142,6 +1159,13 @@ static T2BasisSelection select_finite_enumeration_basis(
                 SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
                           LogLevel::detail,
                           "T2 context quadratic_form_data data failed");
+            } else if (!reproduces_determinant) {
+                SILEX_PROFILE_EVENT(
+                        diagnostics, DiagnosticsModule::class_group,
+                        "class_group.finite_enumeration_setup.determinant_mismatch");
+                SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
+                          LogLevel::detail,
+                          "T2 context pivots do not reproduce d");
             } else {
                 SILEX_LOG(diagnostics, DiagnosticsModule::class_group,
                           LogLevel::detail,
@@ -1351,6 +1375,7 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
         detail::OrderMinkowskiEmbeddingCache* embedding_cache,
         slong target_factor_attempts,
         bool double_rows,
+        T2BasisAcceptance acceptance,
         bool& used_double_rows)
         noexcept {
     used_double_rows = false;
@@ -1514,7 +1539,7 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
                 basis, quadratic_form_data, accepted_rounding_scale,
                 transform, embedding_rows, gram, original_basis,
                 original_embedding_rows, log2_determinant, precision,
-                embedding_precision, start_rounding_scale,
+                embedding_precision, start_rounding_scale, acceptance,
                 double_rows ? &reductions : nullptr, diagnostics);
     }
     if (!used_double_rows && selection != T2BasisSelection::accepted &&
@@ -1527,7 +1552,7 @@ static bool build_finite_ideal_t2_enumeration_data_at_precision(
                 transform, embedding_rows, gram, original_basis,
                 original_embedding_rows, log2_determinant, precision,
                 embedding_precision, kT2EnumerationInitialRoundingScale,
-                double_rows ? &reductions : nullptr, diagnostics);
+                acceptance, double_rows ? &reductions : nullptr, diagnostics);
     }
     // A failure to build the Arb rows that the double_rows route left to
     // the Arb route fails the setup, as building them first would have.
@@ -1806,7 +1831,8 @@ bool build_finite_ideal_t2_enumeration_data_with_retry(
         detail::OrderMinkowskiEmbeddingCache* embedding_cache,
         slong target_factor_attempts,
         slong initial_precision,
-        T2EnumerationGram gram)
+        T2EnumerationGram gram,
+        T2BasisAcceptance acceptance)
         noexcept {
     if (initial_precision <= 0 ||
         initial_precision > kT2EnumerationMaxPrecision) {
@@ -1848,7 +1874,7 @@ bool build_finite_ideal_t2_enumeration_data_with_retry(
                     target_factor_attempts,
                     gram == T2EnumerationGram::double_rows &&
                             precision == initial_precision,
-                    used_double_rows)) {
+                    acceptance, used_double_rows)) {
             out.double_rows = used_double_rows;
             return true;
         }

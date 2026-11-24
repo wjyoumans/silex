@@ -2399,6 +2399,103 @@ int test_t2_enumeration_rounding_scale_hint() {
     }
     return 0;
 }
+
+// Whether the Gram-Schmidt pivots on the quadratic-form diagonal of `data`
+// reproduce d = |disc| N(I)^2 within 2^-20 in log2, the tolerance of the
+// T2 setup's determinant test.
+bool t2_enumeration_pivots_reproduce_determinant(
+        const silex::Ideal& ideal,
+        const silex::detail::relation_search::FiniteIdealT2EnumerationData&
+                data) noexcept {
+    const slong degree = sflint::fmpz_mat_nrows(data.basis);
+    const double log2_determinant =
+            silex::detail::relation_search::t2_lattice_log2_determinant(ideal);
+    if (degree <= 0 || !std::isfinite(log2_determinant) ||
+        data.quadratic_form_data.size() !=
+                static_cast<std::size_t>(degree * degree)) {
+        return false;
+    }
+    double log2_pivot_product = 0.0;
+    for (slong i = 0; i < degree; ++i) {
+        const double pivot = data.quadratic_form_data[static_cast<std::size_t>(
+                i * degree + i)];
+        if (!std::isfinite(pivot) || pivot <= 0.0) {
+            return false;
+        }
+        log2_pivot_product += std::log2(pivot);
+    }
+    return std::fabs(log2_pivot_product - log2_determinant) <= 0x1p-20;
+}
+
+// The Arb setup under T2BasisAcceptance::lll_bounds_and_determinant (the
+// factor-base honesty witness search) rejects a reduced basis whose double
+// Gram-Schmidt pivots do not reproduce d, and reduces the lattice again from
+// a finer rounding scale.  On the degree-20 field of row
+// cyclotomic_33_phi20_reduced the maximal-order basis is badly conditioned:
+// for some prime ideals the basis reduced from the first full-rank rounding
+// meets the LLL bounds but its pivots miss d by many bits.  Checks, for the
+// prime ideals above the primes below:
+// - the loose setup (lll_bounds) accepts such a coarse basis (for the four
+//   prime ideals above 2 and 3, at scales 8 and 16), and the strict setup
+//   rejects it and accepts a basis from a finer scale (64) whose pivots
+//   reproduce d and which spans the ideal lattice within the LLL bounds;
+// - when the loose basis reproduces d (some prime ideals above 89), both
+//   setups give the same data.
+int test_t2_determinant_acceptance_rejects_coarse_basis() {
+    namespace rs = silex::detail::relation_search;
+    constexpr std::array<slong, 21> c33r = {
+            1,     -5,    0,     15,   145,  -616, 1116,
+            -1631, 2453,  -3302, 3750, -3713, 3223, -2424,
+            1571,  -869,  402,   -151, 44,   -9,   1};
+    FieldSetup setup = monic_field(c33r.data(),
+                                   static_cast<slong>(c33r.size()));
+    const silex::Order& order = setup.maximal_order;
+    assert(order.degree() == 20);
+
+    slong rejected = 0;
+    slong same = 0;
+    constexpr std::array<ulong, 3> rational_primes = {2, 3, 89};
+    for (const ulong rational_prime : rational_primes) {
+        sflint::Fmpz p;
+        sflint::fmpz_set_ui(sflint::FmpzRef(p), rational_prime);
+        silex::PrimeIdealList primes;
+        assert(silex::decompose_prime(primes, order,
+                                      sflint::FmpzConstRef(p)));
+        for (slong i = 0; i < primes.size(); ++i) {
+            silex::Ideal prime_ideal(order);
+            assert(primes.at(i)->get_ideal(prime_ideal));
+            rs::FiniteIdealT2EnumerationData loose;
+            rs::FiniteIdealT2EnumerationData strict;
+            assert(rs::build_finite_ideal_t2_enumeration_data_with_retry(
+                    loose, prime_ideal, nullptr, nullptr,
+                    rs::kMaxFactorAttempts,
+                    rs::kT2EnumerationProofInitialPrecision,
+                    rs::T2EnumerationGram::arb,
+                    rs::T2BasisAcceptance::lll_bounds));
+            assert(rs::build_finite_ideal_t2_enumeration_data_with_retry(
+                    strict, prime_ideal, nullptr, nullptr,
+                    rs::kMaxFactorAttempts,
+                    rs::kT2EnumerationProofInitialPrecision,
+                    rs::T2EnumerationGram::arb,
+                    rs::T2BasisAcceptance::lll_bounds_and_determinant));
+            if (t2_enumeration_pivots_reproduce_determinant(prime_ideal,
+                                                            loose)) {
+                assert(same_t2_enumeration_data(loose, strict));
+                ++same;
+                continue;
+            }
+            assert(loose.rounding_scale >= 4);
+            assert(strict.rounding_scale > loose.rounding_scale);
+            assert(t2_enumeration_pivots_reproduce_determinant(prime_ideal,
+                                                               strict));
+            assert(t2_enumeration_data_is_reduced_ideal_basis(prime_ideal,
+                                                              order, strict));
+            ++rejected;
+        }
+    }
+    assert(rejected >= 4 && same >= 1);
+    return 0;
+}
 }  // namespace
 
 // The integer LLL of the rounded-embedding route certifies FLINT's first
@@ -2816,6 +2913,7 @@ int main() {
                        initial_precision) == 0);
     }
     assert(test_t2_enumeration_rounding_scale_hint() == 0);
+    assert(test_t2_determinant_acceptance_rejects_coarse_basis() == 0);
     assert(test_t2_integer_rows_shift_rounding() == 0);
     return 0;
 }
