@@ -159,6 +159,26 @@ Added
 Changed
 -------
 
+- The cached equation-order index ``[O_K : Z[theta]]`` of a maximal order
+  whose field has a monic integral defining polynomial ``f`` is now the exact
+  square root of ``disc(f) / disc(O_K)`` (Cohen, GTM 138, Proposition 4.4.4)
+  instead of an index computed against a freshly built equation order.  The
+  Belabas-Friedman residue-degree context, prime decomposition and relation
+  factoring read this value.  When the quotient is not an exact positive
+  square, or the order is not known to be maximal, the basis comparison is
+  used as before, and debug builds assert that both routes agree.  The
+  value is unchanged: on every row of the class/unit corpus that reaches it
+  (83 ``grh`` and ``proven`` runs), both routes give the same index.  All 171
+  ``proven`` and 176 ``grh`` corpus rows that finish on both builds are
+  identical with timing keys removed; six large cyclotomic ``proven`` rows
+  and ``cyclotomic_real_163_deg81`` in ``grh`` time out at 300 s on both
+  builds and were not compared.  Whole-run callgrind ``Ir``
+  (``profile-release``, ``silex-class-unit-instance --repeat-until-ms 1``)
+  falls on every measured row, from -0.002% to -0.88%;
+  ``quartic_disc35019_proven`` ``grh`` drops 0.41M (-0.66%), 0.10M of it
+  in each warm repeat, and ``multiquadratic_m23_m31_m47`` ``proven`` was not
+  measured.  ``Ir`` only; no wall-clock claim.
+
 - In the ``proven`` factor-base honesty witness search, the Arb T2 setup of a
   witness ideal now accepts a reduced basis only when the double
   Gram-Schmidt pivots of its Gram matrix reproduce the exact
