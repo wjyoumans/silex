@@ -5355,6 +5355,19 @@ Changed
   ``a8``, ``a10`` and ``a12`` (cyclic) and ``real_quadratic_d100000005``
   change by 0.01% or less.  No timing has been measured.
 
+- The cubic primes that keep the root count, those of cyclic cubics and
+  those with ``(d/p) = 1`` of the other cubics, now count the roots of the
+  defining polynomial modulo ``p`` below ``2^30`` with the word-size
+  ``x^p mod f`` kernel the zeta sums already use for linear-factor counts,
+  instead of FLINT's ``nmod_poly`` powering and gcd; both compute
+  ``deg gcd(f, x^p - x)``, and primes at or above ``2^30`` keep FLINT.
+  Performance only: the residue degrees on every call and all non-timing
+  ``proven`` outputs are identical on the 22 proven cubic rows.  Callgrind
+  warm-repeat instruction counts per transaction, ``proven`` mode:
+  ``simplest_cubic_a8`` 9.79% fewer, ``a10`` 9.29% fewer, ``a1`` 7.43%
+  fewer and ``a12`` 3.92% fewer (12.12e6 to 11.65e6).  No timing has been
+  measured.
+
 - The class-group and unit transaction of the field ``Q`` (degree 1) now
   publishes the known result without the relation search, unit search or
   certification: class number 1 with no invariants, rank 0, regulator 1,
