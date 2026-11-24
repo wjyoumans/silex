@@ -144,7 +144,12 @@ public:
 
     // Index [order : Z[theta]] of the equation order of the parent field in
     // `order`, as order_index(Order::equation_order(parent), order) computes
-    // it.  The value is cached in the order's shared data on first success, in
+    // it.  A known-maximal `order` with a monic integral defining polynomial f
+    // takes it as the exact square root of disc(f) / disc(order) (Cohen, GTM
+    // 138, Proposition 4.4.4) without building the equation order; debug
+    // builds assert that it equals order_index.  Other orders, or a quotient
+    // that is not an exact positive square, keep order_index.  The value is
+    // cached in the order's shared data on first success, in
     // the same unsynchronized way as the trace matrix and discriminant, so
     // later calls skip rebuilding the equation order.  Order::set copies the
     // cache; set_basis and the factories start a new, uncached order.  Fails

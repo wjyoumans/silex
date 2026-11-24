@@ -1260,6 +1260,42 @@ int test_cached_equation_order_index() {
     return 0;
 }
 
+// On a known-maximal order with a monic integral defining polynomial f the
+// cached index is the square root of disc(f) / disc(O_K); it agrees with the
+// basis comparison (cached_index_is) on x^2 - 5 and x^2 - 12 (index 2),
+// x^4 - 2x^2 + 3x - 5 (disc -35019 = 3^2 * -3891), x^4 + 1 (index 1) and
+// x^4 - 10x^2 + 1 for Q(sqrt 2, sqrt 3) (disc 2^14 3^2 = 8^2 * 2304).
+int test_maximal_order_equation_index_from_discriminants() {
+    struct Case {
+        slong coefficients[5];
+        slong degree;
+        slong expected;
+    };
+    const Case cases[] = {
+            {{-5, 0, 1, 0, 0}, 2, 2},
+            {{-12, 0, 1, 0, 0}, 2, 2},
+            {{-5, 3, -2, 0, 1}, 4, 3},
+            {{1, 0, 0, 0, 1}, 4, 1},
+            {{1, 0, -10, 0, 1}, 4, 8},
+    };
+    for (const Case& entry : cases) {
+        sflint::FmpqPoly polynomial;
+        sflint::fmpq_poly_zero(polynomial);
+        for (slong i = 0; i <= entry.degree; ++i) {
+            sflint::fmpq_poly_set_coeff_si(polynomial, i,
+                                           entry.coefficients[i]);
+        }
+        silex::NumberField field = field_by_polynomial(polynomial);
+        silex::Order equation = silex::test::equation_order(field);
+        silex::Order maximal(field);
+        assert(maximal.maximal_order(equation));
+        assert(maximal.is_maximal());
+        assert(cached_index_is(maximal, entry.expected));
+        assert(cached_index_is(maximal, entry.expected));  // cache hit
+    }
+    return 0;
+}
+
 // The noninstalled view of the cached multiplication table: the same entries
 // the public copy returns, the same storage on a later call and through a
 // handle sharing the order data, a separate table for a deep copy, and no
@@ -1891,6 +1927,7 @@ int main() {
     assert(test_general_conductor_cubic() == 0);
     assert(test_conductor_and_contraction_failures() == 0);
     assert(test_cached_equation_order_index() == 0);
+    assert(test_maximal_order_equation_index_from_discriminants() == 0);
     assert(test_maximal_order_table_matches_basis_products() == 0);
     assert(test_cached_multiplication_table_view() == 0);
     assert(test_p_radical_power_word_and_fmpz_paths() == 0);

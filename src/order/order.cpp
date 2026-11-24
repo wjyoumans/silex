@@ -31,6 +31,7 @@
 #include <silex/order_element.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <memory>
 #include <utility>
@@ -1794,6 +1795,62 @@ bool order_index(flint::FmpzRef out,
     return true;
 }
 
+namespace {
+
+// [order : Z[theta]] by the basis comparison: order_index of
+// Order::equation_order of `parent` in `order`.  False when the equation
+// order is not defined or `order` does not contain Z[theta].
+bool equation_order_index_by_basis(flint::Fmpz& out,
+                                   const NumberField& parent,
+                                   const Order& order) noexcept {
+    Order equation = Order::equation_order(parent);
+    return equation.is_defined() &&
+           order_index(flint::FmpzRef(out), equation, order);
+}
+
+// [O_K : Z[theta]] for a known-maximal `order` O_K whose field has a monic
+// integral defining polynomial f, from disc(f) = [O_K : Z[theta]]^2 disc(O_K)
+// (Cohen, GTM 138, Proposition 4.4.4; Z[theta] lies in O_K because theta is
+// integral, and disc(f) is the discriminant of Z[theta]).  False, with `out`
+// unchanged, when `order` is not known maximal, f is not monic integral,
+// disc(O_K) is unavailable or zero, or disc(f) / disc(O_K) is not an exact
+// positive square; the caller then keeps the basis comparison.
+bool maximal_order_equation_index_from_discriminants(
+        flint::Fmpz& out,
+        const NumberField& parent,
+        const Order& order) noexcept {
+    const nf_struct* raw_field = parent.raw_flint_field();
+    if (!order.is_maximal() || raw_field == nullptr ||
+        !fmpq_poly_is_monic_integral(raw_field->pol)) {
+        return false;
+    }
+    flint::Fmpz field_discriminant;
+    if (!order.discriminant(flint::FmpzRef(field_discriminant)) ||
+        fmpz_is_zero(field_discriminant.raw()) != 0) {
+        return false;
+    }
+    flint::FmpzPoly polynomial;
+    fmpq_poly_get_numerator(polynomial.raw(), raw_field->pol);
+    flint::Fmpz polynomial_discriminant;
+    fmpz_poly_discriminant(polynomial_discriminant.raw(), polynomial.raw());
+    flint::Fmpz quotient;
+    flint::Fmpz remainder;
+    fmpz_tdiv_qr(quotient.raw(), remainder.raw(),
+                 polynomial_discriminant.raw(), field_discriminant.raw());
+    if (fmpz_is_zero(remainder.raw()) == 0 || fmpz_sgn(quotient.raw()) <= 0) {
+        return false;
+    }
+    flint::Fmpz root;
+    fmpz_sqrtrem(root.raw(), remainder.raw(), quotient.raw());
+    if (fmpz_is_zero(remainder.raw()) == 0) {
+        return false;
+    }
+    fmpz_swap(out.raw(), root.raw());
+    return true;
+}
+
+}  // namespace
+
 namespace detail {
 
 bool OrderAccess::equation_order_index(flint::FmpzRef out,
@@ -1804,10 +1861,17 @@ bool OrderAccess::equation_order_index(flint::FmpzRef out,
 
     OrderData& data = *order.data_;
     if (!data.has_equation_order_index_) {
-        Order equation = Order::equation_order(data.parent_);
         flint::Fmpz index;
-        if (!equation.is_defined() ||
-            !order_index(flint::FmpzRef(index), equation, order)) {
+        if (maximal_order_equation_index_from_discriminants(
+                    index, data.parent_, order)) {
+#ifndef NDEBUG
+            flint::Fmpz checked;
+            assert(!equation_order_index_by_basis(checked, data.parent_,
+                                                  order) ||
+                   fmpz_equal(checked.raw(), index.raw()) != 0);
+#endif
+        } else if (!equation_order_index_by_basis(index, data.parent_,
+                                                  order)) {
             return false;
         }
         fmpz_set(data.equation_order_index_.raw(), index.raw());

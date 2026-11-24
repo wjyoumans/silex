@@ -2736,9 +2736,11 @@ bool bf_init_residue_degree_context(
 
     if (!order.is_equation_order()) {
         // [O : Z[theta]], cached in the order data on first use, so repeated
-        // contexts on one order build the equation order once.  The cache
-        // computes the same order_index against Order::equation_order of the
-        // parent field that this function built before.
+        // contexts on one order compute it once.  For this maximal order the
+        // cache takes it from disc(f) / disc(O) (OrderAccess::
+        // equation_order_index), the same value as the order_index against
+        // Order::equation_order of the parent field that this function built
+        // before.
         if (!detail::OrderAccess::equation_order_index(
                     flint::FmpzRef(next.equation_index), order)) {
             return false;
