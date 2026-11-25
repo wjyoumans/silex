@@ -1155,9 +1155,83 @@ bool OrderCoordinateElementConversion::reset(
         return false;
     }
 
+    // The coordinates of 1 let coordinates_are_scalar decide the scalar
+    // check of try_coordinate_candidate_den without building the element.
+    // They are left unset (0 x 0) on the equation order, whose scalar check
+    // reads the coordinates directly, and when they cannot be computed; the
+    // candidate then builds the element for the check as before.
+    flint::FmpzMat next_one_coordinates(0, 0);
+    if (!next_order.is_equation_order()) {
+        // The order basis is a Q-basis of the field, so the coordinates of
+        // 1 are unique: e_0 when the first basis element is 1, and
+        // otherwise those OrderElement computes.
+        bool first_is_one =
+                fmpq_is_one(fmpq_mat_entry(next_basis.raw(), 0, 0)) != 0;
+        for (slong col = 1; first_is_one && col < degree; ++col) {
+            first_is_one =
+                    fmpq_is_zero(fmpq_mat_entry(next_basis.raw(), 0, col)) !=
+                    0;
+        }
+        flint::FmpzMat coordinates(1, degree);
+        if (first_is_one) {
+            fmpz_one(fmpz_mat_entry(coordinates.raw(), 0, 0));
+            next_one_coordinates = std::move(coordinates);
+        } else {
+            OrderElement one(next_order);
+            if (one.is_defined() && one.one() &&
+                one.get_coordinates(flint::FmpzMatRef(coordinates))) {
+                next_one_coordinates = std::move(coordinates);
+            }
+        }
+    }
+
     order = &next_order;
     basis = std::move(next_basis);
     power_row = std::move(next_power_row);
+    one_coordinates = std::move(next_one_coordinates);
+    return true;
+}
+
+bool OrderCoordinateElementConversion::coordinates_are_scalar(
+        bool& scalar,
+        flint::FmpzMatConstRef coordinates) noexcept {
+    scalar = false;
+    const fmpz_mat_struct* a = coordinates.raw();
+    const fmpz_mat_struct* c = one_coordinates.raw();
+    if (order == nullptr || fmpz_mat_nrows(c) != 1 ||
+        fmpz_mat_ncols(c) != order->degree() || fmpz_mat_nrows(a) != 1 ||
+        fmpz_mat_ncols(a) != order->degree()) {
+        return false;
+    }
+    const slong n = order->degree();
+    // The rule of required_prime_witness_prefilter_is_scalar
+    // (factor_base_honesty.cpp).  The order basis is a Q-basis of the field
+    // and c, the coordinates of 1, is nonzero, so x = (sum a_i w_i) / den
+    // lies in Q = Q * 1 exactly when a is a rational multiple of c:
+    // a_i c_k = a_k c_i for every i, at one k with c_k != 0.  The zero row
+    // counts as scalar, as element_is_scalar_rational counts the zero
+    // element.
+    slong k = 0;
+    while (k < n && fmpz_is_zero(fmpz_mat_entry(c, 0, k)) != 0) {
+        ++k;
+    }
+    if (k == n) {
+        return false;
+    }
+    const fmpz* a_k = fmpz_mat_entry(a, 0, k);
+    const fmpz* c_k = fmpz_mat_entry(c, 0, k);
+    fmpz* minor = scalar_scratch.raw();
+    for (slong i = 0; i < n; ++i) {
+        if (i == k) {
+            continue;
+        }
+        fmpz_mul(minor, fmpz_mat_entry(a, 0, i), c_k);
+        fmpz_submul(minor, a_k, fmpz_mat_entry(c, 0, i));
+        if (fmpz_is_zero(minor) == 0) {
+            return true;
+        }
+    }
+    scalar = true;
     return true;
 }
 
@@ -2370,6 +2444,25 @@ bool try_coordinate_candidate_den(ClassGroupContext& context,
         alpha_ready = true;
         return true;
     };
+
+    // On other orders the coordinates of 1 decide the same scalar check
+    // without the element (coordinates_are_scalar), so a candidate the norm
+    // prefilter rejects is never converted.  It is used only where set
+    // succeeds on the candidate (alpha is defined, the conversion is for
+    // this order, the denominator is positive, and coordinates_are_scalar
+    // checks the shape), so skipping the conversion here skips no failure.
+    if (admission_cache != nullptr && !scalar_check_done &&
+        alpha.is_defined() && coordinate_conversion != nullptr &&
+        coordinate_conversion->order == &order && fmpz_sgn(den.raw()) > 0) {
+        bool scalar = false;
+        if (coordinate_conversion->coordinates_are_scalar(
+                    scalar, flint::FmpzMatConstRef(coordinates))) {
+            scalar_check_done = true;
+            if (scalar) {
+                return true;
+            }
+        }
+    }
 
     if (admission_cache != nullptr && !scalar_check_done) {
         bool scalar = false;

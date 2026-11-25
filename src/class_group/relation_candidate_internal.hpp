@@ -18,11 +18,23 @@ struct OrderCoordinateElementConversion {
     flint::FmpqMat basis{0, 0};
     flint::FmpqMat power_row{0, 0};
     flint::FmpqPoly polynomial;
+    // Coordinates (1 x degree) of 1 in the order basis, set by reset on an
+    // order other than the equation order; 0 x 0 on the equation order or
+    // when they could not be computed.
+    flint::FmpzMat one_coordinates{0, 0};
+    flint::Fmpz scalar_scratch;
 
     bool reset(const Order& next_order) noexcept;
     bool set(Element& out,
              flint::FmpzMatConstRef coordinates,
              flint::FmpzConstRef den) noexcept;
+    // Sets `scalar` to whether the order element with these coordinates
+    // (1 x degree), over any positive denominator, is a rational scalar, as
+    // element_is_scalar_rational decides on the element set would build.
+    // Reads only the coordinates.  Returns false, with `scalar` false, when
+    // one_coordinates is not set or the shape does not match.
+    bool coordinates_are_scalar(bool& scalar,
+                                flint::FmpzMatConstRef coordinates) noexcept;
 };
 
 // Exact Res(f, a) for one fixed monic integral f of degree n and integral

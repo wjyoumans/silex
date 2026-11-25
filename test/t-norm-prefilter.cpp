@@ -818,6 +818,102 @@ int test_order_basis_norm_non_monic_field_not_handled() noexcept {
     return failures == before ? 0 : 1;
 }
 
+// The coordinate-only scalar test of try_coordinate_candidate_den on orders
+// other than the equation order (coordinates_are_scalar) agrees with the
+// test it replaces there, element_is_scalar_rational on the element that
+// OrderCoordinateElementConversion::set builds: on maximal orders, on an
+// order with first basis element 1 + theta + ... (the shifted order), and
+// on Z[sqrt 5] with basis 1 + sqrt 5, sqrt 5, whose first element is not 1.
+// Rows include random ones, rational multiples of the coordinates of 1 (the
+// scalars) and the zero row.  On the equation order the coordinates of 1
+// are not set and the test declines.
+int test_coordinate_scalar_matches_element_scalar() noexcept {
+    const int before = failures;
+    constexpr slong quadratic[] = {-5, 0, 1};
+    constexpr slong cubic[] = {-1, -15, -12, 1};
+    constexpr slong quartic[] = {-5, 0, 0, 0, 1};
+    const slong* polynomials[] = {quadratic, cubic, quartic,
+                                  kArbFieldCoefficients, quadratic};
+    const slong lengths[] = {3, 4, 5, 9, 3};
+    for (int k = 0; k < 5; ++k) {
+        const silex::NumberField field =
+                field_from_coefficients(polynomials[k], lengths[k]);
+        silex::Order order(field);
+        if (k < 3) {
+            check(order.maximal_order(silex::test::equation_order(field)),
+                  "maximal order");
+        } else if (k == 3) {
+            order = shifted_equation_order(field);
+        } else {
+            sflint::FmpqMat basis(2, 2);
+            fmpq_one(fmpq_mat_entry(basis.raw(), 0, 0));
+            fmpq_one(fmpq_mat_entry(basis.raw(), 0, 1));
+            fmpq_one(fmpq_mat_entry(basis.raw(), 1, 1));
+            check(order.set_basis(sflint::FmpqMatConstRef(basis)),
+                  "Z[sqrt 5] basis 1 + sqrt 5, sqrt 5");
+        }
+        check(order.is_defined() && !order.is_equation_order(),
+              "order is not the equation order");
+        relation_search::OrderCoordinateElementConversion conversion;
+        check(conversion.reset(order), "conversion reset");
+        const slong n = order.degree();
+        check(fmpz_mat_nrows(conversion.one_coordinates.raw()) == 1 &&
+                      fmpz_mat_ncols(conversion.one_coordinates.raw()) == n,
+              "coordinates of 1 set");
+        sflint::FmpzMat coordinates(1, n);
+        sflint::Fmpz den;
+        silex::Element alpha(field);
+        ulong state = 0x5ca1 + static_cast<ulong>(k);
+        slong scalars = 0;
+        for (int trial = 0; trial < 301; ++trial) {
+            if (trial == 300) {
+                fmpz_mat_zero(coordinates.raw());
+            } else if (trial % 3 == 0) {
+                // A rational multiple of the coordinates of 1.
+                const slong m = static_cast<slong>(next_random(state) % 41) -
+                                20;
+                for (slong i = 0; i < n; ++i) {
+                    fmpz_mul_si(fmpz_mat_entry(coordinates.raw(), 0, i),
+                                fmpz_mat_entry(
+                                        conversion.one_coordinates.raw(), 0,
+                                        i),
+                                m);
+                }
+            } else {
+                random_coordinates(coordinates, state,
+                                   trial % 3 == 1 ? 2 : 20);
+            }
+            fmpz_set_ui(den.raw(), 1 + next_random(state) % 3);
+            bool coordinate_scalar = true;
+            check(conversion.coordinates_are_scalar(
+                          coordinate_scalar,
+                          sflint::FmpzMatConstRef(coordinates)),
+                  "coordinate scalar test decides");
+            bool element_scalar = false;
+            check(conversion.set(alpha, sflint::FmpzMatConstRef(coordinates),
+                                 sflint::FmpzConstRef(den)) &&
+                          relation_search::element_is_scalar_rational(
+                                  element_scalar, alpha),
+                  "element scalar test");
+            check(coordinate_scalar == element_scalar,
+                  "coordinate scalar test matches the element test");
+            scalars += element_scalar ? 1 : 0;
+        }
+        check(scalars >= 101, "scalar rows are exercised");
+    }
+    const silex::NumberField field = field_from_coefficients(quadratic, 3);
+    const silex::Order equation = silex::test::equation_order(field);
+    relation_search::OrderCoordinateElementConversion conversion;
+    check(conversion.reset(equation), "equation-order conversion reset");
+    sflint::FmpzMat coordinates(1, 2);
+    bool scalar = true;
+    check(!conversion.coordinates_are_scalar(
+                  scalar, sflint::FmpzMatConstRef(coordinates)) &&
+                  !scalar,
+          "equation order leaves the coordinates of 1 unset");
+    return failures == before ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
@@ -831,10 +927,13 @@ int main() {
     const int arb_threshold = test_below_threshold_takes_exact_norm();
     const int order_basis = test_order_basis_norm_matches_exact_norm();
     const int non_monic = test_order_basis_norm_non_monic_field_not_handled();
+    const int coordinate_scalar =
+            test_coordinate_scalar_matches_element_scalar();
     return screen != 0 || strip != 0 || powers != 0 || random_powers != 0 ||
                            arb_exact != 0 || arb_ambiguous != 0 ||
                            arb_refresh != 0 || arb_threshold != 0 ||
-                           order_basis != 0 || non_monic != 0
+                           order_basis != 0 || non_monic != 0 ||
+                           coordinate_scalar != 0
                    ? 1
                    : 0;
 }
