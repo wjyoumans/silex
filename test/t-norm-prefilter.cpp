@@ -889,6 +889,13 @@ int test_coordinate_scalar_matches_element_scalar() noexcept {
                           coordinate_scalar,
                           sflint::FmpzMatConstRef(coordinates)),
                   "coordinate scalar test decides");
+            sflint::FmpzMat wrong_shape(1, n + 1);
+            bool wrong_scalar = true;
+            check(!conversion.coordinates_are_scalar(
+                          wrong_scalar,
+                          sflint::FmpzMatConstRef(wrong_shape)) &&
+                          !wrong_scalar,
+                  "coordinate scalar test declines a wrong-shape row");
             bool element_scalar = false;
             check(conversion.set(alpha, sflint::FmpzMatConstRef(coordinates),
                                  sflint::FmpzConstRef(den)) &&
