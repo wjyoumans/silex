@@ -179,6 +179,30 @@ Changed
   in each warm repeat, and ``multiquadratic_m23_m31_m47`` ``proven`` was not
   measured.  ``Ir`` only; no wall-clock claim.
 
+- Class-group relation search on orders other than the equation order no
+  longer converts every candidate to a field element before the norm
+  prefilter.  The scalar check that came first now reads the candidate's
+  coordinates: an element with coordinates ``a`` in the order basis is
+  rational exactly when ``a`` is a rational multiple of the coordinates of
+  1, the rule the factor-base honesty witness prefilter already uses.  The
+  element is built only for candidates the prefilter accepts.  Scalar and
+  prefilter decisions are unchanged.  On ``cyclotomic_33_phi20_reduced``
+  (``proven``) the candidate, prefilter-reject and relation counts are
+  unchanged, and conversions fall from 15,962 to 144.  ``proven`` and
+  ``grh`` outputs are identical, with timing keys removed, on the 347
+  class/unit corpus runs that finish within 120 s on both builds.  Seven runs
+  time out on both builds and were not compared: ``proven`` and ``grh`` on
+  ``cyclotomic_real_163_deg81``, and ``proven`` on
+  ``cyclotomic_51_phi32``, ``cyclotomic_64_phi32``,
+  ``cyclotomic_37_phi36``, ``cyclotomic_41_phi40`` and
+  ``cyclotomic_real_136_deg32``.  Whole-run callgrind instruction counts
+  (``silex-class-unit-instance --mode proven``, ``profile-release``
+  preset) fall from 21.34G to 16.77G (-21.4%) on
+  ``cyclotomic_33_phi20_reduced``.  Over 170 ``proven`` rows, the next
+  largest falls are ``multiquadratic_m1_m3_p5`` (-5.0%) and
+  ``cyclotomic_21_phi12_reduced`` (-4.3%).  No row rises by more than
+  0.04%.  Instruction counts only; no wall-time claim.
+
 - In the ``proven`` factor-base honesty witness search, the Arb T2 setup of a
   witness ideal now accepts a reduced basis only when the double
   Gram-Schmidt pivots of its Gram matrix reproduce the exact
